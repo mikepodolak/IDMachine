@@ -1,3 +1,13 @@
+# IDMachine
+
+An IDM groovebox / drum-synth firmware for the M-VAVE FM-1, a fork of [Felucca](https://github.com/hugelton/Felucca) by
+Leo Kuroshita (Hügelton Instruments), GPL-3.0. It adds **SHARD**, an IDM percussion engine (FM metals, ring hits,
+wavefold zaps, lasers, modal ticks, glitches, noise bursts, sub thumps), with more to come: see
+[docs/IDMACHINE.md](docs/IDMACHINE.md). Every push builds the firmware and renders SHARD to audio (Actions → the
+run → Artifacts). Unofficial; install at your own risk. Felucca's documentation follows.
+
+---
+
 # Felucca
 
 [![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)

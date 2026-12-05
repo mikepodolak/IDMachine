@@ -32,12 +32,19 @@
 #define FELUCCA_ADPCM 0          /* the ADPCM engine (eng_adpcm.c), engine 14: not built by default (FELUCCA_ADPCM=1 builds
                                   * it): on the FM-1 it costs about three ANALOG voices a voice (eng_adpcm.c, the figures) */
 #endif
+#ifndef FELUCCA_SHARD
+#define FELUCCA_SHARD 1          /* IDMachine: SHARD, the IDM percussion engine (eng_shard.c), engine 14 (ADPCM's slot) */
+#endif
+#if FELUCCA_SHARD && (FELUCCA_ADPCM || !FELUCCA_SLICE)
+#error "FELUCCA_SHARD is engine 14: it needs FELUCCA_SLICE and takes ADPCM's place (FELUCCA_ADPCM=0)"
+#endif
 #if FELUCCA_ADPCM && !FELUCCA_SLICE
 #error "FELUCCA_ADPCM needs FELUCCA_SLICE (ADPCM is engine 14, after SLICE)"
 #endif
-#define NENGINES (13 + FELUCCA_SLICE + FELUCCA_ADPCM)   /* SLICE (13), then ADPCM (14): the other engines keep their
+#define NENGINES (13 + FELUCCA_SLICE + FELUCCA_ADPCM + FELUCCA_SHARD)   /* SLICE (13), then ADPCM (14): the other engines keep their
                                                          * numbers */
 #define ENGI_ADPCM 14u
+#define ENGI_SHARD 14u          /* IDMachine */
 #define ENGI_DIGITAL 1u          /* reserved without FELUCCA_FM4: never selectable (eng_ok), its sounds load as FM6 */
 #define NENG_SHOWN (NENGINES - !FELUCCA_FM4)   /* the engines one can pick: PRESETS, the EDIT layer, the editor,
                                                 * in the display order of engines.c ENGINE_ORDER */

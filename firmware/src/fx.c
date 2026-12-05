@@ -870,6 +870,9 @@ static const uint16_t ENG_VCOST[NENGINES] = {163, FELUCCA_FM4 ? 181 : 0, 162, 67
 #if FELUCCA_SLICE
                                              129,
 #endif
+#if FELUCCA_SHARD
+                                             120,      /* SHARD: an estimate (one-shot, short); to measure on the FM-1 */
+#endif
 #if FELUCCA_ADPCM
                                              168,      /* ADPCM (ORGAN, 1693 instructions / sample at 8 notes) */
 #endif
