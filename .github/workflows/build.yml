@@ -35,7 +35,7 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         run: sh tools/get_toolchain.sh
 
-      - name: Get the AC79 SDK files (three are used: cpu/wl82/tools)
+      - name: "Get the AC79 SDK files (three are used, in cpu/wl82/tools)"
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
           set -e
