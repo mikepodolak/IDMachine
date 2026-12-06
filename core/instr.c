@@ -5,6 +5,10 @@
 #include "dsp.h"
 
 enum { I_METAL, I_KICKS, I_NOISE, I_LASER, I_DRONE, NINST };
+#define I_NONE 0xFFu                     /* an empty lane (GHOST, until it is built) */
+/* the drums PRESET steps through (the drone and the ghost keep their own tracks) */
+static const uint8_t DRUMS[] = {I_METAL, I_KICKS, I_NOISE, I_LASER};
+#define NDRUMS (sizeof DRUMS / sizeof DRUMS[0])
 static volatile uint32_t inst_hits;      /* every hit of every instrument: the screens see new ones */
 static volatile float inst_level[NINST]; /* each one's summed envelope now, for the screens */
 

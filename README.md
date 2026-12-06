@@ -8,19 +8,22 @@ glitches and polymetric groove shifts under a dark, evolving drone. Two firmware
 
 **Try it in the browser:** <https://mikepodolak.github.io/IDMachine/> — the same code the FM-1 runs.
 
-**Status: 0.3.** Five instruments, each with its own colour, living glyph and page: METAL (FM metal), KICKS,
-NOISE, LASER, and DRONE (SCAPE's bed). Every track has its own instrument, knobs, length, Euclidean fill and
-rotation. Not yet tested on hardware.
+**Status: 0.4.** PULSE has 8 tracks; SCAPE has 4: two kits of 8 sounds (each sound its own polymetric lane),
+DRONE and GHOST (to come). Five instruments so far (METAL, KICKS, NOISE, LASER, DRONE), each with its own colour,
+living glyph and page. Not yet tested on hardware.
 
-| Control | What it does |
-| --- | --- |
-| SELECT | the track to edit |
-| K1–K4 | that track's instrument's four knobs (its glyph follows) |
-| ALGO | its fill · with SEQ held: its rotation |
-| PRESET | its length (ring nodes / strip steps) · with SEQ held: tempo |
-| Keys | play its instrument (DRONE: move the root) |
-| EDIT / HOME | its instrument's page / home |
-| PLAY, SAVE | the clock; keep everything |
+The encoders mean the same everywhere: **SELECT** the page, **ALGO** the track, **PRESET** the instrument,
+**K1–K4** whatever the page shows.
+
+| Where | Page | K1 · K2 · K3 · K4 | Keys |
+| --- | --- | --- | --- |
+| HOME | Overview | tempo · swing · root · filter | play the track (a kit: a sound a key) |
+| HOME | Mixer | four tracks' levels (the selected track's bank) | white keys mute |
+| HOME | Random | depth · scope · aim · drift | a key rolls, SEL undoes |
+| EDIT | Sound | the instrument's four knobs | play it / pick a kit sound |
+| EDIT | Sequence | length · fill · rotate · rate | |
+
+PLAY runs the clock; SAVE keeps everything.
 
 ## Layout
 
