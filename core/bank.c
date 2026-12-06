@@ -8,7 +8,7 @@
  * from the same noise engine. The knobs are the track's to turn; the hidden values come with the sound.
  *
  * A family is a group of sounds by timbre (KICKS & THUDS, CLAPS & HATS ...), and each family has one form, the shape
- * its sounds draw in the track's colour. PRESET scrolls the sounds in order, family by family. */
+ * its sounds draw in the track's colour (core/forms.c). PRESET scrolls the sounds in order, family by family. */
 #include "dsp.h"
 
 enum { I_METAL, I_KICKS, I_NOISE, I_LASER, I_FOLD, I_PING, I_MODAL, I_GLITCH, NINST };
@@ -23,6 +23,7 @@ static volatile float inst_level[NINST]; /* each engine's summed envelope now, f
 #include "inst_ping.c"
 #include "inst_modal.c"
 #include "inst_glitch.c"
+#include "forms.c"
 
 /* ------------------------------------------------------------------ engines --- */
 typedef void (*hit_fn)(int32_t note, float vel, const float *p, const float *h);
@@ -77,88 +78,7 @@ static void bank_panic(void)
         glitch_v[i].on = 0;
 }
 
-/* --------------------------------------------------------------- the forms --- */
-/* The four forms the first engines brought (pressure, static, plates, a beam) and four more. Each takes the track's
- * knobs p[4] (0..1), the hit's pulse (1 at a hit, falling), the ink and an echo colour. */
-
-/* PINGS: bubbles. Circles rising from the bottom, the biggest lowest: p0 how many, p1 how round (a ring or a disc),
- * p3 how high they climb. A hit swells them. */
-static void form_bubbles(int32_t cx, int32_t cy, float r, const float *p, float pulse, uint16_t ink, uint16_t echo)
-{
-    int32_t n = 3 + (int32_t)(p[0] * 4.99f), i;
-    float climb = 0.5f + 0.9f * p[3];
-    for (i = 0; i < n; i++) {
-        float f = (float)i / (float)(n - 1), sz = r * (0.30f - 0.20f * f) * (1.0f + 0.35f * pulse);
-        int32_t x = cx + (int32_t)(r * 0.45f * fm_sin_turns(f * 1.3f + 0.1f)), y = cy + (int32_t)(r * (0.62f - climb * 1.1f * f));
-        if (p[1] > 0.5f && i == 0)
-            ui_disc(x, y, (int32_t)sz, ink);
-        else
-            ui_circle(x, y, (int32_t)sz, i == 0 ? ink : (i & 1 ? ink : echo));
-        if (sz > 5.0f)
-            ui_circle(x, y, (int32_t)sz - 2, i == 0 ? ink : echo);
-    }
-}
-
-/* TICKS: a comb of strings. Vertical lines in a row, their lengths in the mode ratios' fall: p0 how many and how
- * spread, p1 how bright (the tops), p2 how long they ring (their length). The one struck shakes. */
-static void form_comb(int32_t cx, int32_t cy, float r, const float *p, float pulse, uint16_t ink, uint16_t echo)
-{
-    int32_t n = 4 + (int32_t)(p[0] * 4.99f), i;
-    float w = r * 1.5f, len = r * (0.5f + 0.9f * p[2]);
-    cv_rect(cx - (int32_t)(w * 0.5f) - 2, cy + (int32_t)(r * 0.62f), (int32_t)w + 4, 2, ink);   /* the bridge */
-    for (i = 0; i < n; i++) {
-        int32_t x = cx - (int32_t)(w * 0.5f) + (int32_t)(w * (float)i / (float)(n - 1));
-        float l = len * (1.0f - 0.55f * (float)i / (float)n);
-        int32_t top = cy + (int32_t)(r * 0.62f - l), shake = (i == n / 2 && pulse > 0.2f) ? (int32_t)(pulse * 3.0f) : 0;
-        cv_line(x, cy + (int32_t)(r * 0.62f), x + shake, top, i == n / 2 ? ink : echo);
-        cv_line(x + 1, cy + (int32_t)(r * 0.62f), x + 1 + shake, top, ink);
-        if (p[1] > 0.3f)
-            cv_rect(x - 1, top - 2, 4, 2, ink);
-    }
-}
-
-/* GLITCH: broken blocks. A grid with cells knocked out of line: p0 how fine the grid, p1 how far cells are thrown,
- * p2 how many are missing. While it sounds the break moves. */
-static void form_blocks(int32_t cx, int32_t cy, float r, const float *p, float pulse, uint16_t ink, uint16_t echo)
-{
-    int32_t n = 3 + (int32_t)(p[0] * 3.99f), i, j, cell = (int32_t)(r * 1.3f) / n;
-    uint32_t seed = pulse > 0.05f ? plat_ms() / 60u : 3u;
-    int32_t x0 = cx - cell * n / 2, y0 = cy - cell * n / 2;
-    for (j = 0; j < n; j++)
-        for (i = 0; i < n; i++) {
-            uint32_t hs = ((uint32_t)(i + 1) * 2654435761u) ^ ((uint32_t)(j + 7) * 40503u) ^ (seed * 2246822519u);
-            int32_t dx = 0, s = cell - 2;
-            if ((hs & 255u) < (uint32_t)(p[2] * 110.0f))
-                continue;                                     /* a missing cell */
-            if (((hs >> 8) & 255u) < 70u)
-                dx = (int32_t)(((hs >> 16) & 7u) - 3u) * (int32_t)(p[1] * (float)cell * 0.5f);
-            if ((hs >> 24) & 1u)
-                cv_rect(x0 + i * cell + dx, y0 + j * cell, s, s, ink);
-            else {
-                cv_rect(x0 + i * cell + dx, y0 + j * cell, s, 1, echo);
-                cv_rect(x0 + i * cell + dx, y0 + j * cell + s - 1, s, 1, ink);
-            }
-        }
-}
-
-/* TONES: a wave. A sine across the frame: p0 how many cycles, p1 a harmonic riding it, p3 how tall. A hit makes it
- * ring wider. */
-static void form_wave(int32_t cx, int32_t cy, float r, const float *p, float pulse, uint16_t ink, uint16_t echo)
-{
-    int32_t x, w = (int32_t)(r * 1.6f), px = 0, py = 0;
-    float cyc = 1.0f + p[0] * 2.5f, amp = r * (0.25f + 0.35f * p[3]) * (1.0f + 0.3f * pulse);
-    cv_rect(cx - w / 2, cy, w, 1, echo);
-    for (x = 0; x <= w; x += 2) {
-        float u = (float)x / (float)w, env = fm_sin_turns(u * 0.5f);
-        int32_t y = cy - (int32_t)(amp * env * (fm_sin_turns(u * cyc) + 0.35f * p[1] * fm_sin_turns(u * cyc * 3.0f)));
-        if (x) {
-            cv_line(cx - w / 2 + px, py, cx - w / 2 + x, y, ink);
-            cv_line(cx - w / 2 + px, py + 1, cx - w / 2 + x, y + 1, ink);
-        }
-        px = x;
-        py = y;
-    }
-}
+/* the forms: core/forms.c (one a family, solid and shaded in the track's colour) */
 
 /* ---------------------------------------------------------------- families --- */
 typedef void (*form_fn)(int32_t cx, int32_t cy, float r, const float *p, float pulse, uint16_t ink, uint16_t echo);
@@ -169,14 +89,14 @@ typedef struct {
 #define NFAMILY 8
 #define FAMSIZE 8
 static const family_t FAMILY[NFAMILY] = {
-    {"KICKS & THUDS", "KICKS", kicks_glyph},
-    {"CLAPS & HATS", "CLAPS", noise_glyph},
-    {"METALS & BELLS", "METAL", metal_glyph},
-    {"ZAPS & LASERS", "ZAPS", laser_glyph},
-    {"PINGS & BLOOPS", "PINGS", form_bubbles},
-    {"TICKS & STRINGS", "TICKS", form_comb},
-    {"GLITCH & TEXTURE", "GLTCH", form_blocks},
-    {"TONES", "TONES", form_wave},
+    {"KICKS & THUDS", "KICKS", form_kick},
+    {"CLAPS & HATS", "CLAPS", form_shards},
+    {"METALS & BELLS", "METAL", form_rings},
+    {"ZAPS & LASERS", "ZAPS", form_beams},
+    {"PINGS & BLOOPS", "PINGS", form_spheres},
+    {"TICKS & STRINGS", "TICKS", form_strings},
+    {"GLITCH & TEXTURE", "GLTCH", form_cloud},
+    {"TONES", "TONES", form_wave_solid},
 };
 
 /* ------------------------------------------------------------------ sounds --- */
