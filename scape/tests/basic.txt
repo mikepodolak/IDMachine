@@ -1,67 +1,50 @@
-# IDMachine foundation: boots, the splash, home, METAL on the keys and K1..K4, the clock, the settings kept.
-#   ./build.sh ROLE --host && ROLE/build/host/idmachine-ROLE_host ROLE/tests/basic.txt OUTDIR
+# IDMachine scape: boots, plays, per-track editing (select, length, fill, rotation, knobs), every track's instrument
+# page, the settings kept across a reboot.
+#   ./build.sh scape --host && scape/build/host/idmachine-scape_host scape/tests/basic.txt OUTDIR
 wait 600
 shot splash.png
 wait 1600
 shot home.png
-wav metal.wav
-key 0 down 110
-wait 300
-key 0 up
-key 12 down 90
-wait 400
-key 12 up
-turn K1 10
-turn K2 -20
-turn K3 20
-turn K4 16
-expect knob0 92
-expect knob1 56
-expect knob2 60
-expect knob3 72
-key 7 down 120
-wait 60
-shot glyph.png
-wait 600
-key 7 up
+wav play.wav
+tap PLAY
+expect playing 1
+wait 2500
+shot playing.png
+spin SELECT 1
+expect sel 1
+spin PRESET -3
+expect len 9
+spin ALGO 2
+expect fill 9
+press SEQ
+spin ALGO 1
+release SEQ
+expect rot 3
+spin K1 6
+expect knob0 116
+wait 1500
+shot edited.png
+tap EDIT
+expect page 1
+wait 900
+shot page_t2.png
+spin SELECT 1
+wait 900
+shot page_t3.png
+spin SELECT 1
+wait 900
+shot page_t1.png
+spin SELECT 1
+tap HOME
+expect page 0
+tap PLAY
 wavstop
-expect dirty 1
+expect playing 0
 tap SAVE
 wait 50
 expect dirty 0
 reboot
 wait 2400
-expect knob0 92
-expect bpm 136
-wav play.wav
-tap PLAY
-expect playing 1
-wait 1500
-shot playing.png
-wait 2500
-tap PLAY
-wavstop
-expect playing 0
-turn ALGO 4
-expect bpm 140
-# METAL's page: EDIT opens it, its screen reacts, HOME returns
-tap EDIT
-expect page 1
-wait 100
-shot metal_page.png
-wav metal_page.wav
-tap PLAY
-wait 900
-shot metal_page_playing.png
-key 3 down 127
-wait 40
-shot metal_page_hit.png
-key 3 up
-turn K1 -30
-turn K3 30
-wait 1200
-shot metal_page_turned.png
-tap PLAY
-wavstop
-tap HOME
-expect page 0
+expect sel 1
+expect len 9
+expect knob0 116

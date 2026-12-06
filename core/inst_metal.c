@@ -26,8 +26,6 @@ typedef struct {
 
 static metal_voice_t metal_v[METAL_VOICES];
 static uint32_t metal_age;
-static volatile uint32_t metal_hits;     /* hits so far: the screen sees new ones */
-static volatile float metal_level;       /* the voices' summed envelope, for the screen */
 
 /* a hit: note, velocity 0..1, the knobs p[4] 0..1 (the track's own, with any locks). Any context but the render. */
 static void metal_hit(int32_t note, float vel, const float *p)
@@ -65,7 +63,7 @@ static void metal_hit(int32_t note, float vel, const float *p)
     v->noise = 0x9E3779B9u * (++metal_age);
     v->age = metal_age;
     v->on = 1;
-    metal_hits++;
+    inst_hits++;
 }
 
 /* one block of every sounding voice, added to l[] and r[] */
@@ -111,5 +109,26 @@ static void metal_render(float *l, float *r, uint32_t n)
         if (v->env < 0.0001f)            /* -80 dB: done */
             v->on = 0;
     }
-    metal_level = level;
+    inst_level[I_METAL] = level;
+}
+
+/* Glyph: a crop-circle formation. A solid core, an orbit ring with satellites on it: as many as RATIO says (3 .. 9),
+ * hollow below half INDEX and solid above, larger with INDEX; BEND turns them and pulls the core off-centre; DECAY
+ * adds rings outside the orbit. */
+static void metal_glyph(int32_t cx, int32_t cy, float r, const float *p, float pulse, uint16_t ink, uint16_t echo)
+{
+    int32_t n = 3 + (int32_t)(p[0] * 6.99f), k, rings = (int32_t)(p[3] * 3.99f), x, y;
+    float orbit = r * (0.58f + 0.08f * pulse), sat = r * (0.09f + 0.10f * p[1]), turn = p[2] / (float)n;
+    int32_t ox = (int32_t)(p[2] * r * 0.12f);
+    for (k = 0; k < rings; k++)
+        ui_circle(cx, cy, (int32_t)(orbit + r * 0.14f * (float)(k + 1)), echo);
+    ui_circle(cx, cy, (int32_t)orbit, ink);
+    ui_disc(cx + ox, cy, (int32_t)(r * (0.20f + 0.06f * pulse)), ink);
+    for (k = 0; k < n; k++) {
+        ui_polar(cx, cy, orbit, turn + (float)k / (float)n, &x, &y);
+        cv_line(cx + ox, cy, x, y, echo);
+        ui_disc(x, y, (int32_t)sat, ink);
+        if (p[1] < 0.5f && sat > 3.0f)
+            ui_disc(x, y, (int32_t)sat - 2, K_BG);
+    }
 }

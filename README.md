@@ -8,22 +8,25 @@ glitches and polymetric groove shifts under a dark, evolving drone. Two firmware
 
 **Try it in the browser:** <https://mikepodolak.github.io/IDMachine/> — the same code the FM-1 runs.
 
-**Status: foundation (0.1).** Both roles boot, with IDMachine's own type, palette and HUD, and the first
-instrument, METAL (FM metal), whose living glyph reshapes as its knobs turn. Not yet tested on hardware.
+**Status: 0.3.** Five instruments, each with its own colour, living glyph and page: METAL (FM metal), KICKS,
+NOISE, LASER, and DRONE (SCAPE's bed). Every track has its own instrument, knobs, length, Euclidean fill and
+rotation. Not yet tested on hardware.
 
-| Control | Foundation build |
+| Control | What it does |
 | --- | --- |
-| Keys | METAL at the key's pitch, with velocity |
-| K1–K4 | METAL's RATIO, INDEX, BEND, DECAY (the glyph follows) |
-| ALGO | tempo, 60–200 BPM |
-| PLAY | the clock: PULSE's six Euclid tracks or SCAPE's two kits play METAL |
-| SAVE | keep the settings |
+| SELECT | the track to edit |
+| K1–K4 | that track's instrument's four knobs (its glyph follows) |
+| ALGO | its fill · with SEQ held: its rotation |
+| PRESET | its length (ring nodes / strip steps) · with SEQ held: tempo |
+| Keys | play its instrument (DRONE: move the root) |
+| EDIT / HOME | its instrument's page / home |
+| PLAY, SAVE | the clock; keep everything |
 
 ## Layout
 
 | Path | What |
 | --- | --- |
-| `core/` | the shared app: `idm_app.c` (screens, clock, input), `ui.c` (palette, IDM-5 type, HUD), `glyph.c` (living glyphs), `metal.c` (METAL) |
+| `core/` | the shared app: `idm_app.c` (screens, clock, input), `ui.c` (palette, IDM-5 type, HUD), `instr.c` (the instrument table), `inst_*.c` (each instrument: voice and glyph), `dsp.h` |
 | `pulse/`, `scape/` | each role: `fm1.toml` (build settings), `app.h`, a two-line `app.c`, `tests/` |
 | `tools/gen_type.py` | IDM-5, the pixel typeface, drawn as text → `core/type5x7.h` |
 | `site/` | the emulator site's landing page |
