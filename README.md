@@ -8,7 +8,7 @@ glitches and polymetric groove shifts under a dark, evolving drone. Two firmware
 
 **Try it in the browser:** <https://mikepodolak.github.io/IDMachine/> — the same code the FM-1 runs.
 
-**Status: 0.6.** PULSE plays a bank of 64 sounds in eight families (KICKS & THUDS, CLAPS & HATS, METALS & BELLS,
+**Status: 0.7.** Song mode: 16 patterns (A1–D4) and a chain of up to 32 entries. Before that, 0.6: PULSE plays a bank of 64 sounds in eight families (KICKS & THUDS, CLAPS & HATS, METALS & BELLS,
 ZAPS & LASERS, PINGS & BLOOPS, TICKS & STRINGS, GLITCH & TEXTURE, TONES), made by eight engines (FM, SUB, NOISE,
 SWEEP, FOLD, PING, MODAL, GLITCH), four knobs a sound. Any step can be locked to another sound. It is an orbit sequencer: eight rings, each turning past a gate at the bottom of the map,
 firing a hit as it crosses. Each ring has 1–16 steps (white keys toggle them), FILL, ROTATE, WARP (the same hits,
@@ -17,7 +17,9 @@ SCAPE is being redesigned as the melodic box (its 0.4 build stays meanwhile). No
 
 PULSE's encoders mean the same everywhere: **SELECT** the page, **ALGO** the track, **PRESET** its sound
 (hold SEL: a whole family), **K1–K4** the page. In SEQ, hold a step's white key and turn PRESET to lock that step to
-another sound (turn back to the track's own to clear it); locked steps are ringed.
+another sound (turn back to the track's own to clear it); locked steps are ringed. Hold **HOME** and tap a white key
+to play that pattern next (A1–D4, at the bar's end; at once when stopped); hold **SEL** too to copy the live pattern
+there instead. With song mode on, PLAY runs the chain and loops it.
 
 | Button | Page | K1 · K2 · K3 · K4 | Keys |
 | --- | --- | --- | --- |
@@ -25,6 +27,7 @@ another sound (turn back to the track's own to clear it); locked steps are ringe
 | HOME | Clock | tempo · swing · tune · volume | play |
 | HOME | Mixer | four tracks' levels | white keys mute, SEL + key solos |
 | HOME | Chance | depth · what · who · drift | a key rolls, SEL undoes |
+| HOME | Song | cursor · pattern · repeats · length (the chain) | a key writes that pattern into the chain; SEL: song on/off |
 | SEQ | Pattern | steps · fill · rotate · warp | white keys are the steps; hold one + PRESET locks a sound |
 | SEQ | Motion | speed · auto-rotate · chance · snap | white keys are the steps |
 | EDIT | Sound | the sound's four knobs (named by its engine) | play; SEL solos |

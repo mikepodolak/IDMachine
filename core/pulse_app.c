@@ -17,15 +17,20 @@
  *                 that step plays another sound (a lock), back to the track's own sound clears it
  *         MOTION  K: SPEED AUTO-ROTATE CHANCE SNAP
  *   EDIT  SOUND   K: the sound's four knobs; SEL solos the track
+ *         SONG    the 16 patterns and the chain; K: CURSOR PATTERN REPEATS LENGTH; a key writes that pattern into
+ *                 the chain; SEL turns song mode on (PLAY runs the chain)
+ *   HOME held + a white key: that pattern (A1 .. D4) next, at the bar's end; with SEL held too: the pattern copied there
  *   PLAY the clock, SAVE keeps everything. */
 #include "fastmath.h"
 #include "ui.c"
 #include "bank.c"
 
 #define IDM_ROLE "PULSE"
-#define IDM_VERSION "0.6.5 NEON"
+#define IDM_VERSION "0.7 SONG"
 #define NTRACK 8
 #define MAXSTEPS 16
+#define NPAT 16                          /* patterns A1 .. D4 */
+#define NCHAIN 32                        /* the song chain's entries */
 #define CHUNK 32u                        /* the clock looks for crossings every 32 samples (0.7 ms) */
 
 /* ------------------------------------------------------------------ settings --- */
@@ -44,11 +49,20 @@ typedef struct {
     uint8_t bpm, swing, tune, volume;    /* CLOCK */
     uint8_t density, groove, mutate, cutoff;   /* ORBITS: the macros */
     uint8_t rnd_depth, rnd_what, rnd_who, drift;   /* CHANCE */
-    uint8_t sel, rsv[3];
+    uint8_t sel, pat, song_on, song_len; /* the pattern playing (0..15: A1 .. D4); song mode; the chain's length */
+    uint8_t chain_pat[NCHAIN], chain_rep[NCHAIN];   /* the chain: each entry a pattern, played chain_rep bars */
 } settings_t;
-#define SET_MAGIC 0x49444D51u            /* "IDMQ": 0.6, sounds and locks */
+#define SET_MAGIC 0x49444D52u            /* "IDMR": 0.7, patterns and the song */
 static settings_t set;
 static uint8_t set_dirty;
+
+/* the patterns: each the eight tracks (their mixer state, level mute solo, stays the live tracks'). The live tracks
+ * (set.trk) are the playing pattern's working copy: switching stores them into their slot first. Two store objects,
+ * A1..B4 and C1..D4 (an object holds 3840 bytes at most). */
+static track_t pat[NPAT][NTRACK];
+static uint32_t pat_saved[2];            /* each half's checksum as last saved (saves only what changed) */
+static volatile int8_t pat_next = -1;    /* the pattern queued for the bar's end (-1: none) */
+static volatile uint8_t song_pos, song_rep, song_started;
 
 #define NSPEED 11
 static const uint8_t SPEED_P[NSPEED] = {1, 1, 1, 2, 3, 1, 4, 3, 2, 3, 4};
@@ -102,29 +116,44 @@ static void idm_settings_defaults(void)
     set.rnd_who = 0;
     set.drift = 0;
     set.sel = 0;
+    set.pat = 0;
+    set.song_on = 0;
+    set.song_len = 0;
+    for (t = 0; t < NCHAIN; t++) {
+        set.chain_pat[t] = 0;
+        set.chain_rep[t] = 1;
+    }
+}
+
+static int idm_track_ok(const track_t *s)
+{
+    uint32_t k;
+    if (s->sound >= NSOUND || s->steps < 1u || s->steps > MAXSTEPS || s->speed >= NSPEED || s->arot > 8u
+        || s->chance > 127u || s->warp > 127u || s->rot >= s->steps)
+        return 0;
+    for (k = 0; k < 4u; k++)
+        if (s->knob[k] > 127u)
+            return 0;
+    for (k = 0; k < MAXSTEPS; k++)
+        if (s->lock[k] > NSOUND)
+            return 0;
+    return 1;
 }
 
 static int idm_settings_ok(void)
 {
-    uint32_t t, k;
+    uint32_t t;
     if (set.magic != SET_MAGIC || set.bpm < 60u || set.bpm > 200u || set.sel >= NTRACK || set.tune > 24u
-        || set.rnd_what > 3u || set.rnd_who > 1u)
+        || set.rnd_what > 3u || set.rnd_who > 1u || set.pat >= NPAT || set.song_len > NCHAIN || set.song_on > 1u)
         return 0;
-    for (t = 0; t < NTRACK; t++) {
-        const track_t *s = &set.trk[t];
-        if (s->sound >= NSOUND || s->steps < 1u || s->steps > MAXSTEPS || s->speed >= NSPEED || s->arot > 8u
-            || s->chance > 127u || s->warp > 127u || s->rot >= s->steps)
+    for (t = 0; t < NCHAIN; t++)
+        if (set.chain_pat[t] >= NPAT || set.chain_rep[t] < 1u || set.chain_rep[t] > 16u)
             return 0;
-        for (k = 0; k < 4u; k++)
-            if (s->knob[k] > 127u)
-                return 0;
-        for (k = 0; k < MAXSTEPS; k++)
-            if (s->lock[k] > NSOUND)
-                return 0;
-    }
+    for (t = 0; t < NTRACK; t++)
+        if (!idm_track_ok(&set.trk[t]))
+            return 0;
     return 1;
 }
-
 static uint32_t idm_count(uint16_t m)
 {
     uint32_t n = 0;
@@ -240,6 +269,80 @@ static void idm_fire(uint32_t t, uint32_t k)
         bank_hit(s->sound, (int32_t)s->note + (int32_t)set.tune - 12, vel, s->knob);
 }
 
+/* ---------------------------------------------------------------- patterns --- */
+/* pattern n becomes the live tracks: the playing one stored into its slot first; the mixer (level, mute, solo) kept.
+ * The audio interrupt calls it at a bar's end; the main loop when the clock is stopped. */
+static void idm_load_pattern(uint32_t n)
+{
+    uint32_t t;
+    n %= NPAT;
+    for (t = 0; t < NTRACK; t++) {
+        track_t *s = &set.trk[t], in = pat[n][t];
+        pat[set.pat][t] = *s;
+        in.level = s->level;
+        in.mute = s->mute;
+        in.solo = s->solo;
+        *s = in;
+    }
+    set.pat = (uint8_t)n;
+}
+
+static void idm_copy_pattern(uint32_t to)   /* the live tracks copied into slot to (the playing one stays) */
+{
+    uint32_t t;
+    for (t = 0; t < NTRACK; t++)
+        pat[to % NPAT][t] = set.trk[t];
+}
+
+/* a bar's end (audio interrupt): the song moves on, or a queued pattern comes in */
+static void idm_bar_turn(void)
+{
+    if (set.song_on && set.song_len) {
+        if (!song_started) {
+            song_started = 1;
+            song_pos = 0;
+            song_rep = 0;
+        } else if (++song_rep >= set.chain_rep[song_pos]) {
+            song_rep = 0;
+            song_pos = (uint8_t)((song_pos + 1u) % set.song_len);
+        }
+        if (set.chain_pat[song_pos] != set.pat)
+            idm_load_pattern(set.chain_pat[song_pos]);
+        pat_next = -1;
+    } else if (pat_next >= 0) {
+        idm_load_pattern((uint32_t)pat_next);
+        pat_next = -1;
+    }
+}
+
+static uint32_t idm_sum(const void *p, uint32_t n)   /* FNV-1a: has this half changed since it was saved */
+{
+    const uint8_t *b = (const uint8_t *)p;
+    uint32_t h = 2166136261u;
+    while (n--)
+        h = (h ^ *b++) * 16777619u;
+    return h;
+}
+
+static int idm_save_all(void)            /* SAVE: the settings, and each half of the patterns that changed */
+{
+    uint32_t i, sz = sizeof pat / 2u;
+    int r;
+    for (i = 0; i < NTRACK; i++)
+        pat[set.pat][i] = set.trk[i];
+    r = plat_store_save(OBJ_SETTINGS, &set, sizeof set);
+    for (i = 0; i < 2u && r == 0; i++) {
+        const uint8_t *half = (const uint8_t *)pat + i * sz;
+        uint32_t h = idm_sum(half, sz);
+        if (h != pat_saved[i]) {
+            r = plat_store_save(i ? OBJ_PAT_CD : OBJ_PAT_AB, half, sz);
+            if (r == 0)
+                pat_saved[i] = h;
+        }
+    }
+    return r;
+}
+
 static void idm_clock_chunk(uint32_t n)  /* audio interrupt: n samples on; fire every hit that crossed the gate */
 {
     float spb = SR * 240.0f / (float)set.bpm, f0 = bar_frac, f1 = bar_frac + (float)n / spb, m0, m1;
@@ -247,6 +350,7 @@ static void idm_clock_chunk(uint32_t n)  /* audio interrupt: n samples on; fire 
     if (f1 >= 1.0f) {
         f1 -= 1.0f;
         b1++;
+        idm_bar_turn();                  /* the song, or a queued pattern: before this chunk's hits */
     }
     m0 = idm_swung(f0);
     m1 = idm_swung(f1);
@@ -319,8 +423,27 @@ void app_panic(void)
 
 void app_init(void)
 {
+    uint32_t i, t, sz = sizeof pat / 2u, ok = 1;
     if (plat_store_load(OBJ_SETTINGS, &set, sizeof set) != (int)sizeof set || !idm_settings_ok())
         idm_settings_defaults();
+    for (i = 0; i < 2u; i++) {           /* the patterns: both halves whole and sound, or all of them fresh */
+        uint8_t *half = (uint8_t *)pat + i * sz;
+        if (plat_store_load(i ? OBJ_PAT_CD : OBJ_PAT_AB, half, sz) != (int)sz)
+            ok = 0;
+        pat_saved[i] = idm_sum(half, sz);
+    }
+    for (i = 0; i < NPAT && ok; i++)
+        for (t = 0; t < NTRACK; t++)
+            if (!idm_track_ok(&pat[i][t]))
+                ok = 0;
+    if (!ok) {
+        settings_t keep = set;           /* every slot: the first pattern (only the kick), then the live one kept */
+        idm_settings_defaults();
+        for (i = 0; i < NPAT; i++)
+            idm_copy_pattern(i);
+        set = keep;
+        pat_saved[0] = pat_saved[1] = 0;
+    }
 }
 
 /* ------------------------------------------------------------- chance --- */
@@ -392,10 +515,10 @@ static void idm_each_bar(void)           /* MUTATE moves a hit to a neighbouring
 /* ------------------------------------------------------------------------ UI --- */
 #define SPLASH_MS 1800u
 enum { CTX_HOME, CTX_SEQ, CTX_EDIT, NCTX };
-enum { HP_ORBITS, HP_CLOCK, HP_MIXER, HP_CHANCE, NHOME };
+enum { HP_ORBITS, HP_CLOCK, HP_MIXER, HP_CHANCE, HP_SONG, NHOME };
 enum { SP_PATTERN, SP_MOTION, NSEQ };
 static const uint8_t NPAGE[NCTX] = {NHOME, NSEQ, 1};
-static const char *const PAGE_NAME[NCTX][4] = {{"ORBITS", "CLOCK", "MIXER", "CHANCE"}, {"PATTERN", "MOTION"}, {"SOUND"}};
+static const char *const PAGE_NAME[NCTX][5] = {{"ORBITS", "CLOCK", "MIXER", "CHANCE", "SONG"}, {"PATTERN", "MOTION"}, {"SOUND"}};
 static struct {
     uint32_t keys, btn, boot;
     uint32_t knob_at, overlay_until;
@@ -405,6 +528,7 @@ static struct {
     uint8_t ctx, page[NCTX], redraw;
     int8_t step_held;                    /* SEQ: the white key held (-1 none); turning PRESET locks a sound to it */
     uint8_t step_locked, sel_used;       /* PRESET turned while it was held; SEL held for a combination */
+    uint8_t song_cur;                    /* SONG: the chain entry the cursor is on (song_len: past the end, to add) */
 } ui;
 
 void app_say(const char *a, const char *b)
@@ -485,6 +609,28 @@ static void idm_knob(uint32_t i, int32_t e)
             set.trk[t].level = stepu(set.trk[t].level, e, 4, 0, 127);
             break;
         }
+        case HP_SONG: {                  /* CURSOR, PATTERN, REPEATS, LENGTH */
+            uint32_t c = ui.song_cur;
+            if (i == 0u)
+                ui.song_cur = (uint8_t)clamp((int32_t)ui.song_cur + (e > 0 ? 1 : -1), 0,
+                                             set.song_len < NCHAIN ? set.song_len : NCHAIN - 1);
+            else if (i == 3u) {
+                set.song_len = stepu(set.song_len, e > 0 ? 1 : -1, 1, 0, NCHAIN);
+                for (k = 0; k < NCHAIN; k++)     /* entries past the end start fresh */
+                    if (k >= set.song_len)
+                        set.chain_rep[k] = 1;
+                if (ui.song_cur > set.song_len)
+                    ui.song_cur = set.song_len;
+                if (!set.song_len)
+                    set.song_on = 0;
+            } else if (c < set.song_len) {
+                if (i == 1u)
+                    set.chain_pat[c] = (uint8_t)((set.chain_pat[c] + (uint32_t)(e > 0 ? 1 : NPAT - 1)) % NPAT);
+                else
+                    set.chain_rep[c] = stepu(set.chain_rep[c], e > 0 ? 1 : -1, 1, 1, 16);
+            }
+            break;
+        }
         default:
             if (i == 0u)
                 set.rnd_depth = stepu(set.rnd_depth, e, 4, 0, 127);
@@ -538,7 +684,7 @@ static void idm_input(void)
 {
     uint32_t keys, btn = plat_buttons(), k;
     int32_t e;
-    int selh = (int)(btn >> B_SEL & 1u);
+    int selh = (int)(btn >> B_SEL & 1u), homeh = (int)(btn >> B_HOME & 1u);
     touch_poll();
     keys = touch_keys();
     if (ui.step_held >= 0) {             /* SEQ: a step key let go toggles its hit, unless PRESET locked it */
@@ -558,7 +704,33 @@ static void idm_input(void)
         if (!(keys & bit) || (ui.keys & bit))
             continue;
         w = white_index(k);
-        if (ui.ctx == CTX_SEQ && w >= 0) {                   /* SEQ: the white keys are the steps (on release) */
+        if (homeh && w >= 0) {           /* HOME held: a pattern (SEL held too: the live one copied there) */
+            char nm[3] = {(char)('A' + w / 4), (char)('1' + w % 4), 0};
+            if (selh) {
+                idm_copy_pattern((uint32_t)w);
+                ui.sel_used = 1;
+                app_say("COPIED TO", nm);
+            } else if (!playing) {
+                idm_load_pattern((uint32_t)w);
+                app_say("PATTERN", nm);
+            } else {
+                pat_next = (int8_t)w;
+                app_say("NEXT", nm);
+            }
+            set_dirty = 1;
+        } else if (ui.ctx == CTX_HOME && ui.page[CTX_HOME] == HP_SONG && w >= 0) {   /* SONG: write into the chain */
+            uint32_t c = ui.song_cur;
+            if (c >= NCHAIN)
+                c = NCHAIN - 1u;
+            set.chain_pat[c] = (uint8_t)w;
+            if (c >= set.song_len) {
+                set.song_len = (uint8_t)(c + 1u);
+                set.chain_rep[c] = 1;
+            }
+            ui.song_cur = (uint8_t)(c + 1u < NCHAIN ? c + 1u : c);
+            set_dirty = 1;
+            ui.redraw = 1;
+        } else if (ui.ctx == CTX_SEQ && w >= 0) {                   /* SEQ: the white keys are the steps (on release) */
             if ((uint32_t)w < cur()->steps && ui.step_held < 0) {
                 ui.step_held = (int8_t)w;
                 ui.step_locked = 0;
@@ -588,6 +760,11 @@ static void idm_input(void)
                     set.trk[e] = undo_trk[e];
                 undo_ok = 0;
                 app_say("UNDONE", "");
+            } else if (ui.ctx == CTX_HOME && ui.page[CTX_HOME] == HP_SONG) {   /* SONG: song mode on, off */
+                set.song_on = (uint8_t)(!set.song_on && set.song_len);
+                song_started = 0;
+                set_dirty = 1;
+                app_say("SONG", set.song_on ? "ON" : set.song_len ? "OFF" : "EMPTY");
             }
         }
         ui.sel_used = 0;
@@ -600,11 +777,12 @@ static void idm_input(void)
             if (!playing) {
                 bar_n = 0;
                 bar_frac = 0.99999f;     /* just before the gate: the first hits fire at once */
+                song_started = 0;        /* (the song from its start) */
             }
             playing = (uint8_t)!playing;
             app_say(playing ? "PLAY" : "STOP", "");
         } else if (k == B_SAVE) {
-            if (plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0) {
+            if (idm_save_all() == 0) {
                 set_dirty = 0;
                 app_say("SAVED", "");
             } else
@@ -687,6 +865,8 @@ static void idm_input(void)
             for (k = 0; k < NTRACK; k++)
                 if (idm_audible(k))
                     lk |= 1u << WK[k];
+        if ((btn >> B_HOME & 1u) || (ui.ctx == CTX_HOME && ui.page[CTX_HOME] == HP_SONG))
+            lk = keys | 1u << WK[set.pat];   /* the pattern playing */
         plat_leds(btn | (playing ? 1u << B_PLAY : 0u) | (set_dirty ? 1u << B_SAVE : 0u)
                       | (ui.ctx == CTX_HOME ? 1u << B_HOME : ui.ctx == CTX_SEQ ? 1u << B_SEQ : 1u << B_EDIT),
                   lk);
@@ -714,7 +894,16 @@ static void idm_header(void)
     if (ui.ctx == CTX_EDIT && cur()->solo)
         ui_text(124, 7, 1, "SOLO", K_AMBER);
     for (i = 0; i < n && n > 1u; i++)
-        cv_rect(172 + 5 * (int32_t)i, 9, 3, 3, i == ui.page[ui.ctx] ? K_INK : K_DIM);
+        cv_rect(146 + 5 * (int32_t)i, 9, 3, 3, i == ui.page[ui.ctx] ? K_INK : K_DIM);
+    {                                    /* the pattern playing, and the one queued */
+        char pn[6] = {(char)('A' + set.pat / 4u), (char)('1' + set.pat % 4u), 0, 0, 0, 0};
+        if (pat_next >= 0) {
+            pn[2] = '>';
+            pn[3] = (char)('A' + pat_next / 4);
+            pn[4] = (char)('1' + pat_next % 4);
+        }
+        ui_text_r(206, 7, 1, pn, pat_next >= 0 ? K_AMBER : set.song_on ? K_CYAN : K_MID);
+    }
     ui_num(t, set.bpm, 3);
     ui_text_r(232, 7, 1, t, playing ? K_AMBER : K_MID);
     cv_rect(8, 19, 224, 1, K_FAINT);
@@ -920,6 +1109,74 @@ static void idm_home_chance(void)
     ui_text(44, 140, 2, a, K_AMBER);
     ui_text(8, 172, 1, set.drift ? "DRIFT: SOUNDS WANDER EACH BAR" : "DRIFT OFF: SOUNDS STAY PUT", set.drift ? K_INK : K_DIM);
     ui_text(8, 196, 1, "SEL UNDOES THE LAST ROLL", undo_ok ? K_INK : K_DIM);
+}
+
+static void idm_gauge4(const char *const *names, const char *const *vals, const float *v, uint16_t col);
+
+/* SONG: the 16 patterns (a cell each: which tracks have hits, in their colours), then the chain */
+static void idm_home_song(void)
+{
+    uint32_t i, t;
+    char a[6], b[6], c[6], d[6];
+    const char *names[4] = {"CURSOR", "PATTERN", "REPEATS", "LENGTH"}, *vals[4] = {a, b, c, d};
+    for (i = 0; i < NPAT; i++) {         /* the grid: A..D down, 1..4 across */
+        int32_t x = 10 + 56 * (int32_t)(i % 4u), y = 26 + 22 * (int32_t)(i / 4u);
+        const track_t *tr = i == set.pat ? set.trk : pat[i];
+        char nm[3] = {(char)('A' + i / 4u), (char)('1' + i % 4u), 0};
+        int now = i == set.pat, next = pat_next == (int8_t)i;
+        cv_rect(x, y, 50, 18, now ? K_CYAN_DIM : K_FAINT);
+        if (next)
+            ui_brackets(x - 1, y - 1, 52, 20, 4, K_AMBER);
+        ui_text(x + 4, y + 6, 1, nm, now ? K_INK : K_MID);
+        for (t = 0; t < NTRACK; t++)     /* the tracks with hits */
+            cv_rect(x + 20 + 3 * (int32_t)t, y + 5, 2, 8, tr[t].hits ? trk_col(t) : K_DIM);
+    }
+    cv_rect(8, 118, 224, 1, K_FAINT);
+    ui_text(8, 124, 1, "CHAIN", K_MID);
+    ui_text_r(232, 124, 1, set.song_on ? "SONG ON" : "SONG OFF: SEL", set.song_on ? K_AMBER : K_DIM);
+    {                                    /* the chain: entries in a row, scrolled to the cursor */
+        int32_t first = ui.song_cur > 3u ? (int32_t)ui.song_cur - 3 : 0, j;
+        for (j = 0; j < 6; j++) {
+            int32_t e = first + j, x = 8 + 38 * j;
+            if (e > (int32_t)set.song_len || e >= NCHAIN)
+                break;
+            if (e == (int32_t)set.song_len) {   /* past the end: where a key adds */
+                ui_text(x + 6, 144, 1, "+", e == (int32_t)ui.song_cur ? K_INK : K_DIM);
+            } else {
+                char nm[3] = {(char)('A' + set.chain_pat[e] / 4u), (char)('1' + set.chain_pat[e] % 4u), 0}, r[4] = {'X', 0, 0, 0};
+                int on = set.song_on && playing && e == (int32_t)song_pos;
+                ui_text(x + 4, 140, 2, nm, on ? K_AMBER : K_INK);
+                ui_num(r + 1, set.chain_rep[e], 1);
+                ui_text(x + 6, 158, 1, r, K_MID);
+                if (on)                  /* how far through its repeats */
+                    cv_rect(x + 2, 168, (30 * ((int32_t)song_rep + 1)) / (int32_t)set.chain_rep[e], 2, K_AMBER);
+            }
+            if (e == (int32_t)ui.song_cur)
+                ui_brackets(x, 136, 34, 36, 4, K_CYAN);
+        }
+    }
+    ui_num(a, ui.song_cur + 1u, 2);
+    if (ui.song_cur < set.song_len) {
+        b[0] = (char)('A' + set.chain_pat[ui.song_cur] / 4u);
+        b[1] = (char)('1' + set.chain_pat[ui.song_cur] % 4u);
+        b[2] = 0;
+        c[0] = 'X';
+        ui_num(c + 1, set.chain_rep[ui.song_cur], 1);
+    } else {
+        b[0] = '-';
+        b[1] = 0;
+        c[0] = '-';
+        c[1] = 0;
+    }
+    ui_num(d, set.song_len, 2);
+    {
+        float v[4];
+        v[0] = set.song_len ? (float)ui.song_cur / (float)set.song_len : 0.0f;
+        v[1] = ui.song_cur < set.song_len ? (float)set.chain_pat[ui.song_cur] / 15.0f : 0.0f;
+        v[2] = ui.song_cur < set.song_len ? (float)(set.chain_rep[ui.song_cur] - 1u) / 15.0f : 0.0f;
+        v[3] = (float)set.song_len / (float)NCHAIN;
+        idm_gauge4(names, vals, v, K_CYAN);
+    }
 }
 
 /* SEQ: the track's ring, large, its steps numbered, the gate below */
@@ -1138,8 +1395,11 @@ static void idm_screen(void)
         case HP_MIXER:
             idm_home_mixer();
             break;
-        default:
+        case HP_CHANCE:
             idm_home_chance();
+            break;
+        default:
+            idm_home_song();
             break;
         }
     } else if (ui.ctx == CTX_SEQ) {
@@ -1218,6 +1478,16 @@ int app_expect(const char *what, int *got)
         *got = ui.page[ui.ctx];
     else if (!strcmp(what, "sel"))
         *got = set.sel;
+    else if (!strcmp(what, "pat"))
+        *got = set.pat;
+    else if (!strcmp(what, "patnext"))
+        *got = pat_next;
+    else if (!strcmp(what, "songlen"))
+        *got = set.song_len;
+    else if (!strcmp(what, "songon"))
+        *got = set.song_on;
+    else if (!strcmp(what, "songpos"))
+        *got = song_pos;
     else if (!strcmp(what, "sound"))
         *got = s->sound;
     else if (!strcmp(what, "family"))
