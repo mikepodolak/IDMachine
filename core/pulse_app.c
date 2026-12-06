@@ -23,7 +23,7 @@
 #include "bank.c"
 
 #define IDM_ROLE "PULSE"
-#define IDM_VERSION "0.6.1 OPTICS"
+#define IDM_VERSION "0.6.5 NEON"
 #define NTRACK 8
 #define MAXSTEPS 16
 #define CHUNK 32u                        /* the clock looks for crossings every 32 samples (0.7 ms) */
@@ -725,14 +725,12 @@ static void idm_header(void)
     }
 }
 
-/* a sound's form: its family's shape, drawn from the knobs */
+/* a sound's form: its family's one shape (the same for every sound in it); a hit swells it */
 static void idm_sound_form(uint32_t snd, const uint8_t *knob, int32_t x, int32_t y, float r, float pu, uint16_t ink, uint16_t echo)
 {
-    float p[4];
-    uint32_t i;
-    for (i = 0; i < 4u; i++)
-        p[i] = (float)knob[i] / 127.0f;
-    bank_family(snd)->form(x, y, r, p, pu, ink, echo);
+    const family_t *f = bank_family(snd);
+    (void)knob;
+    f->form(x, y, r, f->look, pu, ink, echo);
 }
 
 /* a colour's two shades for a form: lit from the top left, deep at the bottom right; a hit lights it white */
@@ -1065,7 +1063,9 @@ static void idm_edit_sound(void)
     }
     ui_text(8, 146, 1, line, K_MID);
     ui_brackets(120, 28, 112, 112, 8, K_CYAN_DIM);
-    idm_form(set.sel, 176, 84, 42.0f, col);
+    fx_ramp = &bank_family(s->sound)->ramp;   /* EDIT: the form in its family's own gradient */
+    idm_sound_form(s->sound, s->knob, 176, 84, 42.0f, trk_pulse[set.sel], K_INK, K_BG);
+    fx_ramp = 0;
     ui_text(126, 146, 1, SOUND[s->sound].name, col);
     ui_text_r(232, 146, 1, en->name, K_MID);
     ui_text(126, 158, 1, bank_family(s->sound)->name, K_DIM);
@@ -1076,42 +1076,44 @@ static void idm_edit_sound(void)
     idm_gauge4(en->knob, vals, v, col);
 }
 
-static void idm_overlay(void)            /* PRESET: the new sound, full colour: its family, its place in it */
+/* PRESET: the new sound, the way EDIT draws it: black, white type, the form in its family's gradient */
+static void idm_overlay(void)
 {
     const track_t *s = cur();
-    uint16_t col = trk_col(set.sel);
     uint32_t fam = s->sound / FAMSIZE, in = s->sound % FAMSIZE, i;
     char tt[3] = {'T', (char)('1' + set.sel), 0}, fn[12] = {'F', 'A', 'M', 'I', 'L', 'Y', ' ', 0};
-    cv_rect(14, 30, 212, 196, col);
-    ui_text(24, 40, 2, tt, K_BG);
+    cv_rect(0, 20, 240, 220, RGB(0, 0, 0));
+    cv_rect(14, 30, 212, 2, trk_col(set.sel));             /* the track's colour, a line along the top */
+    ui_brackets(14, 38, 212, 186, 8, K_DIM);
+    ui_text(24, 46, 2, tt, K_INK);
     fn[7] = (char)('1' + fam);
     fn[8] = '/';
     fn[9] = '8';
     fn[10] = 0;
-    ui_text_r(216, 42, 1, fn, K_BG);
-    idm_sound_form(s->sound, s->knob, 120, 106, 46.0f, 0.0f, K_BG, K_BG);
-    ui_text_c(120, 166, 3, SOUND[s->sound].name, K_BG);
-    ui_text_c(120, 194, 1, FAMILY[fam].name, K_BG);
+    ui_text_r(216, 48, 1, fn, K_MID);
+    fx_ramp = &FAMILY[fam].ramp;
+    idm_sound_form(s->sound, s->knob, 120, 108, 46.0f, 0.0f, K_INK, K_BG);
+    fx_ramp = 0;
+    ui_text_c(120, 166, 3, SOUND[s->sound].name, K_INK);
+    ui_text_c(120, 194, 1, FAMILY[fam].name, K_MID);
     for (i = 0; i < FAMSIZE; i++) {      /* the family's eight, this one filled */
         int32_t x = 120 - 42 + 12 * (int32_t)i;
         if (i == in)
-            cv_rect(x - 3, 208, 7, 7, K_BG);
+            cv_rect(x - 3, 208, 7, 7, K_INK);
         else
-            cv_rect(x - 1, 210, 3, 3, K_BG);
+            cv_rect(x - 1, 210, 3, 3, K_DIM);
     }
 }
 
 static void idm_splash(uint32_t t)
 {
-    float p[4], f = (float)t / (float)SPLASH_MS;
     uint32_t i;
-    for (i = 0; i < 4u; i++)
-        p[i] = f;
+    (void)t;
     ui_brackets(20, 20, 200, 200, 14, K_CYAN_DIM);
     for (i = 0; i < NFAMILY; i++) {      /* the eight families' forms */
-        uint16_t a, b;
-        idm_shades(TRACK_COLOUR[i], 0.0f, &a, &b);
-        FAMILY[i].form(48 + 48 * (int32_t)(i & 3u), 66 + 44 * (int32_t)(i >> 2), 15.0f, p, 0.0f, a, b);
+        fx_ramp = &FAMILY[i].ramp;
+        FAMILY[i].form(48 + 48 * (int32_t)(i & 3u), 66 + 44 * (int32_t)(i >> 2), 15.0f, FAMILY[i].look, 0.0f, K_INK, K_BG);
+        fx_ramp = 0;
     }
     ui_text_c(120, 150, 3, "IDMACHINE", K_INK);
     ui_text_c(120, 180, 2, IDM_ROLE, K_CYAN);

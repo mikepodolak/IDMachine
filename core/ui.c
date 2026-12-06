@@ -17,16 +17,16 @@
 #define K_CYAN_DIM RGB(38, 54, 88)
 #define K_AMBER RGB(236, 178, 52)
 #define K_RED RGB(238, 72, 44)
-/* the instruments' colours */
-#define K_VERMILION RGB(240, 84, 52)
-#define K_TAN RGB(196, 160, 112)
-#define K_CREAM RGB(239, 226, 196)
-#define K_COBALT RGB(64, 132, 236)
-#define K_PALEBLUE RGB(168, 210, 222)
-#define K_MUSTARD RGB(222, 176, 48)
-#define K_PINK RGB(236, 132, 164)
-#define K_GREEN RGB(92, 178, 120)
-/* the eight track colours, shared by both firmwares: a track owns its colour, an instrument its form */
+/* the eight neons (holographic, after WAVEFORM OPTICS), around the colour wheel. The old names stay: */
+#define K_VERMILION RGB(255, 74, 60)     /* neon red-orange */
+#define K_TAN RGB(255, 190, 32)          /* amber */
+#define K_CREAM RGB(184, 255, 60)        /* acid lime */
+#define K_COBALT RGB(60, 244, 176)       /* mint */
+#define K_PALEBLUE RGB(0, 214, 255)      /* cyan */
+#define K_MUSTARD RGB(112, 96, 255)      /* electric violet */
+#define K_PINK RGB(232, 48, 224)         /* magenta */
+#define K_GREEN RGB(255, 96, 168)        /* hot pink */
+/* the eight track colours, shared by both firmwares: a track owns its colour, a family its form */
 static const uint16_t TRACK_COLOUR[8] = {K_VERMILION, K_TAN, K_CREAM, K_COBALT, K_PALEBLUE, K_MUSTARD, K_PINK, K_GREEN};
 
 #define UI_BAND 96                       /* canvas rows: app.h APP_CANVAS_PX is 240 x UI_BAND */

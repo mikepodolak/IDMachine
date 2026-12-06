@@ -17,7 +17,7 @@ static uint16_t fx_mix(uint16_t a, uint16_t b, float t)   /* RGB565, t 0 (a) .. 
     return (uint16_t)(((ar + ((br - ar) * k >> 8)) << 11) | ((ag + ((bg - ag) * k >> 8)) << 5) | (ab + ((bb - ab) * k >> 8)));
 }
 
-#define FX_LEVELS 20
+#define FX_LEVELS 32
 typedef struct {
     uint16_t lut[FX_LEVELS];
     float ox, oy, ax, ay;                /* t = (x - ox) ax + (y - oy) ay, 0..1 along the light */
@@ -25,13 +25,30 @@ typedef struct {
 
 /* a gradient from light at (x0, y0) to deep at (x1, y1) */
 static uint16_t fx_mid = 0;              /* the pure colour between light and deep (0: a straight blend) */
+/* a family's own gradient (WAVEFORM OPTICS): two to four colours, first to last along the light. While fx_ramp is
+ * set, forms draw in it instead of light .. deep (the EDIT page, the splash). */
+typedef struct {
+    uint16_t c[4];
+    uint8_t n;
+} fx_ramp_t;
+static const fx_ramp_t *fx_ramp = 0;
+static uint16_t fx_ramp_at(const fx_ramp_t *rp, float t)
+{
+    float u = fm_clampf(t, 0.0f, 1.0f) * (float)(rp->n - 1u);
+    int32_t i = (int32_t)u;
+    if (i >= (int32_t)rp->n - 1)
+        return rp->c[rp->n - 1u];
+    return fx_mix(rp->c[i], rp->c[i + 1], u - (float)i);
+}
 static void fx_grad(fx_grad_t *g, uint16_t light, uint16_t deep, float x0, float y0, float x1, float y1)
 {
     float dx = x1 - x0, dy = y1 - y0, l2 = dx * dx + dy * dy;
     uint32_t i;
     for (i = 0; i < FX_LEVELS; i++) {
         float t = (float)i / (float)(FX_LEVELS - 1);
-        if (fx_mid && light != deep)
+        if (fx_ramp && light != deep)
+            g->lut[i] = fx_ramp_at(fx_ramp, t);
+        else if (fx_mid && light != deep)
             g->lut[i] = t < 0.45f ? fx_mix(light, fx_mid, t / 0.45f) : fx_mix(fx_mid, deep, (t - 0.45f) / 0.55f);
         else
             g->lut[i] = fx_mix(light, deep, t);
