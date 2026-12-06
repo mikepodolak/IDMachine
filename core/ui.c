@@ -5,17 +5,24 @@
  * fm1-base's gfx.c: cv_* are in scope. Draw in screen coordinates; ui_band() clips to the band being drawn. */
 #include "type5x7.h"
 
-/* the palette: near-black ground, white and greys for data, cyan for structure and the clock, amber for what is
- * happening now, red only for record and warnings */
-#define K_BG RGB(5, 6, 7)
-#define K_INK RGB(232, 232, 232)
-#define K_MID RGB(122, 126, 130)
-#define K_DIM RGB(58, 61, 64)
-#define K_FAINT RGB(24, 26, 28)
-#define K_CYAN RGB(63, 224, 255)
-#define K_CYAN_DIM RGB(18, 70, 82)
-#define K_AMBER RGB(255, 176, 0)
-#define K_RED RGB(255, 59, 48)
+/* the palette (screen-print colours on a deep navy ground): grey data type; structure in a muted blue; each
+ * instrument owns one flat colour (core/instr.c); white for what is touched; red only for record and warnings.
+ * (K_CYAN / K_AMBER keep their old names: the structure colour and the "now" colour.) */
+#define K_BG RGB(12, 16, 30)
+#define K_INK RGB(236, 232, 222)
+#define K_MID RGB(128, 138, 158)
+#define K_DIM RGB(56, 66, 94)
+#define K_FAINT RGB(28, 36, 58)
+#define K_CYAN RGB(110, 150, 205)
+#define K_CYAN_DIM RGB(38, 54, 88)
+#define K_AMBER RGB(236, 178, 52)
+#define K_RED RGB(238, 72, 44)
+/* the instruments' colours */
+#define K_VERMILION RGB(240, 84, 52)
+#define K_TAN RGB(196, 160, 112)
+#define K_CREAM RGB(239, 226, 196)
+#define K_COBALT RGB(64, 132, 236)
+#define K_PALEBLUE RGB(168, 210, 222)
 
 #define UI_BAND 96                       /* canvas rows: app.h APP_CANVAS_PX is 240 x UI_BAND */
 #define UI_TAU 6.2831853f
@@ -115,6 +122,22 @@ static void ui_circle(int32_t cx, int32_t cy, int32_t r, uint16_t c)   /* midpoi
             x--;
             e += 2 * (y - x) + 1;
         }
+    }
+}
+
+static void ui_disc(int32_t cx, int32_t cy, int32_t r, uint16_t c)   /* a filled circle, row by row */
+{
+    int32_t y, x = r;
+    if (r <= 0) {
+        cv_pset(cx, cy, c);
+        return;
+    }
+    for (y = 0; y <= r; y++) {
+        while (x > 0 && x * x + y * y > r * r + r)
+            x--;
+        cv_rect(cx - x, cy + y, 2 * x + 1, 1, c);
+        if (y)
+            cv_rect(cx - x, cy - y, 2 * x + 1, 1, c);
     }
 }
 
