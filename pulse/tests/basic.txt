@@ -44,6 +44,33 @@ spin K4 4
 expect warp 80
 wait 600
 shot seq_warped.png
+key w2 down 100
+wait 60
+spin PRESET 1
+expect lock2 10
+wait 300
+shot seq_lock_held.png
+key w2 up
+wait 30
+expect mask 4116
+expect lock2 10
+key w2 down 100
+wait 60
+spin PRESET -1
+wait 60
+key w2 up
+wait 30
+expect lock2 0
+expect mask 4116
+key w2 down 100
+wait 60
+spin PRESET 3
+wait 60
+key w2 up
+wait 30
+expect lock2 12
+wait 300
+shot seq_locked.png
 spin SELECT 1
 expect page 1
 spin K1 1
@@ -72,12 +99,32 @@ wait 900
 shot edit.png
 tap SEL
 expect solo 0
+press SEL
+wait 30
 spin PRESET 1
-expect instr 3
+wait 60
+release SEL
+wait 30
+expect solo 0
+expect family 2
+expect sound 16
+wait 100
+shot overlay_family.png
+press SEL
+wait 30
+spin PRESET -1
+wait 60
+release SEL
+wait 30
+expect sound 8
+wait 1000
+expect sound 8
+spin PRESET 1
+expect sound 9
 wait 100
 shot overlay.png
 spin PRESET -1
-expect instr 2
+expect sound 8
 wait 1000
 tap HOME
 expect ctx 0
@@ -123,5 +170,6 @@ reboot
 wait 2400
 expect bpm 132
 expect sel 1
-expect mask 4112
+expect mask 4116
 expect warp 80
+expect lock2 12

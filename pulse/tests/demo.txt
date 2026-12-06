@@ -1,4 +1,4 @@
-# IDMachine PULSE demo: a groove built by hand through SEQ, then played. Not an assertion test: it records
+# IDMachine PULSE demo: a groove built by hand through SEQ (with a few steps locked to other sounds), then played. Not an assertion test: it records
 # demo.wav and a screenshot of the orbits.
 wait 2400
 tap SEQ
@@ -32,6 +32,33 @@ spin K1 -2
 spin ALGO 3
 spin K1 1
 spin K2 1
+spin SELECT -1
+spin ALGO -3
+key w3 down 100
+wait 60
+spin PRESET 2
+wait 60
+key w3 up
+wait 30
+key w1 down 100
+wait 60
+spin PRESET 5
+wait 60
+key w1 up
+wait 30
+spin ALGO -4
+key w14 down 100
+wait 60
+spin PRESET 6
+wait 60
+key w14 up
+wait 30
+key w7 down 100
+wait 60
+spin PRESET 1
+wait 60
+key w7 up
+wait 30
 tap HOME
 wav demo.wav
 tap PLAY

@@ -1,0 +1,326 @@
+# every sound in the bank, one after another: tour.wav
+wait 2400
+spin PRESET -1
+wait 1000
+wav tour.wav
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+key 12 down 110
+wait 60
+key 12 up
+wait 1440
+spin PRESET 1
+wavstop

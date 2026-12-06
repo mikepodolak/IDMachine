@@ -5,19 +5,21 @@
  *   SPACE   the gap between them, 4 .. 30 ms
  *   RESO    the band-pass's resonance: from a hiss to a pitched ring
  *   TAIL    the tail's length, 15 ms .. 1.2 s
+ * Hidden: h0 the band higher (up to two octaves more), h1 high-passed air over the band, h2 a wider stereo spread, h3 longer
+ * bursts.
  * Form: static (noise_glyph). */
 #define NOISE_VOICES 4
 
 typedef struct {
     svf_t f;
-    float g, k, env, kt, burst_env, vel;
+    float g, k, env, kt, burst_env, vel, kb, hpm, pl, pr;
     uint32_t t, bursts, space, noise, age;
     uint8_t on;
 } noise_voice_t;
 static noise_voice_t noise_v[NOISE_VOICES];
 static uint32_t noise_age;
 
-static void noise_hit(int32_t note, float vel, const float *p)
+static void noise_hit(int32_t note, float vel, const float *p, const float *h)
 {
     uint32_t i, pick = 0, oldest = 0xFFFFFFFFu;
     noise_voice_t *v;
@@ -31,10 +33,19 @@ static void noise_hit(int32_t note, float vel, const float *p)
             pick = i;
         }
     }
+    if (!h)
+        h = DSP_ZERO4;
     v = &noise_v[pick];
     v->on = 0;
     v->f.ic1 = v->f.ic2 = 0.0f;
-    v->g = svf_g(dsp_note_f((float)note) * 4.0f);       /* the band sits two octaves over the note */
+    v->g = svf_g(dsp_note_f((float)note) * 4.0f * fm_exp2f(2.0f * h[0]));   /* two octaves over the note, or more */
+    v->hpm = 0.1f + 0.9f * h[1];
+    v->kb = dsp_fall(0.003f * fm_exp2f(2.0f * h[3]));
+    {
+        float sp = 0.2f + 0.8f * h[2], side = (pick & 1u) ? 1.0f : -1.0f;
+        v->pl = 1.0f - (side > 0.0f ? sp : 0.0f) * 0.9f;
+        v->pr = 1.0f - (side < 0.0f ? sp : 0.0f) * 0.9f;
+    }
     v->k = 2.0f - 1.9f * p[2];
     v->bursts = 1u + (uint32_t)(p[0] * 3.99f);
     v->space = (uint32_t)((0.004f + 0.026f * p[1]) * SR);
@@ -51,7 +62,7 @@ static void noise_hit(int32_t note, float vel, const float *p)
 
 static void noise_render(float *l, float *r, uint32_t n)
 {
-    float kb = dsp_fall(0.003f), level = 0.0f;
+    float level = 0.0f;
     uint32_t i, j;
     for (j = 0; j < NOISE_VOICES; j++) {
         noise_voice_t *v = &noise_v[j];
@@ -65,10 +76,10 @@ static void noise_render(float *l, float *r, uint32_t n)
                 v->burst_env = 1.0f;
             a = b < v->bursts - 1u ? v->burst_env : v->env;  /* bursts, then the last one's tail */
             o = svf_run(&v->f, x, v->g, v->k);
-            s = (o.bp * (1.2f - 0.5f * v->k) + 0.25f * o.hp) * a * v->vel * 0.6f;
-            l[i] += s * (j & 1u ? 0.8f : 1.0f);
-            r[i] += s * (j & 1u ? 1.0f : 0.8f);
-            v->burst_env *= kb;
+            s = (o.bp * (1.2f - 0.5f * v->k) + v->hpm * o.hp) * a * v->vel * 0.6f;
+            l[i] += s * v->pl;
+            r[i] += s * v->pr;
+            v->burst_env *= v->kb;
             if (b >= v->bursts - 1u)
                 v->env *= v->kt;
             v->t++;

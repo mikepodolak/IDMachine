@@ -19,6 +19,11 @@ static volatile float inst_level[NINST]; /* each one's summed envelope now, for 
 #include "inst_drone.c"
 
 static void drone_hit(int32_t note, float vel, const float *p) { (void)vel; drone_set(1.0f, (float)note, p); }
+/* the engines take hidden values (PULSE's sound bank sets them); SCAPE plays their plain voices */
+static void metal_hit3(int32_t note, float vel, const float *p) { metal_hit(note, vel, p, 0); }
+static void kicks_hit3(int32_t note, float vel, const float *p) { kicks_hit(note, vel, p, 0); }
+static void noise_hit3(int32_t note, float vel, const float *p) { noise_hit(note, vel, p, 0); }
+static void laser_hit3(int32_t note, float vel, const float *p) { laser_hit(note, vel, p, 0); }
 
 typedef struct {
     const char *name;
@@ -30,10 +35,10 @@ typedef struct {
 } instr_t;
 
 static const instr_t INSTR[NINST] = {
-    {"METAL", {"RATIO", "INDEX", "BEND", "DECAY"}, K_VERMILION, metal_hit, metal_glyph, {72, 96, 20, 40}},
-    {"KICKS", {"DROP", "SPEED", "CLICK", "DRIVE"}, K_TAN, kicks_hit, kicks_glyph, {80, 70, 40, 30}},
-    {"NOISE", {"BURSTS", "SPACE", "RESO", "TAIL"}, K_CREAM, noise_hit, noise_glyph, {0, 40, 30, 30}},
-    {"LASER", {"DIVE", "SPEED", "RESO", "DECAY"}, K_COBALT, laser_hit, laser_glyph, {70, 60, 80, 40}},
+    {"METAL", {"RATIO", "INDEX", "BEND", "DECAY"}, K_VERMILION, metal_hit3, metal_glyph, {72, 96, 20, 40}},
+    {"KICKS", {"DROP", "SPEED", "CLICK", "DRIVE"}, K_TAN, kicks_hit3, kicks_glyph, {80, 70, 40, 30}},
+    {"NOISE", {"BURSTS", "SPACE", "RESO", "TAIL"}, K_CREAM, noise_hit3, noise_glyph, {0, 40, 30, 30}},
+    {"LASER", {"DIVE", "SPEED", "RESO", "DECAY"}, K_COBALT, laser_hit3, laser_glyph, {70, 60, 80, 40}},
     {"DRONE", {"HAZE", "DRIFT", "TONE", "DEPTH"}, K_PALEBLUE, drone_hit, drone_glyph, {60, 40, 50, 60}},
 };
 

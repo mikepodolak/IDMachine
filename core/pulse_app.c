@@ -6,34 +6,37 @@
  * map; a hit fires the moment it crosses the gate. A ring has STEPS (1..16) spaced around it, any of them hits; WARP
  * bunches or spreads the spacing (the same hits, other timings); SNAP keeps them on the 32nd grid.
  *
- * Track colour is the track's (TRACK_COLOUR); the instrument's form takes it. The encoders mean the same everywhere:
- *   SELECT the page   ALGO the track   PRESET the track's instrument   K1..K4 the page.
+ * A track plays a sound from the bank (core/bank.c: 64 sounds in eight families). Track colour is the track's
+ * (TRACK_COLOUR); the sound's family gives the form. The encoders mean the same everywhere:
+ *   SELECT the page   ALGO the track   PRESET the track's sound (SEL held: a whole family)   K1..K4 the page.
  *   HOME  ORBITS  the map; K: DENSITY GROOVE MUTATE FILTER (the whole song)   keys play the track
  *         CLOCK   K: TEMPO SWING TUNE VOLUME
  *         MIXER   K: four tracks' levels; white keys mute, SEL held + white key solos
  *         CHANCE  K: DEPTH WHAT WHO DRIFT; a key rolls, SEL undoes
- *   SEQ   PATTERN K: STEPS FILL ROTATE WARP; the white keys are the track's steps
+ *   SEQ   PATTERN K: STEPS FILL ROTATE WARP; the white keys are the track's steps; hold one and turn PRESET:
+ *                 that step plays another sound (a lock), back to the track's own sound clears it
  *         MOTION  K: SPEED AUTO-ROTATE CHANCE SNAP
- *   EDIT  SOUND   K: the instrument's knobs; SEL solos the track
+ *   EDIT  SOUND   K: the sound's four knobs; SEL solos the track
  *   PLAY the clock, SAVE keeps everything. */
 #include "fastmath.h"
 #include "ui.c"
-#include "instr.c"
+#include "bank.c"
 
 #define IDM_ROLE "PULSE"
-#define IDM_VERSION "0.5 ORBITS"
+#define IDM_VERSION "0.6 SOUNDS"
 #define NTRACK 8
 #define MAXSTEPS 16
 #define CHUNK 32u                        /* the clock looks for crossings every 32 samples (0.7 ms) */
 
 /* ------------------------------------------------------------------ settings --- */
 typedef struct {
-    uint8_t instr, note, steps, warp;    /* warp 0..127: 64 even */
+    uint8_t sound, note, steps, warp;    /* sound: SOUND[]; note: the sound's; warp 0..127: 64 even */
     uint16_t hits;                       /* bit k: step k is a hit */
     uint8_t speed, arot;                 /* speed: SPEED_P/Q index (5: once a bar); arot 0..8: -4..+4 steps a turn */
     uint8_t chance, snap, level, mute;
     uint8_t solo, rot;                   /* rot: how far ROTATE has turned the pattern (for its readout) */
-    uint8_t knob[4];                     /* its instrument's knobs */
+    uint8_t knob[4];                     /* its sound's knobs */
+    uint8_t lock[MAXSTEPS];              /* a step's own sound: 0 none, else SOUND index + 1 (it plays as preset) */
 } track_t;
 typedef struct {
     uint32_t magic;
@@ -43,7 +46,7 @@ typedef struct {
     uint8_t rnd_depth, rnd_what, rnd_who, drift;   /* CHANCE */
     uint8_t sel, rsv[3];
 } settings_t;
-#define SET_MAGIC 0x49444D50u            /* "IDMP" */
+#define SET_MAGIC 0x49444D51u            /* "IDMQ": 0.6, sounds and locks */
 static settings_t set;
 static uint8_t set_dirty;
 
@@ -53,24 +56,39 @@ static const uint8_t SPEED_Q[NSPEED] = {4, 3, 2, 3, 4, 1, 3, 2, 1, 1, 1};
 static const char *const SPEED_NAME[NSPEED] = {"1/4", "1/3", "1/2", "2/3", "3/4", "1", "4/3", "3/2", "2", "3", "4"};
 static const char *const WHAT_NAME[4] = {"SOUND", "HITS", "STEPS", "ALL"};
 
-#define T(i, n, st, h, a, b, c, d) {i, n, st, 64, h, 5, 4, 127, 1, 110, 0, 0, 0, {a, b, c, d}}
-static const track_t TRACK_DEF[NTRACK] = {
-    T(I_KICKS, 36, 16, 0x1111u, 84, 74, 36, 40),   /* T1 the kick: four on the floor, the only ring with hits */
-    T(I_NOISE, 64, 16, 0, 100, 50, 30, 40),        /* T2 claps */
-    T(I_METAL, 62, 12, 0, 92, 70, 20, 52),         /* T3 bells and plates */
-    T(I_LASER, 70, 16, 0, 80, 70, 90, 36),         /* T4 zaps */
-    T(I_METAL, 79, 5, 0, 116, 40, 70, 60),         /* T5 glass */
-    T(I_NOISE, 96, 16, 0, 0, 20, 70, 10),          /* T6 hats */
-    T(I_KICKS, 43, 6, 0, 40, 30, 80, 70),          /* T7 a low tom */
-    T(I_LASER, 84, 7, 0, 30, 110, 60, 8),          /* T8 blips */
-};
+/* the tracks' first sounds (one from most families, none of them loud) and rings; only T1 starts with hits */
+static const char *const TRACK_SOUND[NTRACK] = {"TIGHT", "CLAP", "PLATE", "CHIRP", "PING", "HAT CL", "TICK", "GLITCH"};
+static const uint8_t TRACK_STEPS[NTRACK] = {16, 16, 12, 16, 5, 16, 6, 7};
+
+static void idm_set_sound(track_t *s, uint32_t snd)   /* a track takes a sound: its note and its knobs */
+{
+    uint32_t k;
+    s->sound = (uint8_t)(snd % NSOUND);
+    s->note = SOUND[s->sound].note;
+    for (k = 0; k < 4u; k++)
+        s->knob[k] = SOUND[s->sound].knob[k];
+}
 
 static void idm_settings_defaults(void)
 {
     uint32_t t;
     set.magic = SET_MAGIC;
-    for (t = 0; t < NTRACK; t++)
-        set.trk[t] = TRACK_DEF[t];
+    for (t = 0; t < NTRACK; t++) {
+        track_t *s = &set.trk[t];
+        uint32_t k;
+        s->steps = TRACK_STEPS[t];
+        s->warp = 64;
+        s->hits = t == 0u ? 0x1111u : 0u;
+        s->speed = 5;
+        s->arot = 4;
+        s->chance = 127;
+        s->snap = 1;
+        s->level = 110;
+        s->mute = s->solo = s->rot = 0;
+        for (k = 0; k < MAXSTEPS; k++)
+            s->lock[k] = 0;
+        idm_set_sound(s, bank_find(TRACK_SOUND[t]));
+    }
     set.bpm = 128;
     set.swing = 0;
     set.tune = 12;
@@ -94,11 +112,14 @@ static int idm_settings_ok(void)
         return 0;
     for (t = 0; t < NTRACK; t++) {
         const track_t *s = &set.trk[t];
-        if (s->instr >= NINST || s->steps < 1u || s->steps > MAXSTEPS || s->speed >= NSPEED || s->arot > 8u
+        if (s->sound >= NSOUND || s->steps < 1u || s->steps > MAXSTEPS || s->speed >= NSPEED || s->arot > 8u
             || s->chance > 127u || s->warp > 127u || s->rot >= s->steps)
             return 0;
         for (k = 0; k < 4u; k++)
             if (s->knob[k] > 127u)
+                return 0;
+        for (k = 0; k < MAXSTEPS; k++)
+            if (s->lock[k] > NSOUND)
                 return 0;
     }
     return 1;
@@ -122,6 +143,17 @@ static uint16_t idm_turn(uint16_t m, uint32_t steps, int32_t by)   /* the patter
         if (m >> i & 1u)
             out |= 1u << ((i + (uint32_t)by) % steps);
     return (uint16_t)out;
+}
+static void idm_turn_trk(track_t *s, int32_t by)   /* the hits turned, and the steps' locks with them */
+{
+    uint8_t was[MAXSTEPS];
+    uint32_t i;
+    by = ((by % (int32_t)s->steps) + (int32_t)s->steps) % (int32_t)s->steps;
+    s->hits = idm_turn(s->hits, s->steps, by);
+    for (i = 0; i < s->steps; i++)
+        was[i] = s->lock[i];
+    for (i = 0; i < s->steps; i++)
+        s->lock[(i + (uint32_t)by) % s->steps] = was[i];
 }
 static uint16_t idm_euclid(uint32_t fill, uint32_t steps)          /* fill hits as evenly as they go */
 {
@@ -192,8 +224,8 @@ static int idm_audible(uint32_t t)
 static void idm_fire(uint32_t t, uint32_t k)
 {
     track_t *s = &set.trk[t];
-    float p[4], vel;
-    uint32_t i;
+    float vel;
+    uint32_t lk = s->lock[k];
     if ((s->chance < 127u && (idm_rand() & 127u) >= s->chance) || (set.density < 127u && (idm_rand() & 127u) >= set.density))
         return;    /* CHANCE and DENSITY: 127 always plays */
     trk_hits[t]++;
@@ -201,10 +233,11 @@ static void idm_fire(uint32_t t, uint32_t k)
     trk_last[t] = (int8_t)k;
     if (!idm_audible(t))
         return;
-    for (i = 0; i < 4u; i++)
-        p[i] = (float)s->knob[i] / 127.0f;
     vel = (k == 0u ? 1.0f : 0.78f) * (float)s->level / 127.0f;
-    INSTR[s->instr].hit((int32_t)s->note + (int32_t)set.tune - 12, vel, p);
+    if (lk)                              /* a locked step: that sound, as its preset plays it */
+        bank_hit(lk - 1u, (int32_t)SOUND[lk - 1u].note + (int32_t)set.tune - 12, vel, SOUND[lk - 1u].knob);
+    else
+        bank_hit(s->sound, (int32_t)s->note + (int32_t)set.tune - 12, vel, s->knob);
 }
 
 static void idm_clock_chunk(uint32_t n)  /* audio interrupt: n samples on; fire every hit that crossed the gate */
@@ -222,7 +255,7 @@ static void idm_clock_chunk(uint32_t n)  /* audio interrupt: n samples on; fire 
         float a = idm_ring_phase(t, b0, m0), z = idm_ring_phase(t, b1, m1);
         int wrapped = z < a;
         if (wrapped && s->arot != 4u && s->hits)   /* a full turn: AUTO-ROTATE turns the pattern */
-            s->hits = idm_turn(s->hits, s->steps, (int32_t)s->arot - 4);
+            idm_turn_trk(s, (int32_t)s->arot - 4);
         for (k = 0; k < s->steps; k++) {
             float x;
             if (!(s->hits >> k & 1u))
@@ -258,7 +291,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         uint32_t m = n - c < CHUNK ? n - c : CHUNK;
         if (playing)
             idm_clock_chunk(m);
-        instr_render(buf_l + c, buf_r + c, m);
+        bank_render(buf_l + c, buf_r + c, m);
     }
     for (i = 0; i < NTRACK; i++)
         trk_pulse[i] *= 0.93f;
@@ -281,7 +314,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 void app_panic(void)
 {
     playing = 0;
-    instr_panic();
+    bank_panic();
 }
 
 void app_init(void)
@@ -343,8 +376,11 @@ static void idm_each_bar(void)           /* MUTATE moves a hit to a neighbouring
         track_t *s = &set.trk[t];
         if (s->hits && (float)(idm_rand() % 1000u) < m * 350.0f) {
             uint32_t k = idm_rand() % s->steps, to = (k + (idm_rand() & 1u ? 1u : s->steps - 1u)) % s->steps;
-            if ((s->hits >> k & 1u) && !(s->hits >> to & 1u))
+            if ((s->hits >> k & 1u) && !(s->hits >> to & 1u)) {
                 s->hits = (uint16_t)((s->hits & ~(1u << k)) | (1u << to));
+                s->lock[to] = s->lock[k];
+                s->lock[k] = 0;
+            }
         }
         if (s->hits && (float)(idm_rand() % 1000u) < d * 450.0f) {
             uint32_t k = idm_rand() & 3u;
@@ -367,6 +403,8 @@ static struct {
     char msg[2][20];
     uint32_t msg_until, bars_done;
     uint8_t ctx, page[NCTX], redraw;
+    int8_t step_held;                    /* SEQ: the white key held (-1 none); turning PRESET locks a sound to it */
+    uint8_t step_locked, sel_used;       /* PRESET turned while it was held; SEL held for a combination */
 } ui;
 
 void app_say(const char *a, const char *b)
@@ -406,14 +444,10 @@ static int white_index(uint32_t k)
     return -1;
 }
 
-static void idm_play(uint32_t k, uint32_t vel)   /* a key plays the track's instrument, a semitone a key */
+static void idm_play(uint32_t k, uint32_t vel)   /* a key plays the track's sound, a semitone a key */
 {
     track_t *s = cur();
-    float p[4];
-    uint32_t i;
-    for (i = 0; i < 4u; i++)
-        p[i] = (float)s->knob[i] / 127.0f;
-    INSTR[s->instr].hit((int32_t)s->note + (int32_t)set.tune - 12 - 12 + (int32_t)k, 0.35f + 0.65f * (float)vel / 127.0f, p);
+    bank_hit(s->sound, (int32_t)s->note + (int32_t)set.tune - 12 - 12 + (int32_t)k, 0.35f + 0.65f * (float)vel / 127.0f, s->knob);
     trk_pulse[set.sel] = 1.0f;
 }
 
@@ -422,6 +456,7 @@ static uint8_t stepu(uint8_t v, int32_t e, int32_t mul, int32_t lo, int32_t hi) 
 static void idm_knob(uint32_t i, int32_t e)
 {
     track_t *s = cur();
+    uint32_t k;
     switch (ui.ctx) {
     case CTX_HOME:
         switch (ui.page[CTX_HOME]) {
@@ -468,11 +503,13 @@ static void idm_knob(uint32_t i, int32_t e)
                 s->steps = stepu(s->steps, e, 1, 1, MAXSTEPS);
                 s->hits &= idm_mask(s->steps);
                 s->rot %= s->steps;
+                for (k = s->steps; k < MAXSTEPS; k++)
+                    s->lock[k] = 0;
             } else if (i == 1u) {        /* FILL: writes an even pattern of that many hits */
                 uint32_t n = (uint32_t)clamp((int32_t)idm_count(s->hits) + e, 0, s->steps);
                 s->hits = idm_turn(idm_euclid(n, s->steps), s->steps, s->rot);
             } else if (i == 2u) {        /* ROTATE: turns the pattern a step */
-                s->hits = idm_turn(s->hits, s->steps, e);
+                idm_turn_trk(s, e);
                 s->rot = (uint8_t)((((int32_t)s->rot + e) % (int32_t)s->steps + s->steps) % s->steps);
             } else
                 s->warp = stepu(s->warp, e, 4, 0, 127);
@@ -504,22 +541,34 @@ static void idm_input(void)
     int selh = (int)(btn >> B_SEL & 1u);
     touch_poll();
     keys = touch_keys();
+    if (ui.step_held >= 0) {             /* SEQ: a step key let go toggles its hit, unless PRESET locked it */
+        static const uint8_t WK[16] = PLAT_WHITE_KEYS;
+        if (!(keys >> WK[ui.step_held] & 1u)) {
+            if (!ui.step_locked && ui.ctx == CTX_SEQ && (uint32_t)ui.step_held < cur()->steps) {
+                cur()->hits ^= (uint16_t)(1u << ui.step_held);
+                set_dirty = 1;
+            }
+            ui.step_held = -1;
+            ui.redraw = 1;
+        }
+    }
     for (k = 0; k < NKEYS; k++) {
         uint32_t bit = 1u << k;
         int w;
         if (!(keys & bit) || (ui.keys & bit))
             continue;
         w = white_index(k);
-        if (ui.ctx == CTX_SEQ && w >= 0) {                   /* SEQ: the white keys are the steps */
-            if ((uint32_t)w < cur()->steps) {
-                cur()->hits ^= (uint16_t)(1u << w);
-                set_dirty = 1;
+        if (ui.ctx == CTX_SEQ && w >= 0) {                   /* SEQ: the white keys are the steps (on release) */
+            if ((uint32_t)w < cur()->steps && ui.step_held < 0) {
+                ui.step_held = (int8_t)w;
+                ui.step_locked = 0;
                 ui.redraw = 1;
             }
         } else if (ui.ctx == CTX_HOME && ui.page[CTX_HOME] == HP_MIXER && w >= 0 && w < NTRACK) {
-            if (selh)
+            if (selh) {
                 set.trk[w].solo ^= 1u;   /* SEL held: solo */
-            else
+                ui.sel_used = 1;
+            } else
                 set.trk[w].mute ^= 1u;
             set_dirty = 1;
             ui.redraw = 1;
@@ -528,6 +577,20 @@ static void idm_input(void)
             app_say("ROLLED", WHAT_NAME[set.rnd_what]);
         } else
             idm_play(k, touch_vel(k));
+    }
+    if (!selh && (ui.btn >> B_SEL & 1u)) {   /* SEL let go: its own action, unless it was held for a combination */
+        if (!ui.sel_used) {
+            if (ui.ctx == CTX_EDIT) {    /* EDIT: SEL solos the track */
+                cur()->solo ^= 1u;
+                app_say(cur()->solo ? "SOLO" : "SOLO OFF", "");
+            } else if (ui.ctx == CTX_HOME && ui.page[CTX_HOME] == HP_CHANCE && undo_ok) {
+                for (e = 0; e < NTRACK; e++)
+                    set.trk[e] = undo_trk[e];
+                undo_ok = 0;
+                app_say("UNDONE", "");
+            }
+        }
+        ui.sel_used = 0;
     }
     for (k = 0; k < NB; k++) {
         uint32_t bit = 1u << k;
@@ -553,15 +616,7 @@ static void idm_input(void)
             if (ann_on())
                 ann_say(PAGE_NAME[ui.ctx][ui.page[ui.ctx]], 0, ANN_NOW);
         } else if (k == B_SEL) {
-            if (ui.ctx == CTX_EDIT) {    /* EDIT: SEL solos the track */
-                cur()->solo ^= 1u;
-                app_say(cur()->solo ? "SOLO" : "SOLO OFF", "");
-            } else if (ui.ctx == CTX_HOME && ui.page[CTX_HOME] == HP_CHANCE && undo_ok) {
-                for (e = 0; e < NTRACK; e++)
-                    set.trk[e] = undo_trk[e];
-                undo_ok = 0;
-                app_say("UNDONE", "");
-            }
+            ui.sel_used = 0;
         } else if (k == B_FX || k == B_LFO || k == B_ENV || k == B_ARP || k == B_GLO || k == B_REC) {
             static const char *const NAME[NB] = {"FX", "SEL", "ENV", "LFO", "EDIT", "GLO", "HOME", "SAVE",
                                                  "ARP", "SEQ", "PLAY", "REC", "OCT-", "OCT+"};
@@ -581,23 +636,37 @@ static void idm_input(void)
         set.sel = (uint8_t)(((int32_t)set.sel + e % NTRACK + NTRACK) % NTRACK);
         t[1] = (char)('1' + set.sel);
         ui.knob_last = -1;
-        app_say(t, INSTR[cur()->instr].name);
+        app_say(t, SOUND[cur()->sound].name);
     }
-    if ((e = plat_enc(EN_PRESET)) != 0) {    /* PRESET: the track's instrument, shown full screen a moment */
+    if ((e = plat_enc(EN_PRESET)) != 0) {    /* PRESET: the track's sound (SEL held: a family), shown a moment */
         track_t *s = cur();
-        uint32_t d, at = 0;
-        for (d = 0; d < NDRUMS; d++)
-            if (DRUMS[d] == s->instr)
-                at = d;
-        at = (uint32_t)(((int32_t)at + e % (int32_t)NDRUMS + (int32_t)NDRUMS) % (int32_t)NDRUMS);
-        s->instr = DRUMS[at];
-        for (d = 0; d < 4u; d++)
-            s->knob[d] = INSTR[s->instr].def[d];
+        int32_t at, to;
+        if (ui.ctx == CTX_SEQ && ui.step_held >= 0) {    /* a step held: lock a sound to it */
+            uint32_t w = (uint32_t)ui.step_held;
+            at = s->lock[w] ? (int32_t)s->lock[w] - 1 : (int32_t)s->sound;
+            to = selh ? ((at / FAMSIZE + e) % NFAMILY + NFAMILY) % NFAMILY * FAMSIZE
+                      : ((at + e) % (int32_t)NSOUND + (int32_t)NSOUND) % (int32_t)NSOUND;
+            s->lock[w] = to == (int32_t)s->sound ? 0u : (uint8_t)(to + 1);   /* back to its own: no lock */
+            s->hits |= (uint16_t)(1u << w);                                 /* a lock is a hit */
+            ui.step_locked = 1;
+            if (selh)
+                ui.sel_used = 1;
+            if (ann_on())
+                ann_say(SOUND[to].name, 0, ANN_NOW);
+        } else {
+            at = (int32_t)s->sound;
+            if (selh) {                  /* SEL held: the first sound of the next (or last) family */
+                to = ((at / FAMSIZE + e) % NFAMILY + NFAMILY) % NFAMILY * FAMSIZE;
+                ui.sel_used = 1;
+            } else
+                to = ((at + e) % (int32_t)NSOUND + (int32_t)NSOUND) % (int32_t)NSOUND;
+            idm_set_sound(s, (uint32_t)to);
+            ui.overlay_until = plat_ms() + 900u;
+            if (ann_on())
+                ann_say(SOUND[to].name, 0, ANN_NOW);
+        }
         set_dirty = 1;
-        ui.overlay_until = plat_ms() + 900u;
         ui.redraw = 1;
-        if (ann_on())
-            ann_say(INSTR[s->instr].name, 0, ANN_NOW);
     }
     for (k = EN_K1; k <= EN_K4; k++)
         if ((e = plat_enc((int)k)) != 0)
@@ -656,14 +725,21 @@ static void idm_header(void)
     }
 }
 
-static void idm_form(uint32_t t, int32_t x, int32_t y, float r, uint16_t col)   /* a track's instrument form */
+/* a sound's form: its family's shape, drawn from the knobs */
+static void idm_sound_form(uint32_t snd, const uint8_t *knob, int32_t x, int32_t y, float r, float pu, uint16_t ink, uint16_t echo)
 {
-    const track_t *s = &set.trk[t];
-    float p[4], pu = trk_pulse[t];
+    float p[4];
     uint32_t i;
     for (i = 0; i < 4u; i++)
-        p[i] = (float)s->knob[i] / 127.0f;
-    INSTR[s->instr].glyph(x, y, r, p, pu, pu > 0.3f ? K_INK : col, K_DIM);
+        p[i] = (float)knob[i] / 127.0f;
+    bank_family(snd)->form(x, y, r, p, pu, ink, echo);
+}
+
+static void idm_form(uint32_t t, int32_t x, int32_t y, float r, uint16_t col)   /* a track's sound's form */
+{
+    const track_t *s = &set.trk[t];
+    float pu = trk_pulse[t];
+    idm_sound_form(s->sound, s->knob, x, y, r, pu, pu > 0.3f ? K_INK : col, K_DIM);
 }
 
 /* the orbits: a ring a track, outer T1 .. inner T8, each turning past the gate at the bottom.
@@ -779,7 +855,7 @@ static void idm_home_mixer(void)
         if (t == set.sel)
             ui_brackets(x - 6, 26, 52, 172, 6, K_CYAN);
         ui_text(x, 32, 1, tt, col);
-        ui_text(x, 44, 1, INSTR[s->instr].name, K_MID);
+        ui_text(x, 44, 1, SOUND[s->sound].name, K_MID);
         for (d = 0; d < 14u; d++) {
             int on = (int32_t)d * 9 < (int32_t)s->level;
             ui_disc(x + 20, 178 - 8 * (int32_t)d, 3, on ? (idm_audible(t) ? col : K_DIM) : K_FAINT);
@@ -830,7 +906,7 @@ static void idm_home_chance(void)
         who[4] = (char)('1' + set.sel);
         who[5] = 0;
         ui_text(8, 116, 2, who, trk_col(set.sel));
-        ui_text(76, 116, 2, INSTR[cur()->instr].name, trk_col(set.sel));
+        ui_text(76, 116, 2, SOUND[cur()->sound].name, trk_col(set.sel));
     }
     ui_text(8, 140, 2, "BY", K_INK);
     ui_text(44, 140, 2, a, K_AMBER);
@@ -858,8 +934,12 @@ static void idm_big_ring(int32_t cx, int32_t cy, int32_t r)
         if (hit) {
             cv_line(cx, cy, x, y, K_FAINT);
             ui_disc(x, y, flash ? 7 : 5, flash ? K_INK : col);
+            if (s->lock[k])              /* a locked step: ringed */
+                ui_circle(x, y, 8, K_INK);
         } else
             ui_circle(x, y, 3, K_DIM);
+        if ((int32_t)k == ui.step_held)  /* the key held */
+            ui_brackets(x - 11, y - 11, 22, 22, 4, K_AMBER);
         ui_num(n, (int32_t)k + 1, 1);
         ui_text_c(nx, ny - 3, 1, n, hit ? K_INK : K_DIM);
     }
@@ -893,8 +973,17 @@ static void idm_seq_pattern(void)
     v[1] = (float)idm_count(s->hits) / (float)s->steps;
     v[2] = s->steps > 1u ? (float)s->rot / (float)(s->steps - 1u) : 0.0f;
     v[3] = (float)s->warp / 127.0f;
-    ui_text(8, 26, 1, INSTR[s->instr].name, trk_col(set.sel));
-    ui_text_r(232, 26, 1, "KEYS = STEPS", K_DIM);
+    if (ui.step_held >= 0) {             /* a step held: what it plays, and how to change it */
+        uint32_t w = (uint32_t)ui.step_held, lk = s->lock[w];
+        char st[8] = {'S', 'T', 'E', 'P', ' ', 0, 0, 0};
+        ui_num(st + 5, (int32_t)w + 1, 1);
+        ui_text(8, 26, 1, st, K_AMBER);
+        ui_text(50, 26, 1, lk ? SOUND[lk - 1u].name : SOUND[s->sound].name, lk ? K_INK : trk_col(set.sel));
+        ui_text_r(232, 26, 1, lk ? "LOCKED" : "PRESET LOCKS", lk ? K_AMBER : K_DIM);
+    } else {
+        ui_text(8, 26, 1, SOUND[s->sound].name, trk_col(set.sel));
+        ui_text_r(232, 26, 1, "KEYS = STEPS", K_DIM);
+    }
     idm_gauge4(names, vals, v, trk_col(set.sel));
 }
 
@@ -942,7 +1031,7 @@ static void idm_seq_motion(void)
 static void idm_edit_sound(void)
 {
     const track_t *s = cur();
-    const instr_t *in = &INSTR[s->instr];
+    const engine_t *en = bank_engine(s->sound);
     uint16_t col = trk_col(set.sel);
     char a[4][8], line[24];
     const char *vals[4] = {a[0], a[1], a[2], a[3]};
@@ -967,23 +1056,39 @@ static void idm_edit_sound(void)
     ui_text(8, 146, 1, line, K_MID);
     ui_brackets(120, 28, 112, 112, 8, K_CYAN_DIM);
     idm_form(set.sel, 176, 84, 42.0f, col);
-    ui_text(126, 146, 1, in->name, col);
+    ui_text(126, 146, 1, SOUND[s->sound].name, col);
+    ui_text_r(232, 146, 1, en->name, K_MID);
+    ui_text(126, 158, 1, bank_family(s->sound)->name, K_DIM);
     for (i = 0; i < 4u; i++) {
         ui_num(a[i], s->knob[i], 3);
         v[i] = (float)s->knob[i] / 127.0f;
     }
-    idm_gauge4(in->knob, vals, v, col);
+    idm_gauge4(en->knob, vals, v, col);
 }
 
-static void idm_overlay(void)            /* PRESET: the new instrument, full colour */
+static void idm_overlay(void)            /* PRESET: the new sound, full colour: its family, its place in it */
 {
     const track_t *s = cur();
     uint16_t col = trk_col(set.sel);
-    char tt[3] = {'T', (char)('1' + set.sel), 0};
+    uint32_t fam = s->sound / FAMSIZE, in = s->sound % FAMSIZE, i;
+    char tt[3] = {'T', (char)('1' + set.sel), 0}, fn[12] = {'F', 'A', 'M', 'I', 'L', 'Y', ' ', 0};
     cv_rect(14, 30, 212, 196, col);
-    idm_form(set.sel, 120, 110, 56.0f, K_BG);
-    ui_text_c(120, 186, 3, INSTR[s->instr].name, K_BG);
     ui_text(24, 40, 2, tt, K_BG);
+    fn[7] = (char)('1' + fam);
+    fn[8] = '/';
+    fn[9] = '8';
+    fn[10] = 0;
+    ui_text_r(216, 42, 1, fn, K_BG);
+    idm_sound_form(s->sound, s->knob, 120, 106, 46.0f, 0.0f, K_BG, K_BG);
+    ui_text_c(120, 166, 3, SOUND[s->sound].name, K_BG);
+    ui_text_c(120, 194, 1, FAMILY[fam].name, K_BG);
+    for (i = 0; i < FAMSIZE; i++) {      /* the family's eight, this one filled */
+        int32_t x = 120 - 42 + 12 * (int32_t)i;
+        if (i == in)
+            cv_rect(x - 3, 208, 7, 7, K_BG);
+        else
+            cv_rect(x - 1, 210, 3, 3, K_BG);
+    }
 }
 
 static void idm_splash(uint32_t t)
@@ -993,8 +1098,8 @@ static void idm_splash(uint32_t t)
     for (i = 0; i < 4u; i++)
         p[i] = f;
     ui_brackets(20, 20, 200, 200, 14, K_CYAN_DIM);
-    for (i = 0; i < 4u; i++)
-        INSTR[DRUMS[i]].glyph(60 + 40 * (int32_t)i, 100, 15.0f, p, 0.0f, TRACK_COLOUR[i], K_DIM);
+    for (i = 0; i < NFAMILY; i++)        /* the eight families' forms */
+        FAMILY[i].form(48 + 48 * (int32_t)(i & 3u), 66 + 44 * (int32_t)(i >> 2), 14.0f, p, 0.0f, TRACK_COLOUR[i], K_DIM);
     ui_text_c(120, 150, 3, "IDMACHINE", K_INK);
     ui_text_c(120, 180, 2, IDM_ROLE, K_CYAN);
     ui_text_c(120, 202, 1, IDM_VERSION, K_DIM);
@@ -1051,6 +1156,7 @@ void app_ui_init(void)
     touch_on(1);
     ui.boot = plat_ms();
     ui.knob_last = -1;
+    ui.step_held = -1;
     ui.redraw = 1;
     seed ^= plat_ms() * 2246822519u + 1u;
 }
@@ -1097,8 +1203,12 @@ int app_expect(const char *what, int *got)
         *got = ui.page[ui.ctx];
     else if (!strcmp(what, "sel"))
         *got = set.sel;
-    else if (!strcmp(what, "instr"))
-        *got = s->instr;
+    else if (!strcmp(what, "sound"))
+        *got = s->sound;
+    else if (!strcmp(what, "family"))
+        *got = s->sound / FAMSIZE;
+    else if (!strncmp(what, "lock", 4))
+        *got = s->lock[atoi(what + 4) & 15];
     else if (!strcmp(what, "steps"))
         *got = s->steps;
     else if (!strcmp(what, "hits"))

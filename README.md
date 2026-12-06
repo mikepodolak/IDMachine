@@ -8,13 +8,16 @@ glitches and polymetric groove shifts under a dark, evolving drone. Two firmware
 
 **Try it in the browser:** <https://mikepodolak.github.io/IDMachine/> — the same code the FM-1 runs.
 
-**Status: 0.5.** PULSE is an orbit sequencer: eight rings, each turning past a gate at the bottom of the map,
+**Status: 0.6.** PULSE plays a bank of 64 sounds in eight families (KICKS & THUDS, CLAPS & HATS, METALS & BELLS,
+ZAPS & LASERS, PINGS & BLOOPS, TICKS & STRINGS, GLITCH & TEXTURE, TONES), made by eight engines (FM, SUB, NOISE,
+SWEEP, FOLD, PING, MODAL, GLITCH), four knobs a sound. Any step can be locked to another sound. It is an orbit sequencer: eight rings, each turning past a gate at the bottom of the map,
 firing a hit as it crosses. Each ring has 1–16 steps (white keys toggle them), FILL, ROTATE, WARP (the same hits,
 other timings), SPEED as a ratio (1/4 … 4), AUTO-ROTATE, CHANCE and SNAP. Only the kick ring starts with hits.
 SCAPE is being redesigned as the melodic box (its 0.4 build stays meanwhile). Not yet tested on hardware.
 
-PULSE's encoders mean the same everywhere: **SELECT** the page, **ALGO** the track, **PRESET** its instrument,
-**K1–K4** the page.
+PULSE's encoders mean the same everywhere: **SELECT** the page, **ALGO** the track, **PRESET** its sound
+(hold SEL: a whole family), **K1–K4** the page. In SEQ, hold a step's white key and turn PRESET to lock that step to
+another sound (turn back to the track's own to clear it); locked steps are ringed.
 
 | Button | Page | K1 · K2 · K3 · K4 | Keys |
 | --- | --- | --- | --- |
@@ -22,15 +25,15 @@ PULSE's encoders mean the same everywhere: **SELECT** the page, **ALGO** the tra
 | HOME | Clock | tempo · swing · tune · volume | play |
 | HOME | Mixer | four tracks' levels | white keys mute, SEL + key solos |
 | HOME | Chance | depth · what · who · drift | a key rolls, SEL undoes |
-| SEQ | Pattern | steps · fill · rotate · warp | white keys are the steps |
+| SEQ | Pattern | steps · fill · rotate · warp | white keys are the steps; hold one + PRESET locks a sound |
 | SEQ | Motion | speed · auto-rotate · chance · snap | white keys are the steps |
-| EDIT | Sound | the instrument's four knobs | play; SEL solos |
+| EDIT | Sound | the sound's four knobs (named by its engine) | play; SEL solos |
 
 ## Layout
 
 | Path | What |
 | --- | --- |
-| `core/` | `pulse_app.c` (PULSE: the orbits, its pages), `scape_app.c` (SCAPE, 0.4, until its redesign), `ui.c` (palette, IDM-5 type, HUD), `instr.c` (the instrument table), `inst_*.c` (each instrument: voice and glyph), `dsp.h` |
+| `core/` | `pulse_app.c` (PULSE: the orbits, its pages), `scape_app.c` (SCAPE, 0.4, until its redesign), `ui.c` (palette, IDM-5 type, HUD), `bank.c` (PULSE's engines, 64 sounds, eight families and their forms), `instr.c` (SCAPE's instrument table), `inst_*.c` (each engine's voices), `dsp.h` |
 | `pulse/`, `scape/` | each role: `fm1.toml` (build settings), `app.h`, a two-line `app.c`, `tests/` |
 | `tools/gen_type.py` | IDM-5, the pixel typeface, drawn as text → `core/type5x7.h` |
 | `site/` | the emulator site's landing page |
