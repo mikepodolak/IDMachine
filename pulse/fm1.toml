@@ -1,0 +1,16 @@
+# IDMachine PULSE: build settings for fm1-base's tools/build.py (../build.sh pulse)
+name = "idmachine-pulse"
+id_prefix = "FM-1_734"            # dev builds FM-1_73400, releases FM-1_734XXYYZZ
+usb_manufacturer = "IDMachine"
+usb_product = "IDMachine PULSE"
+include = ["../core"]
+ble = false
+usb_host = true   # PULSE hosts SCAPE over USB-C later (a powered hub between)
+tagline = "an IDM groovebox for the FM-1: the PULSE unit"
+repo = "https://github.com/mikepodolak/IDMachine"
+licence = "MIT"
+credits = "Built on fm1-base (MPL-2.0) and felucca-bsp."
+author = "Mike Podolak"
+description = "IDMachine PULSE, an IDM groovebox and drum synth for the M-VAVE FM-1. Foundation build."
+tags = ["drum-machine", "groovebox", "generative"]
+words = "words.tsv"
