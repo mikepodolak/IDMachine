@@ -5,8 +5,7 @@
  *   SPEED  how fast it falls, 80 ms .. 3 ms (and the body shortens with it)
  *   CLICK  the attack: a short noise and square tick
  *   DRIVE  into a soft clip: round to square
- * Glyph: a crop-circle "key". A disc at the foot (its size: DRIVE), a spine up from it (its length: DROP), nodes on the
- * spine (their count: SPEED), tick marks at the top (CLICK). */
+ * Form: pressure (kicks_glyph). */
 #define KICKS_VOICES 4
 
 typedef struct {
@@ -77,19 +76,18 @@ static void kicks_render(float *l, float *r, uint32_t n)
     inst_level[I_KICKS] = level;
 }
 
+/* Form: pressure. A heavy body (its size: DRIVE) with rings sagging below it, the way the pitch falls: DROP spaces
+ * and sinks them, SPEED sets how many (a slow fall rings longer), CLICK a spike on top. A hit pushes the rings out. */
 static void kicks_glyph(int32_t cx, int32_t cy, float r, const float *p, float pulse, uint16_t ink, uint16_t echo)
 {
-    int32_t foot = cy + (int32_t)(r * 0.55f), top = cy - (int32_t)(r * (0.15f + 0.75f * p[0]));
-    int32_t nodes = 1 + (int32_t)(p[1] * 3.99f), i, ticks = (int32_t)(p[2] * 3.99f);
-    float big = r * (0.22f + 0.22f * p[3]) * (1.0f + 0.25f * pulse);
-    cv_rect(cx - 1, top, 3, foot - top, ink);                  /* the spine */
-    ui_disc(cx, foot, (int32_t)big, ink);                     /* the foot */
-    ui_circle(cx, foot, (int32_t)(big + r * 0.12f), echo);
-    for (i = 0; i < nodes; i++) {                             /* nodes up the spine */
-        int32_t y = top + (foot - top) * (i + 1) / (nodes + 2);
-        ui_disc(cx, y, (int32_t)(r * 0.07f) + 1, ink);
+    int32_t rings = 1 + (int32_t)((1.0f - p[1]) * 3.99f), i;
+    float body = r * (0.24f + 0.20f * p[3]), gap = r * (0.08f + 0.12f * p[0]) * (1.0f + 0.5f * pulse);
+    for (i = rings; i >= 1; i--) {
+        int32_t rr = (int32_t)(body + gap * (float)i), sag = (int32_t)(p[0] * r * 0.06f * (float)i);
+        if (rr < (int32_t)r)
+            ui_circle(cx, cy + sag, rr, i == 1 ? ink : echo);
     }
-    ui_circle(cx, top, (int32_t)(r * 0.10f) + 1, ink);        /* the head: a ring */
-    for (i = 0; i < ticks; i++)                               /* the click: ticks beside the head */
-        cv_rect(cx + (int32_t)(r * 0.22f), top - 4 + 4 * i, (int32_t)(r * 0.18f), 2, ink);
+    ui_disc(cx, cy, (int32_t)body, ink);
+    if (p[2] > 0.05f)                                         /* the click */
+        cv_rect(cx - 1, cy - (int32_t)body - (int32_t)(r * 0.34f * p[2]) - 2, 3, (int32_t)(r * 0.34f * p[2]) + 1, ink);
 }

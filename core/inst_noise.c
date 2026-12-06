@@ -5,8 +5,7 @@
  *   SPACE   the gap between them, 4 .. 30 ms
  *   RESO    the band-pass's resonance: from a hiss to a pitched ring
  *   TAIL    the tail's length, 15 ms .. 1.2 s
- * Glyph: dotted arms spiralling out from a ring, one arm a burst (BURSTS), the dots spaced by SPACE, the centre ring
- * thickened by RESO, the arms as long as TAIL. */
+ * Form: static (noise_glyph). */
 #define NOISE_VOICES 4
 
 typedef struct {
@@ -81,19 +80,24 @@ static void noise_render(float *l, float *r, uint32_t n)
     inst_level[I_NOISE] = level;
 }
 
+/* Form: static. A field of grains: BURSTS splits it into clusters, SPACE spreads them apart, RESO pulls the grains
+ * into lines (a pitched ring), TAIL makes the field taller. It crackles while it sounds. */
 static void noise_glyph(int32_t cx, int32_t cy, float r, const float *p, float pulse, uint16_t ink, uint16_t echo)
 {
-    int32_t arms = 1 + (int32_t)(p[0] * 3.99f), a, d, dots = 3 + (int32_t)(p[3] * 5.0f), x, y;
-    float reach = r * (0.55f + 0.40f * p[1]), twist = 0.18f + 0.10f * pulse;
-    ui_circle(cx, cy, (int32_t)(r * 0.16f), ink);              /* the centre ring: thicker with RESO */
-    if (p[2] > 0.33f)
-        ui_circle(cx, cy, (int32_t)(r * 0.16f) + 2, ink);
-    if (p[2] > 0.66f)
-        ui_disc(cx, cy, (int32_t)(r * 0.06f) + 1, ink);
-    for (a = 0; a < arms; a++)                                /* an arm a burst: dots curving out, shrinking */
-        for (d = 0; d < dots; d++) {
-            float t = (float)(d + 1) / (float)dots;
-            ui_polar(cx, cy, r * 0.24f + (reach - r * 0.24f) * t, (float)a / (float)arms + twist * t, &x, &y);
-            ui_disc(x, y, (int32_t)(r * 0.09f * (1.1f - 0.7f * t)), t < 0.75f ? ink : echo);
+    int32_t bursts = 1 + (int32_t)(p[0] * 3.99f), b, i, n = 26 + (int32_t)(p[3] * 30.0f);
+    float w = r * 1.5f / (float)bursts, gapf = 0.15f + 0.45f * p[1], h = r * (0.5f + 0.9f * p[3]);
+    uint32_t seed = pulse > 0.05f ? plat_ms() / 50u : 7u;
+    int32_t rows = 2 + (int32_t)((1.0f - p[2]) * 10.0f);   /* RESO: fewer, stronger lines */
+    for (b = 0; b < bursts; b++) {
+        float x0 = (float)cx - r * 0.75f + w * (float)b + w * gapf * 0.5f, cw = w * (1.0f - gapf);
+        for (i = 0; i < n / bursts + 6; i++) {
+            uint32_t hsh = ((uint32_t)(i + 1) * 2654435761u) ^ ((uint32_t)(b + 1) * 40503u) ^ (seed * 97u);
+            int32_t x = (int32_t)(x0 + cw * (float)(hsh & 255u) / 255.0f);
+            int32_t row = (int32_t)((hsh >> 8) % (uint32_t)rows);
+            int32_t y = cy - (int32_t)(h * 0.5f) + (int32_t)(h * (float)row / (float)(rows > 1 ? rows - 1 : 1));
+            if (p[2] < 0.4f)                                  /* little RESO: grains scatter off the lines */
+                y += (int32_t)((hsh >> 16) % 5u) - 2;
+            cv_rect(x, y, 2, 2, (hsh >> 24) & 3u ? ink : echo);
         }
+    }
 }
