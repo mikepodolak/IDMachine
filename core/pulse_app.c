@@ -23,7 +23,7 @@
 #include "bank.c"
 
 #define IDM_ROLE "PULSE"
-#define IDM_VERSION "0.6.3 NEON"
+#define IDM_VERSION "0.6.4 NEON"
 #define NTRACK 8
 #define MAXSTEPS 16
 #define CHUNK 32u                        /* the clock looks for crossings every 32 samples (0.7 ms) */
@@ -1076,49 +1076,32 @@ static void idm_edit_sound(void)
     idm_gauge4(en->knob, vals, v, col);
 }
 
-static void idm_shadow_text(int32_t x, int32_t y, int32_t sc, const char *t, int centre, int right)
-{                                        /* white type with a dark shadow: readable anywhere on a gradient */
-    if (centre) {
-        ui_text_c(x + 1, y + 1, sc, t, K_BG);
-        ui_text_c(x, y, sc, t, K_INK);
-    } else if (right) {
-        ui_text_r(x + 1, y + 1, sc, t, K_BG);
-        ui_text_r(x, y, sc, t, K_INK);
-    } else {
-        ui_text(x + 1, y + 1, sc, t, K_BG);
-        ui_text(x, y, sc, t, K_INK);
-    }
-}
-
-/* PRESET: the new sound, its form in white on its family's gradient; the family, its place in it */
+/* PRESET: the new sound, the way EDIT draws it: black, white type, the form in its family's gradient */
 static void idm_overlay(void)
 {
     const track_t *s = cur();
     uint32_t fam = s->sound / FAMSIZE, in = s->sound % FAMSIZE, i;
     char tt[3] = {'T', (char)('1' + set.sel), 0}, fn[12] = {'F', 'A', 'M', 'I', 'L', 'Y', ' ', 0};
-    fx_grad_t g;
-    fx_ramp = &FAMILY[fam].ramp;
-    fx_grad(&g, K_INK, K_BG, 14.0f, 30.0f, 226.0f, 226.0f);
-    fx_ramp = 0;
-    fx_box(&g, 14, 30, 212, 196);
+    cv_rect(0, 20, 240, 220, RGB(0, 0, 0));
     cv_rect(14, 30, 212, 2, trk_col(set.sel));             /* the track's colour, a line along the top */
-    idm_shadow_text(24, 40, 2, tt, 0, 0);
+    ui_brackets(14, 38, 212, 186, 8, K_DIM);
+    ui_text(24, 46, 2, tt, K_INK);
     fn[7] = (char)('1' + fam);
     fn[8] = '/';
     fn[9] = '8';
     fn[10] = 0;
-    idm_shadow_text(216, 42, 1, fn, 0, 1);
-    idm_sound_form(s->sound, s->knob, 121, 107, 46.0f, 0.0f, K_BG, K_BG);   /* a soft shadow, then the form */
-    idm_sound_form(s->sound, s->knob, 120, 106, 46.0f, 0.0f, K_INK, K_INK);
-    idm_shadow_text(120, 166, 3, SOUND[s->sound].name, 1, 0);
-    idm_shadow_text(120, 194, 1, FAMILY[fam].name, 1, 0);
+    ui_text_r(216, 48, 1, fn, K_MID);
+    fx_ramp = &FAMILY[fam].ramp;
+    idm_sound_form(s->sound, s->knob, 120, 108, 46.0f, 0.0f, K_INK, K_BG);
+    fx_ramp = 0;
+    ui_text_c(120, 166, 3, SOUND[s->sound].name, K_INK);
+    ui_text_c(120, 194, 1, FAMILY[fam].name, K_MID);
     for (i = 0; i < FAMSIZE; i++) {      /* the family's eight, this one filled */
         int32_t x = 120 - 42 + 12 * (int32_t)i;
-        if (i == in) {
-            cv_rect(x - 2, 209, 7, 7, K_BG);
+        if (i == in)
             cv_rect(x - 3, 208, 7, 7, K_INK);
-        } else
-            cv_rect(x - 1, 210, 3, 3, K_INK);
+        else
+            cv_rect(x - 1, 210, 3, 3, K_DIM);
     }
 }
 
