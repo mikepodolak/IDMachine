@@ -93,10 +93,10 @@ typedef struct {
 static const family_t FAMILY[NFAMILY] = {
     {"KICKS & THUDS", "KICKS", form_kick, {{RGB(255, 178, 36), RGB(255, 84, 64), RGB(204, 0, 72)}, 3}, {0.5f, 0.5f, 0.5f, 0.5f}},
     {"CLAPS & HATS", "CLAPS", form_shards, {{RGB(176, 255, 64), RGB(255, 214, 64), RGB(255, 120, 128)}, 3}, {0.6f, 0.5f, 0.4f, 0.6f}},
-    {"METALS & BELLS", "METAL", form_rings, {{RGB(255, 226, 172), RGB(64, 224, 224), RGB(0, 104, 128)}, 3}, {0.5f, 0.5f, 0.6f, 0.5f}},
-    {"ZAPS & LASERS", "ZAPS", form_beams, {{RGB(80, 255, 120), RGB(0, 220, 255), RGB(40, 70, 255)}, 3}, {0.6f, 0.4f, 0.6f, 0.5f}},
+    {"METALS & BELLS", "METAL", form_rings, {{RGB(80, 255, 120), RGB(0, 220, 255), RGB(40, 70, 255)}, 3}, {0.5f, 0.5f, 0.6f, 0.5f}},
+    {"ZAPS & LASERS", "ZAPS", form_beams, {{RGB(255, 240, 150), RGB(255, 112, 24), RGB(200, 12, 24)}, 3}, {0.6f, 0.4f, 0.6f, 0.5f}},
     {"PINGS & BLOOPS", "PINGS", form_spheres, {{RGB(40, 244, 236), RGB(124, 140, 255), RGB(255, 132, 216)}, 3}, {0.3f, 0.5f, 0.5f, 0.6f}},
-    {"TICKS & STRINGS", "TICKS", form_strings, {{RGB(255, 244, 112), RGB(176, 244, 140), RGB(100, 236, 180)}, 3}, {0.3f, 0.4f, 0.5f, 0.6f}},
+    {"TICKS & STRINGS", "TICKS", form_strings, {{RGB(255, 226, 172), RGB(64, 224, 224), RGB(0, 104, 128)}, 3}, {0.3f, 0.4f, 0.5f, 0.6f}},
     {"GLITCH & TEXTURE", "GLTCH", form_cloud, {{RGB(255, 60, 70), RGB(255, 200, 40), RGB(60, 255, 160), RGB(0, 200, 255)}, 4}, {0.4f, 0.6f, 0.5f, 0.6f}},
     {"TONES", "TONES", form_wave_solid, {{RGB(50, 70, 255), RGB(140, 96, 255), RGB(214, 170, 255)}, 3}, {0.25f, 0.6f, 0.5f, 0.6f}},
 };

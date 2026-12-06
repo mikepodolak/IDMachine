@@ -23,7 +23,7 @@
 #include "bank.c"
 
 #define IDM_ROLE "PULSE"
-#define IDM_VERSION "0.6.4 NEON"
+#define IDM_VERSION "0.6.5 NEON"
 #define NTRACK 8
 #define MAXSTEPS 16
 #define CHUNK 32u                        /* the clock looks for crossings every 32 samples (0.7 ms) */
