@@ -85,18 +85,19 @@ typedef void (*form_fn)(int32_t cx, int32_t cy, float r, const float *p, float p
 typedef struct {
     const char *name, *tag;              /* the family's name, and five letters for tight places */
     form_fn form;
+    fx_ramp_t ramp;                      /* its own gradient (the EDIT page, the PRESET overlay, the splash) */
 } family_t;
 #define NFAMILY 8
 #define FAMSIZE 8
 static const family_t FAMILY[NFAMILY] = {
-    {"KICKS & THUDS", "KICKS", form_kick},
-    {"CLAPS & HATS", "CLAPS", form_shards},
-    {"METALS & BELLS", "METAL", form_rings},
-    {"ZAPS & LASERS", "ZAPS", form_beams},
-    {"PINGS & BLOOPS", "PINGS", form_spheres},
-    {"TICKS & STRINGS", "TICKS", form_strings},
-    {"GLITCH & TEXTURE", "GLTCH", form_cloud},
-    {"TONES", "TONES", form_wave_solid},
+    {"KICKS & THUDS", "KICKS", form_kick, {{RGB(255, 178, 36), RGB(255, 84, 64), RGB(204, 0, 72)}, 3}},
+    {"CLAPS & HATS", "CLAPS", form_shards, {{RGB(176, 255, 64), RGB(255, 214, 64), RGB(255, 120, 128)}, 3}},
+    {"METALS & BELLS", "METAL", form_rings, {{RGB(255, 226, 172), RGB(64, 224, 224), RGB(0, 104, 128)}, 3}},
+    {"ZAPS & LASERS", "ZAPS", form_beams, {{RGB(236, 0, 208), RGB(96, 40, 244), RGB(0, 232, 255)}, 3}},
+    {"PINGS & BLOOPS", "PINGS", form_spheres, {{RGB(40, 244, 236), RGB(124, 140, 255), RGB(255, 132, 216)}, 3}},
+    {"TICKS & STRINGS", "TICKS", form_strings, {{RGB(255, 244, 112), RGB(176, 244, 140), RGB(100, 236, 180)}, 3}},
+    {"GLITCH & TEXTURE", "GLTCH", form_cloud, {{RGB(0, 220, 255), RGB(176, 64, 255), RGB(255, 100, 196), RGB(196, 255, 60)}, 4}},
+    {"TONES", "TONES", form_wave_solid, {{RGB(40, 72, 255), RGB(168, 120, 255), RGB(255, 92, 172)}, 3}},
 };
 
 /* ------------------------------------------------------------------ sounds --- */
