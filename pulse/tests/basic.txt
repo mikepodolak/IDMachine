@@ -158,6 +158,8 @@ wait 30
 expect dirty 1
 tap SEL
 spin SELECT 1
+expect page 4
+spin SELECT 1
 expect page 0
 wait 1500
 shot orbits2.png

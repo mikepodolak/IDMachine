@@ -1,0 +1,124 @@
+# IDMachine PULSE: patterns and the song. HOME held + a white key picks a pattern (at once when stopped, at the bar's
+# end when playing); SEL + HOME + a key copies the live one there; the SONG page builds a chain the clock follows;
+# all of it kept across a reboot.
+wait 2400
+expect pat 0
+expect mask 4369
+press HOME
+key w1 down 100
+wait 60
+key w1 up
+wait 30
+release HOME
+wait 30
+expect pat 1
+expect mask 4369
+tap SEQ
+spin K2 4
+expect mask 21845
+tap HOME
+press HOME
+key w0 down 100
+wait 60
+key w0 up
+wait 30
+release HOME
+wait 30
+expect pat 0
+expect mask 4369
+press SEL
+press HOME
+key w5 down 100
+wait 60
+key w5 up
+wait 30
+release HOME
+release SEL
+wait 30
+expect pat 0
+press HOME
+key w1 down 100
+wait 60
+key w1 up
+wait 30
+release HOME
+wait 30
+expect pat 1
+expect mask 21845
+spin SELECT 4
+expect page 4
+key w0 down 100
+wait 60
+key w0 up
+wait 30
+key w1 down 100
+wait 60
+key w1 up
+wait 30
+key w5 down 100
+wait 60
+key w5 up
+wait 30
+expect songlen 3
+spin K1 -1
+spin K3 1
+wait 30
+tap SEL
+wait 30
+expect songon 1
+wait 300
+shot song.png
+wav song.wav
+tap PLAY
+wait 900
+expect pat 0
+expect songpos 0
+wait 1875
+expect pat 1
+expect songpos 1
+wait 1875
+expect pat 5
+expect songpos 2
+expect mask 4369
+wait 1875
+expect songpos 2
+wait 400
+shot song_playing.png
+wait 1475
+expect songpos 0
+expect pat 0
+tap SEL
+wait 30
+expect songon 0
+press HOME
+key w1 down 100
+wait 60
+key w1 up
+wait 30
+release HOME
+expect patnext 1
+expect pat 0
+wait 300
+shot song_queued.png
+wait 1900
+expect pat 1
+expect patnext -1
+tap PLAY
+wavstop
+tap SAVE
+wait 50
+expect dirty 0
+reboot
+wait 2400
+expect pat 1
+expect songlen 3
+expect mask 21845
+press HOME
+key w5 down 100
+wait 60
+key w5 up
+wait 30
+release HOME
+wait 30
+expect pat 5
+expect mask 4369
