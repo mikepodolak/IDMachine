@@ -13,6 +13,8 @@ static inline float dsp_noise(uint32_t *s)                   /* white, -1..1 */
     return (float)(int32_t)*s * (1.0f / 2147483648.0f);
 }
 
+static const float DSP_ZERO4[4] = {0.0f, 0.0f, 0.0f, 0.0f};   /* no hidden params: an engine's plain voice */
+
 /* a falling exponential's factor a sample, for a time constant in seconds */
 static inline float dsp_fall(float secs) { return fm_expf(-1.0f / (secs * SR)); }
 

@@ -5,18 +5,19 @@
  *   SPEED  how fast it falls, 80 ms .. 3 ms (and the body shortens with it)
  *   CLICK  the attack: a short noise and square tick
  *   DRIVE  into a soft clip: round to square
+ * Hidden: h0 a longer body, h1 a low thud of noise, h2 a second harmonic, h3 a shorter body.
  * Form: pressure (kicks_glyph). */
 #define KICKS_VOICES 4
 
 typedef struct {
-    float ph, f, drop, penv, kp, env, k, click, cenv, drive, vel;
+    float ph, f, drop, penv, kp, env, k, click, cenv, drive, vel, thud, lp, harm;
     uint32_t noise, age;
     uint8_t on;
 } kicks_voice_t;
 static kicks_voice_t kicks_v[KICKS_VOICES];
 static uint32_t kicks_age;
 
-static void kicks_hit(int32_t note, float vel, const float *p)
+static void kicks_hit(int32_t note, float vel, const float *p, const float *h)
 {
     uint32_t i, pick = 0, oldest = 0xFFFFFFFFu;
     kicks_voice_t *v;
@@ -30,6 +31,8 @@ static void kicks_hit(int32_t note, float vel, const float *p)
             pick = i;
         }
     }
+    if (!h)
+        h = DSP_ZERO4;
     v = &kicks_v[pick];
     v->on = 0;
     v->ph = 0.0f;
@@ -38,7 +41,10 @@ static void kicks_hit(int32_t note, float vel, const float *p)
     v->penv = 1.0f;
     v->kp = dsp_fall(0.080f * fm_exp2f(-p[1] * 4.7f));
     v->env = 1.0f;
-    v->k = dsp_fall(0.42f - 0.30f * p[1]);
+    v->k = dsp_fall((0.42f - 0.30f * p[1]) * fm_exp2f(2.0f * h[0] - 3.0f * h[3]));
+    v->thud = h[1];
+    v->harm = h[2] * 0.5f;
+    v->lp = 0.0f;
     v->click = p[2];
     v->cenv = 1.0f;
     v->drive = 1.0f + p[3] * 7.0f;
@@ -58,8 +64,10 @@ static void kicks_render(float *l, float *r, uint32_t n)
         if (!v->on)
             continue;
         for (i = 0; i < n; i++) {
-            float s = fm_sin_turns(v->ph), c;
-            c = (dsp_noise(&v->noise) * 0.6f + (v->ph < 0.5f ? 0.5f : -0.5f)) * v->click * v->cenv;
+            float s = fm_sin_turns(v->ph) + v->harm * fm_sin_turns(2.0f * v->ph), c, nz = dsp_noise(&v->noise);
+            v->lp += (nz - v->lp) * 0.02f;               /* the thud: noise, low-passed near 140 Hz */
+            s += v->lp * v->thud * 4.0f;
+            c = (nz * 0.6f + (v->ph < 0.5f ? 0.5f : -0.5f)) * v->click * v->cenv;
             s = fm_tanhf((s + c) * v->drive) * (1.0f / fm_tanhf(v->drive)) * v->env * v->vel * 0.55f;
             l[i] += s;
             r[i] += s;

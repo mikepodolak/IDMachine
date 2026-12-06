@@ -7,7 +7,9 @@
  *   RATIO  modulator : carrier, from an inharmonic table (bells, plates, glass)
  *   INDEX  modulation depth at the strike, the feedback above half, the strike's level
  *   BEND   the second carrier's ratio to the first (1.0 .. 1.9), the stereo spread and the pitch drop's depth
- *   DECAY  the hit's length, 15 ms .. 2.4 s */
+ *   DECAY  the hit's length, 15 ms .. 2.4 s
+ * Hidden (a preset's own, 0 the plain engine): h0 a deeper pitch drop, h1 a louder strike, h2 the second carrier
+ * louder, h3 more feedback. */
 #define METAL_VOICES 8
 
 static const float METAL_RATIO[16] = {0.5f, 1.0f, 1.41f, 1.73f, 2.0f, 2.45f, 2.76f, 3.14f,
@@ -18,7 +20,7 @@ typedef struct {
     float f;                             /* the note's frequency / sample rate */
     float env, ienv, penv, senv;         /* the hit, the index, the pitch drop, the strike */
     float k, ki, kp;                     /* their falls a sample */
-    float ratio, index, bend, drop, fbk, strike, spread;   /* the knobs, as the hit took them */
+    float ratio, index, bend, drop, fbk, strike, spread, c2;   /* the knobs, as the hit took them */
     float vel, hp;                       /* velocity; the strike's high-pass state */
     uint32_t noise, age;
     uint8_t on;
@@ -27,8 +29,9 @@ typedef struct {
 static metal_voice_t metal_v[METAL_VOICES];
 static uint32_t metal_age;
 
-/* a hit: note, velocity 0..1, the knobs p[4] 0..1 (the track's own, with any locks). Any context but the render. */
-static void metal_hit(int32_t note, float vel, const float *p)
+/* a hit: note, velocity 0..1, the knobs p[4] 0..1 (the track's own, with any locks), the hidden h[4] 0..1 (0: none).
+ * Any context but the render. */
+static void metal_hit(int32_t note, float vel, const float *p, const float *h)
 {
     uint32_t i, pick = 0, oldest = 0xFFFFFFFFu;
     float secs;
@@ -43,16 +46,19 @@ static void metal_hit(int32_t note, float vel, const float *p)
             pick = i;
         }
     }
+    if (!h)
+        h = DSP_ZERO4;
     v = &metal_v[pick];
     v->on = 0;                           /* (the render skips it while it is set up) */
     v->pc = v->pm = v->pc2 = v->pm2 = v->fb = v->hp = 0.0f;
     v->f = 440.0f * fm_exp2f((float)(note - 69) / 12.0f) / 44100.0f;
     v->ratio = METAL_RATIO[(int32_t)(fm_clampf(p[0], 0.0f, 1.0f) * 15.99f)];
     v->index = p[1] * 1.6f;
-    v->fbk = p[1] > 0.5f ? (p[1] - 0.5f) * 1.1f : 0.0f;
-    v->strike = 0.15f + 0.5f * p[1];
+    v->fbk = (p[1] > 0.5f ? (p[1] - 0.5f) * 1.1f : 0.0f) + 0.5f * h[3];
+    v->strike = (0.15f + 0.5f * p[1]) * (1.0f + 2.0f * h[1]);
     v->bend = 1.0f + p[2] * 0.9f;
-    v->drop = p[2] * 0.5f;
+    v->drop = p[2] * 0.5f * (1.0f + 2.0f * h[0]);
+    v->c2 = 0.6f + 0.6f * h[2];
     v->spread = 0.2f + 0.6f * p[2];
     secs = 0.015f * fm_exp2f(fm_clampf(p[3], 0.0f, 1.0f) * 7.3f);
     v->k = fm_expf(-1.0f / (secs * 44100.0f));
@@ -83,7 +89,7 @@ static void metal_render(float *l, float *r, uint32_t n)
             float m1 = fm_sin_turns(v->pm + v->fbk * v->fb) * I, m2 = fm_sin_turns(v->pm2) * I * 0.7f;
             v->fb = m1;
             s1 = fm_sin_turns(v->pc + m1);
-            s2 = 0.6f * fm_sin_turns(v->pc2 + m2);
+            s2 = v->c2 * fm_sin_turns(v->pc2 + m2);
             v->noise = v->noise * 1664525u + 1013904223u;            /* the strike: high-passed noise, 4 ms */
             nz = (float)(int32_t)v->noise * (1.0f / 2147483648.0f);
             v->hp += (nz - v->hp) * 0.25f;

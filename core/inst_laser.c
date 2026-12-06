@@ -6,19 +6,22 @@
  *   SPEED  how fast, 600 ms .. 4 ms
  *   RESO   the low-pass's resonance: a whistle on top
  *   DECAY  the hit's length, 20 ms .. 1.5 s
+ * Hidden: h0 saw to square, h1 the filter opened further over the pitch, h2 above half: a rise, not a dive, h3 noise
+ * in the beam.
  * Form: a beam (laser_glyph). */
 #define LASER_VOICES 4
 
 typedef struct {
     svf_t f;
-    float ph, fbase, dive, denv, kd, env, k, res, vel;
-    uint32_t age;
+    float ph, fbase, dive, denv, kd, env, k, res, vel, sq, track, nz;
+    uint32_t age, noise;
+    uint8_t rise;
     uint8_t on;
 } laser_voice_t;
 static laser_voice_t laser_v[LASER_VOICES];
 static uint32_t laser_age;
 
-static void laser_hit(int32_t note, float vel, const float *p)
+static void laser_hit(int32_t note, float vel, const float *p, const float *h)
 {
     uint32_t i, pick = 0, oldest = 0xFFFFFFFFu;
     laser_voice_t *v;
@@ -32,6 +35,8 @@ static void laser_hit(int32_t note, float vel, const float *p)
             pick = i;
         }
     }
+    if (!h)
+        h = DSP_ZERO4;
     v = &laser_v[pick];
     v->on = 0;
     v->f.ic1 = v->f.ic2 = 0.0f;
@@ -44,7 +49,12 @@ static void laser_hit(int32_t note, float vel, const float *p)
     v->k = dsp_fall(0.02f * fm_exp2f(p[3] * 6.2f));
     v->res = 2.0f - 1.85f * p[2];
     v->vel = vel;
+    v->sq = h[0];
+    v->track = 3.0f + 4.0f * h[1];
+    v->rise = h[2] > 0.5f;
+    v->nz = h[3] * 0.8f;
     v->age = ++laser_age;
+    v->noise = 0x41C64E6Du * laser_age;
     v->on = 1;
     inst_hits++;
 }
@@ -61,13 +71,14 @@ static void laser_render(float *l, float *r, uint32_t n)
         for (i = 0; i < n; i++) {
             float s;
             if ((i & 15u) == 0u) {               /* the pitch and the filter, every 16 samples */
-                float hz = v->fbase * fm_exp2f(v->dive * v->denv);
-                g = svf_g(fm_minf(hz * 3.0f, 16000.0f));
+                float hz = v->fbase * fm_exp2f(v->dive * (v->rise ? 1.0f - v->denv : v->denv));
+                g = svf_g(fm_minf(hz * v->track, 16000.0f));
                 inc = fm_minf(hz, 18000.0f) / SR;
             }
             v->ph += inc;
             v->ph -= fm_floorf(v->ph);
-            s = svf_run(&v->f, 2.0f * v->ph - 1.0f, g, v->res).lp * v->env * v->vel * 0.42f;
+            s = (1.0f - v->sq) * (2.0f * v->ph - 1.0f) + v->sq * (v->ph < 0.5f ? 0.8f : -0.8f) + v->nz * dsp_noise(&v->noise);
+            s = svf_run(&v->f, s, g, v->res).lp * v->env * v->vel * 0.42f;
             l[i] += s * (j & 1u ? 0.7f : 1.0f);
             r[i] += s * (j & 1u ? 1.0f : 0.7f);
             v->denv *= v->kd;
