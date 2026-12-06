@@ -1,5 +1,6 @@
-# IDMachine pulse: HOME (overview, mixer, random), EDIT (sound, sequence), the encoders' one rule
-# (SELECT page, ALGO track, PRESET instrument), the settings kept across a reboot.
+# IDMachine PULSE: the orbits (only the kick ring starts with hits), SEQ (the white keys are steps; FILL, ROTATE,
+# WARP; SPEED, AUTO-ROTATE, CHANCE, SNAP), EDIT (solo), PRESET's overlay, HOME (macros, clock, mixer, chance),
+# the settings kept across a reboot.
 #   ./build.sh pulse --host && pulse/build/host/idmachine-pulse_host pulse/tests/basic.txt OUTDIR
 wait 600
 shot splash.png
@@ -8,21 +9,90 @@ shot home.png
 wav play.wav
 tap PLAY
 expect playing 1
-wait 2500
-shot overview.png
-spin K1 4
-expect bpm 136
-spin K2 3
-expect swing 12
+wait 2000
+expect t1hits 5
+shot orbits_playing.png
+spin K1 -8
+expect density 95
+spin K1 8
+expect density 127
+spin ALGO 1
+expect sel 1
+tap SEQ
+expect ctx 1
+expect page 0
+key w4 down 100
+wait 60
+key w4 up
+wait 30
+key w12 down 100
+wait 60
+key w12 up
+wait 30
+expect hits 2
+expect mask 4112
+wait 900
+shot seq_pattern.png
+spin K2 1
+expect hits 3
+expect mask 2113
+spin K2 -1
+expect mask 257
+spin K3 4
+expect mask 4112
+spin K4 4
+expect warp 80
+wait 600
+shot seq_warped.png
 spin SELECT 1
 expect page 1
+spin K1 1
+expect speed 6
+wait 600
+shot seq_motion.png
+spin K1 -1
+expect speed 5
+spin K2 1
+expect arot 5
+spin K2 -1
+expect arot 4
+spin K3 -8
+expect chance 95
+spin K3 8
+expect chance 127
+spin K4 -1
+expect snap 0
+spin K4 1
+expect snap 1
+tap EDIT
+expect ctx 2
+tap SEL
+expect solo 1
+wait 900
+shot edit.png
+tap SEL
+expect solo 0
+spin PRESET 1
+expect instr 3
+wait 100
+shot overlay.png
+spin PRESET -1
+expect instr 2
+wait 1000
+tap HOME
+expect ctx 0
+spin SELECT 1
+expect page 1
+spin K1 4
+expect bpm 132
+wait 300
+shot clock.png
+spin SELECT 1
 key w0 down 100
 wait 60
 key w0 up
 wait 30
 expect mute0 1
-spin K1 -2
-expect level0 96
 wait 300
 shot mixer.png
 key w0 down 100
@@ -31,38 +101,19 @@ key w0 up
 wait 30
 expect mute0 0
 spin SELECT 1
-expect page 2
+expect page 3
 wait 200
-shot random.png
+shot chance.png
 key 5 down 100
 wait 60
 key 5 up
 wait 30
 expect dirty 1
 tap SEL
-tap EDIT
-expect ctx 1
+spin SELECT 1
 expect page 0
-spin ALGO 2
-expect sel 2
-wait 900
-shot sound.png
-spin SELECT 1
-expect page 1
-spin K1 -2
-expect len 9
-spin K4 1
-expect rate 3
-wait 900
-shot seq.png
-spin PRESET 1
-expect instr 1
-spin SELECT 1
-
-tap HOME
-expect ctx 0
 wait 1500
-shot overview2.png
+shot orbits2.png
 tap PLAY
 wavstop
 tap SAVE
@@ -70,6 +121,7 @@ wait 50
 expect dirty 0
 reboot
 wait 2400
-expect bpm 136
-expect swing 12
-expect level0 96
+expect bpm 132
+expect sel 1
+expect mask 4112
+expect warp 80

@@ -1,0 +1,1134 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 Mike Podolak */
+/* IDMachine PULSE: an orbit sequencer for percussion. Part of fm1-base's unity build (pulse/app.c includes it).
+ *
+ * Eight tracks, each a ring. Every ring turns once a bar (or at its own ratio of that) past a gate at the bottom of the
+ * map; a hit fires the moment it crosses the gate. A ring has STEPS (1..16) spaced around it, any of them hits; WARP
+ * bunches or spreads the spacing (the same hits, other timings); SNAP keeps them on the 32nd grid.
+ *
+ * Track colour is the track's (TRACK_COLOUR); the instrument's form takes it. The encoders mean the same everywhere:
+ *   SELECT the page   ALGO the track   PRESET the track's instrument   K1..K4 the page.
+ *   HOME  ORBITS  the map; K: DENSITY GROOVE MUTATE FILTER (the whole song)   keys play the track
+ *         CLOCK   K: TEMPO SWING TUNE VOLUME
+ *         MIXER   K: four tracks' levels; white keys mute, SEL held + white key solos
+ *         CHANCE  K: DEPTH WHAT WHO DRIFT; a key rolls, SEL undoes
+ *   SEQ   PATTERN K: STEPS FILL ROTATE WARP; the white keys are the track's steps
+ *         MOTION  K: SPEED AUTO-ROTATE CHANCE SNAP
+ *   EDIT  SOUND   K: the instrument's knobs; SEL solos the track
+ *   PLAY the clock, SAVE keeps everything. */
+#include "fastmath.h"
+#include "ui.c"
+#include "instr.c"
+
+#define IDM_ROLE "PULSE"
+#define IDM_VERSION "0.5 ORBITS"
+#define NTRACK 8
+#define MAXSTEPS 16
+#define CHUNK 32u                        /* the clock looks for crossings every 32 samples (0.7 ms) */
+
+/* ------------------------------------------------------------------ settings --- */
+typedef struct {
+    uint8_t instr, note, steps, warp;    /* warp 0..127: 64 even */
+    uint16_t hits;                       /* bit k: step k is a hit */
+    uint8_t speed, arot;                 /* speed: SPEED_P/Q index (5: once a bar); arot 0..8: -4..+4 steps a turn */
+    uint8_t chance, snap, level, mute;
+    uint8_t solo, rot;                   /* rot: how far ROTATE has turned the pattern (for its readout) */
+    uint8_t knob[4];                     /* its instrument's knobs */
+} track_t;
+typedef struct {
+    uint32_t magic;
+    track_t trk[NTRACK];
+    uint8_t bpm, swing, tune, volume;    /* CLOCK */
+    uint8_t density, groove, mutate, cutoff;   /* ORBITS: the macros */
+    uint8_t rnd_depth, rnd_what, rnd_who, drift;   /* CHANCE */
+    uint8_t sel, rsv[3];
+} settings_t;
+#define SET_MAGIC 0x49444D50u            /* "IDMP" */
+static settings_t set;
+static uint8_t set_dirty;
+
+#define NSPEED 11
+static const uint8_t SPEED_P[NSPEED] = {1, 1, 1, 2, 3, 1, 4, 3, 2, 3, 4};
+static const uint8_t SPEED_Q[NSPEED] = {4, 3, 2, 3, 4, 1, 3, 2, 1, 1, 1};
+static const char *const SPEED_NAME[NSPEED] = {"1/4", "1/3", "1/2", "2/3", "3/4", "1", "4/3", "3/2", "2", "3", "4"};
+static const char *const WHAT_NAME[4] = {"SOUND", "HITS", "STEPS", "ALL"};
+
+#define T(i, n, st, h, a, b, c, d) {i, n, st, 64, h, 5, 4, 127, 1, 110, 0, 0, 0, {a, b, c, d}}
+static const track_t TRACK_DEF[NTRACK] = {
+    T(I_KICKS, 36, 16, 0x1111u, 84, 74, 36, 40),   /* T1 the kick: four on the floor, the only ring with hits */
+    T(I_NOISE, 64, 16, 0, 100, 50, 30, 40),        /* T2 claps */
+    T(I_METAL, 62, 12, 0, 92, 70, 20, 52),         /* T3 bells and plates */
+    T(I_LASER, 70, 16, 0, 80, 70, 90, 36),         /* T4 zaps */
+    T(I_METAL, 79, 5, 0, 116, 40, 70, 60),         /* T5 glass */
+    T(I_NOISE, 96, 16, 0, 0, 20, 70, 10),          /* T6 hats */
+    T(I_KICKS, 43, 6, 0, 40, 30, 80, 70),          /* T7 a low tom */
+    T(I_LASER, 84, 7, 0, 30, 110, 60, 8),          /* T8 blips */
+};
+
+static void idm_settings_defaults(void)
+{
+    uint32_t t;
+    set.magic = SET_MAGIC;
+    for (t = 0; t < NTRACK; t++)
+        set.trk[t] = TRACK_DEF[t];
+    set.bpm = 128;
+    set.swing = 0;
+    set.tune = 12;
+    set.volume = 110;
+    set.density = 127;
+    set.groove = 64;
+    set.mutate = 0;
+    set.cutoff = 127;
+    set.rnd_depth = 48;
+    set.rnd_what = 0;
+    set.rnd_who = 0;
+    set.drift = 0;
+    set.sel = 0;
+}
+
+static int idm_settings_ok(void)
+{
+    uint32_t t, k;
+    if (set.magic != SET_MAGIC || set.bpm < 60u || set.bpm > 200u || set.sel >= NTRACK || set.tune > 24u
+        || set.rnd_what > 3u || set.rnd_who > 1u)
+        return 0;
+    for (t = 0; t < NTRACK; t++) {
+        const track_t *s = &set.trk[t];
+        if (s->instr >= NINST || s->steps < 1u || s->steps > MAXSTEPS || s->speed >= NSPEED || s->arot > 8u
+            || s->chance > 127u || s->warp > 127u || s->rot >= s->steps)
+            return 0;
+        for (k = 0; k < 4u; k++)
+            if (s->knob[k] > 127u)
+                return 0;
+    }
+    return 1;
+}
+
+static uint32_t idm_count(uint16_t m)
+{
+    uint32_t n = 0;
+    while (m) {
+        n += m & 1u;
+        m >>= 1;
+    }
+    return n;
+}
+static uint16_t idm_mask(uint32_t steps) { return (uint16_t)((1u << steps) - 1u); }
+static uint16_t idm_turn(uint16_t m, uint32_t steps, int32_t by)   /* the pattern turned by steps (wrapping) */
+{
+    uint32_t i, out = 0;
+    by = ((by % (int32_t)steps) + (int32_t)steps) % (int32_t)steps;
+    for (i = 0; i < steps; i++)
+        if (m >> i & 1u)
+            out |= 1u << ((i + (uint32_t)by) % steps);
+    return (uint16_t)out;
+}
+static uint16_t idm_euclid(uint32_t fill, uint32_t steps)          /* fill hits as evenly as they go */
+{
+    uint32_t i, out = 0;
+    for (i = 0; i < steps; i++)
+        if ((i * fill) % steps < fill)
+            out |= 1u << i;
+    return (uint16_t)out;
+}
+
+/* where step k sits on its ring, 0..1 of a turn: even spacing bent by WARP (and the GROOVE macro), maybe snapped */
+static float idm_step_at(const track_t *s, uint32_t k)
+{
+    float x = (float)k / (float)s->steps;
+    float w = ((float)s->warp - 64.0f) / 64.0f * 0.85f + ((float)set.groove - 64.0f) / 64.0f * 0.5f;
+    w = fm_clampf(w, -0.92f, 0.92f);
+    x += w * fm_sin_turns(x) * 0.15915494f;                  /* x + w sin(2 pi x) / (2 pi): still in order */
+    if (s->snap) {                                            /* to the 32nds this ring's turn spans */
+        float g = fm_floorf(32.0f * (float)SPEED_Q[s->speed] / (float)SPEED_P[s->speed] + 0.5f);
+        x = fm_floorf(x * g + 0.5f) / g;
+        if (x >= 1.0f)
+            x -= 1.0f;
+    }
+    return x;
+}
+
+/* ---------------------------------------------------------------- the clock --- */
+static volatile uint8_t playing;
+static uint32_t bar_n;                   /* bars since PLAY */
+static float bar_frac;                   /* 0..1 within the bar */
+static volatile float trk_phase[NTRACK]; /* each ring's turn now, 0..1 (the screen draws from it) */
+static volatile float trk_pulse[NTRACK]; /* each track's last hit, falling */
+static volatile uint32_t trk_hits[NTRACK];
+static volatile int8_t trk_last[NTRACK]; /* the step that fired last */
+static volatile uint32_t bars_seen;      /* bars completed: the main loop mutates on each */
+static uint32_t seed = 0x2F6E2B1u;
+static uint32_t idm_rand(void)
+{
+    seed ^= seed << 13;
+    seed ^= seed >> 17;
+    seed ^= seed << 5;
+    return seed;
+}
+
+static float idm_swung(float b)          /* real time in the bar to musical time: the 16th off-beats come late */
+{
+    float e = b * 8.0f, seg = fm_floorf(e), u = e - seg, s0 = 0.5f + (float)set.swing / 127.0f * 0.17f;
+    u = u < s0 ? u * 0.5f / s0 : 0.5f + (u - s0) * 0.5f / (1.0f - s0);
+    return (seg + u) / 8.0f;
+}
+
+static float idm_ring_phase(uint32_t t, uint32_t bar, float frac)   /* its turn: P/Q turns a bar, exact */
+{
+    const track_t *s = &set.trk[t];
+    uint32_t p = SPEED_P[s->speed], q = SPEED_Q[s->speed];
+    float ph = ((float)(p * (bar % q)) + (float)p * frac) / (float)q;
+    return ph - fm_floorf(ph);
+}
+
+static int idm_audible(uint32_t t)
+{
+    uint32_t i, any = 0;
+    for (i = 0; i < NTRACK; i++)
+        any |= set.trk[i].solo;
+    return any ? set.trk[t].solo : !set.trk[t].mute;
+}
+
+static void idm_fire(uint32_t t, uint32_t k)
+{
+    track_t *s = &set.trk[t];
+    float p[4], vel;
+    uint32_t i;
+    if ((s->chance < 127u && (idm_rand() & 127u) >= s->chance) || (set.density < 127u && (idm_rand() & 127u) >= set.density))
+        return;    /* CHANCE and DENSITY: 127 always plays */
+    trk_hits[t]++;
+    trk_pulse[t] = 1.0f;
+    trk_last[t] = (int8_t)k;
+    if (!idm_audible(t))
+        return;
+    for (i = 0; i < 4u; i++)
+        p[i] = (float)s->knob[i] / 127.0f;
+    vel = (k == 0u ? 1.0f : 0.78f) * (float)s->level / 127.0f;
+    INSTR[s->instr].hit((int32_t)s->note + (int32_t)set.tune - 12, vel, p);
+}
+
+static void idm_clock_chunk(uint32_t n)  /* audio interrupt: n samples on; fire every hit that crossed the gate */
+{
+    float spb = SR * 240.0f / (float)set.bpm, f0 = bar_frac, f1 = bar_frac + (float)n / spb, m0, m1;
+    uint32_t b0 = bar_n, b1 = bar_n, t, k;
+    if (f1 >= 1.0f) {
+        f1 -= 1.0f;
+        b1++;
+    }
+    m0 = idm_swung(f0);
+    m1 = idm_swung(f1);
+    for (t = 0; t < NTRACK; t++) {
+        track_t *s = &set.trk[t];
+        float a = idm_ring_phase(t, b0, m0), z = idm_ring_phase(t, b1, m1);
+        int wrapped = z < a;
+        if (wrapped && s->arot != 4u && s->hits)   /* a full turn: AUTO-ROTATE turns the pattern */
+            s->hits = idm_turn(s->hits, s->steps, (int32_t)s->arot - 4);
+        for (k = 0; k < s->steps; k++) {
+            float x;
+            if (!(s->hits >> k & 1u))
+                continue;
+            x = idm_step_at(s, k);
+            if (wrapped ? (x > a || x <= z) : (x > a && x <= z))
+                idm_fire(t, k);
+        }
+        trk_phase[t] = z;
+    }
+    bar_frac = f1;
+    if (b1 != bar_n) {
+        bar_n = b1;
+        bars_seen++;
+    }
+}
+
+/* ------------------------------------------------------------------ the sound --- */
+static float buf_l[APP_BLOCK], buf_r[APP_BLOCK];
+static float gain_now;
+static svf_t master_f[2];
+
+void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
+{
+    uint32_t i, c;
+    float gain = (float)master_q12 / 4096.0f * 8300000.0f * (float)set.volume / 110.0f, g = 0.0f;
+    int filt = set.cutoff < 127u;
+    if (n > APP_BLOCK)
+        n = APP_BLOCK;
+    for (i = 0; i < n; i++)
+        buf_l[i] = buf_r[i] = 0.0f;
+    for (c = 0; c < n; c += CHUNK) {     /* the clock and the voices, a chunk at a time: hits land within 0.7 ms */
+        uint32_t m = n - c < CHUNK ? n - c : CHUNK;
+        if (playing)
+            idm_clock_chunk(m);
+        instr_render(buf_l + c, buf_r + c, m);
+    }
+    for (i = 0; i < NTRACK; i++)
+        trk_pulse[i] *= 0.93f;
+    if (filt)
+        g = svf_g(120.0f * fm_exp2f((float)set.cutoff / 127.0f * 7.4f));
+    for (i = 0; i < n; i++) {
+        float l = buf_l[i], r = buf_r[i];
+        if (filt) {
+            l = svf_run(&master_f[0], l, g, 1.1f).lp;
+            r = svf_run(&master_f[1], r, g, 1.1f).lp;
+        }
+        l = fm_tanhf(l * 1.6f);
+        r = fm_tanhf(r * 1.6f);
+        gain_now += (gain - gain_now) * 0.004f;
+        lr[2 * i] = (int32_t)(l * gain_now);
+        lr[2 * i + 1] = (int32_t)(r * gain_now);
+    }
+}
+
+void app_panic(void)
+{
+    playing = 0;
+    instr_panic();
+}
+
+void app_init(void)
+{
+    if (plat_store_load(OBJ_SETTINGS, &set, sizeof set) != (int)sizeof set || !idm_settings_ok())
+        idm_settings_defaults();
+}
+
+/* ------------------------------------------------------------- chance --- */
+static track_t undo_trk[NTRACK];
+static uint8_t undo_ok;
+
+static void idm_roll_track(track_t *s, float d, uint32_t what)
+{
+    uint32_t k;
+    if (what == 0u || what == 3u)        /* SOUND: its four knobs */
+        for (k = 0; k < 4u; k++)
+            s->knob[k] = (uint8_t)clamp((int32_t)s->knob[k] + (int32_t)(idm_rand() % 129u) * (int32_t)(d * 100.0f) / 100 - (int32_t)(64.0f * d), 0, 127);
+    if (what == 2u || what == 3u) {      /* STEPS: how many */
+        int32_t span = (int32_t)(8.0f * d);
+        s->steps = (uint8_t)clamp((int32_t)s->steps + (span ? (int32_t)(idm_rand() % (uint32_t)(2 * span + 1)) - span : 0), 2, MAXSTEPS);
+        s->hits &= idm_mask(s->steps);
+        s->rot %= s->steps;
+    }
+    if (what == 1u || what == 3u) {      /* HITS: a new pattern, about as many as before (none stays none) */
+        uint32_t n = idm_count(s->hits);
+        if (n) {
+            int32_t span = (int32_t)((float)s->steps * 0.5f * d + 0.5f);
+            n = (uint32_t)clamp((int32_t)n + (span ? (int32_t)(idm_rand() % (uint32_t)(2 * span + 1)) - span : 0), 1, s->steps);
+            s->hits = idm_euclid(n, s->steps);
+            if (d > 0.5f)                /* deep: scatter them, not only spread them */
+                for (k = 0; k < s->steps; k++)
+                    if ((idm_rand() & 255u) < (uint32_t)(d * 60.0f))
+                        s->hits ^= (uint16_t)(1u << k);
+            s->hits = idm_turn(s->hits, s->steps, (int32_t)(idm_rand() % s->steps));
+        }
+    }
+}
+
+static void idm_roll(void)
+{
+    float d = (float)set.rnd_depth / 127.0f;
+    uint32_t t;
+    for (t = 0; t < NTRACK; t++)
+        undo_trk[t] = set.trk[t];
+    undo_ok = 1;
+    seed ^= plat_ms() * 2654435761u + 1u;
+    for (t = 0; t < NTRACK; t++)
+        if (set.rnd_who == 1u || t == set.sel)
+            idm_roll_track(&set.trk[t], d, set.rnd_what);
+    set_dirty = 1;
+}
+
+static void idm_each_bar(void)           /* MUTATE moves a hit to a neighbouring step; DRIFT nudges a knob */
+{
+    float m = (float)set.mutate / 127.0f, d = (float)set.drift / 127.0f;
+    uint32_t t;
+    for (t = 0; t < NTRACK; t++) {
+        track_t *s = &set.trk[t];
+        if (s->hits && (float)(idm_rand() % 1000u) < m * 350.0f) {
+            uint32_t k = idm_rand() % s->steps, to = (k + (idm_rand() & 1u ? 1u : s->steps - 1u)) % s->steps;
+            if ((s->hits >> k & 1u) && !(s->hits >> to & 1u))
+                s->hits = (uint16_t)((s->hits & ~(1u << k)) | (1u << to));
+        }
+        if (s->hits && (float)(idm_rand() % 1000u) < d * 450.0f) {
+            uint32_t k = idm_rand() & 3u;
+            s->knob[k] = (uint8_t)clamp((int32_t)s->knob[k] + (int32_t)(idm_rand() % 11u) - 5, 0, 127);
+        }
+    }
+}
+
+/* ------------------------------------------------------------------------ UI --- */
+#define SPLASH_MS 1800u
+enum { CTX_HOME, CTX_SEQ, CTX_EDIT, NCTX };
+enum { HP_ORBITS, HP_CLOCK, HP_MIXER, HP_CHANCE, NHOME };
+enum { SP_PATTERN, SP_MOTION, NSEQ };
+static const uint8_t NPAGE[NCTX] = {NHOME, NSEQ, 1};
+static const char *const PAGE_NAME[NCTX][4] = {{"ORBITS", "CLOCK", "MIXER", "CHANCE"}, {"PATTERN", "MOTION"}, {"SOUND"}};
+static struct {
+    uint32_t keys, btn, boot;
+    uint32_t knob_at, overlay_until;
+    int32_t knob_last;
+    char msg[2][20];
+    uint32_t msg_until, bars_done;
+    uint8_t ctx, page[NCTX], redraw;
+} ui;
+
+void app_say(const char *a, const char *b)
+{
+    uint32_t i;
+    for (i = 0; i < 19u && a && a[i]; i++)
+        ui.msg[0][i] = a[i];
+    ui.msg[0][i] = 0;
+    for (i = 0; i < 19u && b && b[i]; i++)
+        ui.msg[1][i] = b[i];
+    ui.msg[1][i] = 0;
+    ui.msg_until = plat_ms() + 1200u;
+    ui.redraw = 1;
+    if (ann_on()) {
+        char t[44];
+        uint32_t n = 0;
+        for (i = 0; ui.msg[0][i] && n < 20u; i++)
+            t[n++] = ui.msg[0][i];
+        t[n++] = ' ';
+        for (i = 0; ui.msg[1][i] && n < 42u; i++)
+            t[n++] = ui.msg[1][i];
+        t[n] = 0;
+        ann_say(t, 0, ANN_NOW);
+    }
+}
+
+static track_t *cur(void) { return &set.trk[set.sel]; }
+static uint16_t trk_col(uint32_t t) { return TRACK_COLOUR[t & 7u]; }
+
+static int white_index(uint32_t k)
+{
+    static const uint8_t WK[16] = PLAT_WHITE_KEYS;
+    int i;
+    for (i = 0; i < 16; i++)
+        if (WK[i] == k)
+            return i;
+    return -1;
+}
+
+static void idm_play(uint32_t k, uint32_t vel)   /* a key plays the track's instrument, a semitone a key */
+{
+    track_t *s = cur();
+    float p[4];
+    uint32_t i;
+    for (i = 0; i < 4u; i++)
+        p[i] = (float)s->knob[i] / 127.0f;
+    INSTR[s->instr].hit((int32_t)s->note + (int32_t)set.tune - 12 - 12 + (int32_t)k, 0.35f + 0.65f * (float)vel / 127.0f, p);
+    trk_pulse[set.sel] = 1.0f;
+}
+
+static uint8_t stepu(uint8_t v, int32_t e, int32_t mul, int32_t lo, int32_t hi) { return (uint8_t)clamp((int32_t)v + e * mul, lo, hi); }
+
+static void idm_knob(uint32_t i, int32_t e)
+{
+    track_t *s = cur();
+    switch (ui.ctx) {
+    case CTX_HOME:
+        switch (ui.page[CTX_HOME]) {
+        case HP_ORBITS:
+            if (i == 0u)
+                set.density = stepu(set.density, e, 4, 0, 127);
+            else if (i == 1u)
+                set.groove = stepu(set.groove, e, 4, 0, 127);
+            else if (i == 2u)
+                set.mutate = stepu(set.mutate, e, 4, 0, 127);
+            else
+                set.cutoff = stepu(set.cutoff, e, 4, 0, 127);
+            break;
+        case HP_CLOCK:
+            if (i == 0u)
+                set.bpm = stepu(set.bpm, e, 1, 60, 200);
+            else if (i == 1u)
+                set.swing = stepu(set.swing, e, 4, 0, 127);
+            else if (i == 2u)
+                set.tune = stepu(set.tune, e, 1, 0, 24);
+            else
+                set.volume = stepu(set.volume, e, 4, 0, 127);
+            break;
+        case HP_MIXER: {
+            uint32_t t = (set.sel / 4u) * 4u + i;
+            set.trk[t].level = stepu(set.trk[t].level, e, 4, 0, 127);
+            break;
+        }
+        default:
+            if (i == 0u)
+                set.rnd_depth = stepu(set.rnd_depth, e, 4, 0, 127);
+            else if (i == 1u)
+                set.rnd_what = stepu(set.rnd_what, e > 0 ? 1 : -1, 1, 0, 3);
+            else if (i == 2u)
+                set.rnd_who = stepu(set.rnd_who, e > 0 ? 1 : -1, 1, 0, 1);
+            else
+                set.drift = stepu(set.drift, e, 4, 0, 127);
+            break;
+        }
+        break;
+    case CTX_SEQ:
+        if (ui.page[CTX_SEQ] == SP_PATTERN) {
+            if (i == 0u) {               /* STEPS: the hits past the new count go */
+                s->steps = stepu(s->steps, e, 1, 1, MAXSTEPS);
+                s->hits &= idm_mask(s->steps);
+                s->rot %= s->steps;
+            } else if (i == 1u) {        /* FILL: writes an even pattern of that many hits */
+                uint32_t n = (uint32_t)clamp((int32_t)idm_count(s->hits) + e, 0, s->steps);
+                s->hits = idm_turn(idm_euclid(n, s->steps), s->steps, s->rot);
+            } else if (i == 2u) {        /* ROTATE: turns the pattern a step */
+                s->hits = idm_turn(s->hits, s->steps, e);
+                s->rot = (uint8_t)((((int32_t)s->rot + e) % (int32_t)s->steps + s->steps) % s->steps);
+            } else
+                s->warp = stepu(s->warp, e, 4, 0, 127);
+        } else {
+            if (i == 0u)
+                s->speed = stepu(s->speed, e > 0 ? 1 : -1, 1, 0, NSPEED - 1);
+            else if (i == 1u)
+                s->arot = stepu(s->arot, e > 0 ? 1 : -1, 1, 0, 8);
+            else if (i == 2u)
+                s->chance = stepu(s->chance, e, 4, 0, 127);
+            else
+                s->snap = (uint8_t)(e > 0);
+        }
+        break;
+    default:
+        s->knob[i] = stepu(s->knob[i], e, 2, 0, 127);
+        break;
+    }
+    set_dirty = 1;
+    ui.knob_at = plat_ms();
+    ui.knob_last = (int32_t)i;
+    ui.redraw = 1;
+}
+
+static void idm_input(void)
+{
+    uint32_t keys, btn = plat_buttons(), k;
+    int32_t e;
+    int selh = (int)(btn >> B_SEL & 1u);
+    touch_poll();
+    keys = touch_keys();
+    for (k = 0; k < NKEYS; k++) {
+        uint32_t bit = 1u << k;
+        int w;
+        if (!(keys & bit) || (ui.keys & bit))
+            continue;
+        w = white_index(k);
+        if (ui.ctx == CTX_SEQ && w >= 0) {                   /* SEQ: the white keys are the steps */
+            if ((uint32_t)w < cur()->steps) {
+                cur()->hits ^= (uint16_t)(1u << w);
+                set_dirty = 1;
+                ui.redraw = 1;
+            }
+        } else if (ui.ctx == CTX_HOME && ui.page[CTX_HOME] == HP_MIXER && w >= 0 && w < NTRACK) {
+            if (selh)
+                set.trk[w].solo ^= 1u;   /* SEL held: solo */
+            else
+                set.trk[w].mute ^= 1u;
+            set_dirty = 1;
+            ui.redraw = 1;
+        } else if (ui.ctx == CTX_HOME && ui.page[CTX_HOME] == HP_CHANCE) {
+            idm_roll();
+            app_say("ROLLED", WHAT_NAME[set.rnd_what]);
+        } else
+            idm_play(k, touch_vel(k));
+    }
+    for (k = 0; k < NB; k++) {
+        uint32_t bit = 1u << k;
+        if (!(btn & bit) || (ui.btn & bit))
+            continue;
+        if (k == B_PLAY) {
+            if (!playing) {
+                bar_n = 0;
+                bar_frac = 0.99999f;     /* just before the gate: the first hits fire at once */
+            }
+            playing = (uint8_t)!playing;
+            app_say(playing ? "PLAY" : "STOP", "");
+        } else if (k == B_SAVE) {
+            if (plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0) {
+                set_dirty = 0;
+                app_say("SAVED", "");
+            } else
+                app_say("SAVE", "FAILED");
+        } else if (k == B_HOME || k == B_SEQ || k == B_EDIT) {
+            ui.ctx = k == B_HOME ? CTX_HOME : k == B_SEQ ? CTX_SEQ : CTX_EDIT;
+            ui.knob_last = -1;
+            ui.redraw = 1;
+            if (ann_on())
+                ann_say(PAGE_NAME[ui.ctx][ui.page[ui.ctx]], 0, ANN_NOW);
+        } else if (k == B_SEL) {
+            if (ui.ctx == CTX_EDIT) {    /* EDIT: SEL solos the track */
+                cur()->solo ^= 1u;
+                app_say(cur()->solo ? "SOLO" : "SOLO OFF", "");
+            } else if (ui.ctx == CTX_HOME && ui.page[CTX_HOME] == HP_CHANCE && undo_ok) {
+                for (e = 0; e < NTRACK; e++)
+                    set.trk[e] = undo_trk[e];
+                undo_ok = 0;
+                app_say("UNDONE", "");
+            }
+        } else if (k == B_FX || k == B_LFO || k == B_ENV || k == B_ARP || k == B_GLO || k == B_REC) {
+            static const char *const NAME[NB] = {"FX", "SEL", "ENV", "LFO", "EDIT", "GLO", "HOME", "SAVE",
+                                                 "ARP", "SEQ", "PLAY", "REC", "OCT-", "OCT+"};
+            app_say(NAME[k], "COMING");
+        }
+    }
+    if ((e = plat_enc(EN_SELECT)) != 0) {
+        uint32_t n = NPAGE[ui.ctx];
+        ui.page[ui.ctx] = (uint8_t)(((int32_t)ui.page[ui.ctx] + e % (int32_t)n + (int32_t)n) % (int32_t)n);
+        ui.knob_last = -1;
+        ui.redraw = 1;
+        if (ann_on())
+            ann_say(PAGE_NAME[ui.ctx][ui.page[ui.ctx]], 0, ANN_NOW);
+    }
+    if ((e = plat_enc(EN_ALGO)) != 0) {
+        char t[4] = {'T', 0, 0, 0};
+        set.sel = (uint8_t)(((int32_t)set.sel + e % NTRACK + NTRACK) % NTRACK);
+        t[1] = (char)('1' + set.sel);
+        ui.knob_last = -1;
+        app_say(t, INSTR[cur()->instr].name);
+    }
+    if ((e = plat_enc(EN_PRESET)) != 0) {    /* PRESET: the track's instrument, shown full screen a moment */
+        track_t *s = cur();
+        uint32_t d, at = 0;
+        for (d = 0; d < NDRUMS; d++)
+            if (DRUMS[d] == s->instr)
+                at = d;
+        at = (uint32_t)(((int32_t)at + e % (int32_t)NDRUMS + (int32_t)NDRUMS) % (int32_t)NDRUMS);
+        s->instr = DRUMS[at];
+        for (d = 0; d < 4u; d++)
+            s->knob[d] = INSTR[s->instr].def[d];
+        set_dirty = 1;
+        ui.overlay_until = plat_ms() + 900u;
+        ui.redraw = 1;
+        if (ann_on())
+            ann_say(INSTR[s->instr].name, 0, ANN_NOW);
+    }
+    for (k = EN_K1; k <= EN_K4; k++)
+        if ((e = plat_enc((int)k)) != 0)
+            idm_knob(k - EN_K1, e);
+    if (keys != ui.keys || btn != ui.btn)
+        ui.redraw = 1;
+    ui.keys = keys;
+    ui.btn = btn;
+    plat_glow(1);
+    {                                    /* LEDs: SEQ shows the hits on the white keys; the mixer the tracks heard */
+        static const uint8_t WK[16] = PLAT_WHITE_KEYS;
+        uint32_t lk = keys;
+        if (ui.ctx == CTX_SEQ)
+            for (k = 0; k < cur()->steps; k++)
+                if (cur()->hits >> k & 1u)
+                    lk |= 1u << WK[k];
+        if (ui.ctx == CTX_HOME && ui.page[CTX_HOME] == HP_MIXER)
+            for (k = 0; k < NTRACK; k++)
+                if (idm_audible(k))
+                    lk |= 1u << WK[k];
+        plat_leds(btn | (playing ? 1u << B_PLAY : 0u) | (set_dirty ? 1u << B_SAVE : 0u)
+                      | (ui.ctx == CTX_HOME ? 1u << B_HOME : ui.ctx == CTX_SEQ ? 1u << B_SEQ : 1u << B_EDIT),
+                  lk);
+    }
+}
+
+void app_input_only(void) { idm_input(); }
+
+/* ================================================================ the screens === */
+static int lit(uint32_t i) { return (int32_t)i == ui.knob_last && plat_ms() - ui.knob_at < 600u; }
+
+static void idm_header(void)
+{
+    char t[8];
+    uint32_t i, n = NPAGE[ui.ctx];
+    static const char *const CTX[NCTX] = {"HOME", "SEQ", "EDIT"};
+    ui_text(8, 7, 1, IDM_ROLE, K_CYAN);
+    if (ui.ctx == CTX_HOME)
+        ui_text(44, 7, 1, CTX[0], K_MID);
+    else {
+        char tt[3] = {'T', (char)('1' + set.sel), 0};
+        ui_text(44, 7, 1, tt, trk_col(set.sel));
+    }
+    ui_text(ui.ctx == CTX_HOME ? 74 : 62, 7, 1, PAGE_NAME[ui.ctx][ui.page[ui.ctx]], K_INK);
+    if (ui.ctx == CTX_EDIT && cur()->solo)
+        ui_text(124, 7, 1, "SOLO", K_AMBER);
+    for (i = 0; i < n && n > 1u; i++)
+        cv_rect(172 + 5 * (int32_t)i, 9, 3, 3, i == ui.page[ui.ctx] ? K_INK : K_DIM);
+    ui_num(t, set.bpm, 3);
+    ui_text_r(232, 7, 1, t, playing ? K_AMBER : K_MID);
+    cv_rect(8, 19, 224, 1, K_FAINT);
+    if (plat_ms() < ui.msg_until) {
+        cv_rect(0, 0, 240, 19, K_BG);
+        ui_text(8, 7, 1, ui.msg[0], K_INK);
+        ui_text(8 + ui_text_w(ui.msg[0], 1) + 8, 7, 1, ui.msg[1], K_AMBER);
+    }
+}
+
+static void idm_form(uint32_t t, int32_t x, int32_t y, float r, uint16_t col)   /* a track's instrument form */
+{
+    const track_t *s = &set.trk[t];
+    float p[4], pu = trk_pulse[t];
+    uint32_t i;
+    for (i = 0; i < 4u; i++)
+        p[i] = (float)s->knob[i] / 127.0f;
+    INSTR[s->instr].glyph(x, y, r, p, pu, pu > 0.3f ? K_INK : col, K_DIM);
+}
+
+/* the orbits: a ring a track, outer T1 .. inner T8, each turning past the gate at the bottom.
+ * focus >= 0: that track in its colour, the rest dimmed. scale: the map's size. */
+static void idm_orbits(int32_t cx, int32_t cy, float scale, int32_t focus)
+{
+    static const int32_t R[NTRACK] = {94, 84, 74, 64, 54, 44, 34, 24};
+    int32_t t;
+    uint32_t k;
+    cv_line(cx, cy, cx, cy + (int32_t)(100.0f * scale), K_DIM);        /* the gate */
+    ui_disc(cx, cy + (int32_t)(100.0f * scale), (int32_t)(3.0f * scale) + 1, K_INK);
+    for (t = 0; t < NTRACK; t++) {
+        const track_t *s = &set.trk[t];
+        float r = (float)R[t] * scale, ph = trk_phase[t];
+        int dim = focus >= 0 && t != focus, sel = t == (int32_t)set.sel && focus < 0;
+        uint16_t col = idm_audible((uint32_t)t) ? trk_col((uint32_t)t) : K_DIM;
+        ui_circle(cx, cy, (int32_t)r, sel ? K_CYAN : K_CYAN_DIM);
+        for (k = 0; k < s->steps; k++) {
+            int32_t x, y;
+            float a = idm_step_at(s, k) - ph + 0.5f;  /* 0.5: the gate is at the bottom */
+            int hit = s->hits >> k & 1u, flash = hit && trk_last[t] == (int8_t)k && trk_pulse[t] > 0.4f;
+            ui_polar(cx, cy, r, a, &x, &y);
+            if (hit)
+                ui_disc(x, y, flash ? (int32_t)(4.0f * scale) + 1 : (int32_t)((sel || focus == t ? 3.0f : 2.0f) * scale),
+                        flash ? K_INK : dim ? K_DIM : col);
+            else if (!dim)
+                cv_pset(x, y, sel || focus == t ? K_MID : K_DIM);
+        }
+    }
+}
+
+static void idm_corner(int32_t x, int32_t y, int right, uint32_t i, const char *name, const char *val)
+{
+    uint16_t a = lit(i) ? K_AMBER : K_INK, b = lit(i) ? K_INK : K_MID;
+    if (right) {
+        ui_text_r(x, y, 1, name, b);
+        ui_text_r(x, y + 11, 1, val, a);
+    } else {
+        ui_text(x, y, 1, name, b);
+        ui_text(x, y + 11, 1, val, a);
+    }
+}
+
+static void idm_pct(char *t, uint32_t v) /* 0..127 as 0..100% */
+{
+    uint32_t n;
+    ui_num(t, (int32_t)((v * 100u + 63u) / 127u), 1);
+    for (n = 0; t[n]; n++)
+        ;
+    t[n] = '%';
+    t[n + 1] = 0;
+}
+
+static void idm_signed(char *t, int32_t v)
+{
+    if (v > 0) {
+        t[0] = '+';
+        ui_num(t + 1, v, 1);
+    } else
+        ui_num(t, v, 1);
+}
+
+static void idm_home_orbits(void)
+{
+    char a[8], b[8], c[8], d[8];
+    idm_orbits(120, 124, 1.0f, -1);
+    {                                    /* the selected track at the centre */
+        char tt[3] = {'T', (char)('1' + set.sel), 0};
+        ui_text_c(120, 121, 1, tt, trk_col(set.sel));
+    }
+    idm_pct(a, set.density);
+    idm_signed(b, ((int32_t)set.groove - 64) * 100 / 64);
+    idm_pct(c, set.mutate);
+    idm_pct(d, set.cutoff);
+    idm_corner(8, 26, 0, 0, "DENSITY", a);
+    idm_corner(232, 26, 1, 1, "GROOVE", b);
+    idm_corner(8, 214, 0, 2, "MUTATE", c);
+    idm_corner(232, 214, 1, 3, "FILTER", d);
+}
+
+static void idm_quadrant(int32_t x, int32_t y, uint32_t i, const char *name, const char *val, float v)
+{
+    int l = lit(i);
+    ui_gauge(x + 56, y + 52, 36, v, l ? K_INK : K_CYAN, K_DIM);
+    ui_text_c(x + 56, y + 44, 3, val, l ? K_AMBER : K_INK);
+    ui_text_c(x + 56, y + 94, 1, name, l ? K_INK : K_MID);
+}
+
+static void idm_home_clock(void)
+{
+    char a[8], b[8], c[8], d[8];
+    ui_num(a, set.bpm, 3);
+    idm_pct(b, set.swing);
+    idm_signed(c, (int32_t)set.tune - 12);
+    idm_pct(d, set.volume);
+    cv_rect(120, 26, 1, 206, K_FAINT);
+    cv_rect(8, 128, 224, 1, K_FAINT);
+    idm_quadrant(4, 24, 0, "TEMPO", a, ((float)set.bpm - 60.0f) / 140.0f);
+    idm_quadrant(124, 24, 1, "SWING", b, (float)set.swing / 127.0f);
+    idm_quadrant(4, 130, 2, "TUNE", c, (float)set.tune / 24.0f);
+    idm_quadrant(124, 130, 3, "VOLUME", d, (float)set.volume / 127.0f);
+}
+
+static void idm_home_mixer(void)
+{
+    uint32_t bank = set.sel / 4u, i, d;
+    for (i = 0; i < 4u; i++) {
+        uint32_t t = bank * 4u + i;
+        const track_t *s = &set.trk[t];
+        int32_t x = 12 + 56 * (int32_t)i;
+        uint16_t col = trk_col(t);
+        char v[8], tt[3] = {'T', (char)('1' + t), 0};
+        if (t == set.sel)
+            ui_brackets(x - 6, 26, 52, 172, 6, K_CYAN);
+        ui_text(x, 32, 1, tt, col);
+        ui_text(x, 44, 1, INSTR[s->instr].name, K_MID);
+        for (d = 0; d < 14u; d++) {
+            int on = (int32_t)d * 9 < (int32_t)s->level;
+            ui_disc(x + 20, 178 - 8 * (int32_t)d, 3, on ? (idm_audible(t) ? col : K_DIM) : K_FAINT);
+        }
+        ui_num(v, s->level, 3);
+        ui_text_c(x + 20, 190, 1, v, lit(i) ? K_AMBER : K_INK);
+        if (s->solo)
+            ui_text_c(x + 20, 58, 1, "SOLO", K_AMBER);
+        else if (s->mute)
+            ui_text_c(x + 20, 58, 1, "MUTE", K_RED);
+    }
+    for (i = 0; i < NTRACK; i++) {       /* all eight: heard or not */
+        int32_t x = 8 + 28 * (int32_t)i;
+        cv_rect(x, 210, 22, 8, idm_audible(i) ? trk_col(i) : K_FAINT);
+        if (i / 4u == bank)
+            cv_rect(x, 220, 22, 1, K_INK);
+    }
+    ui_text(8, 228, 1, "KEYS MUTE  SEL+KEY SOLO", K_DIM);
+}
+
+static void idm_home_chance(void)
+{
+    char a[8], d[8], who[20];
+    const char *names[4] = {"DEPTH", "WHAT", "WHO", "DRIFT"}, *vals[4];
+    uint32_t i;
+    idm_pct(a, set.rnd_depth);
+    idm_pct(d, set.drift);
+    vals[0] = a;
+    vals[1] = WHAT_NAME[set.rnd_what];
+    vals[2] = set.rnd_who ? "ALL" : "TRACK";
+    vals[3] = d;
+    for (i = 0; i < 4u; i++) {
+        int32_t x = 8 + 58 * (int32_t)i;
+        ui_text(x, 28, 1, names[i], lit(i) ? K_INK : K_MID);
+        ui_text(x, 40, 1, vals[i], lit(i) ? K_AMBER : K_INK);
+    }
+    cv_rect(8, 54, 224, 1, K_FAINT);
+    /* what a roll will do, as a sentence */
+    ui_text(8, 68, 2, "A KEY ROLLS", K_INK);
+    ui_text(8, 92, 2, set.rnd_what == 3u ? "EVERYTHING" : set.rnd_what == 0u ? "THE SOUND" : set.rnd_what == 1u ? "THE HITS" : "THE STEPS", K_AMBER);
+    if (set.rnd_who) {
+        ui_text(8, 116, 2, "OF ALL 8", K_INK);
+    } else {
+        who[0] = 'O';
+        who[1] = 'F';
+        who[2] = ' ';
+        who[3] = 'T';
+        who[4] = (char)('1' + set.sel);
+        who[5] = 0;
+        ui_text(8, 116, 2, who, trk_col(set.sel));
+        ui_text(76, 116, 2, INSTR[cur()->instr].name, trk_col(set.sel));
+    }
+    ui_text(8, 140, 2, "BY", K_INK);
+    ui_text(44, 140, 2, a, K_AMBER);
+    ui_text(8, 172, 1, set.drift ? "DRIFT: SOUNDS WANDER EACH BAR" : "DRIFT OFF: SOUNDS STAY PUT", set.drift ? K_INK : K_DIM);
+    ui_text(8, 196, 1, "SEL UNDOES THE LAST ROLL", undo_ok ? K_INK : K_DIM);
+}
+
+/* SEQ: the track's ring, large, its steps numbered, the gate below */
+static void idm_big_ring(int32_t cx, int32_t cy, int32_t r)
+{
+    const track_t *s = cur();
+    uint16_t col = trk_col(set.sel);
+    float ph = trk_phase[set.sel];
+    uint32_t k;
+    cv_line(cx, cy, cx, cy + r + 10, K_DIM);
+    ui_disc(cx, cy + r + 10, 3, K_INK);
+    ui_circle(cx, cy, r, K_CYAN_DIM);
+    for (k = 0; k < s->steps; k++) {
+        int32_t x, y, nx, ny;
+        float a = idm_step_at(s, k) - ph + 0.5f;
+        int hit = s->hits >> k & 1u, flash = hit && trk_last[set.sel] == (int8_t)k && trk_pulse[set.sel] > 0.4f;
+        char n[4];
+        ui_polar(cx, cy, (float)r, a, &x, &y);
+        ui_polar(cx, cy, (float)r + 11.0f, a, &nx, &ny);
+        if (hit) {
+            cv_line(cx, cy, x, y, K_FAINT);
+            ui_disc(x, y, flash ? 7 : 5, flash ? K_INK : col);
+        } else
+            ui_circle(x, y, 3, K_DIM);
+        ui_num(n, (int32_t)k + 1, 1);
+        ui_text_c(nx, ny - 3, 1, n, hit ? K_INK : K_DIM);
+    }
+    idm_form(set.sel, cx, cy, 16.0f, col);
+}
+
+static void idm_gauge4(const char *const *names, const char *const *vals, const float *v, uint16_t col)
+{
+    uint32_t i;
+    for (i = 0; i < 4u; i++) {
+        int32_t gx = 32 + 58 * (int32_t)i;
+        int l = lit(i);
+        ui_gauge(gx, 200, 18, v[i], l ? K_INK : col, K_DIM);
+        ui_text_c(gx, 197, 1, vals[i], l ? K_AMBER : K_INK);
+        ui_text_c(gx, 225, 1, names[i], l ? K_INK : K_MID);
+    }
+}
+
+static void idm_seq_pattern(void)
+{
+    const track_t *s = cur();
+    char a[8], b[8], c[8], d[8];
+    const char *names[4] = {"STEPS", "FILL", "ROTATE", "WARP"}, *vals[4] = {a, b, c, d};
+    float v[4];
+    idm_big_ring(120, 96, 60);
+    ui_num(a, s->steps, 2);
+    ui_num(b, (int32_t)idm_count(s->hits), 2);
+    ui_num(c, s->rot, 2);
+    idm_signed(d, ((int32_t)s->warp - 64) * 100 / 64);
+    v[0] = (float)s->steps / 16.0f;
+    v[1] = (float)idm_count(s->hits) / (float)s->steps;
+    v[2] = s->steps > 1u ? (float)s->rot / (float)(s->steps - 1u) : 0.0f;
+    v[3] = (float)s->warp / 127.0f;
+    ui_text(8, 26, 1, INSTR[s->instr].name, trk_col(set.sel));
+    ui_text_r(232, 26, 1, "KEYS = STEPS", K_DIM);
+    idm_gauge4(names, vals, v, trk_col(set.sel));
+}
+
+static void idm_seq_motion(void)
+{
+    const track_t *s = cur();
+    char b[8], c[8], line[28];
+    const char *names[4] = {"SPEED", "TURN", "CHANCE", "SNAP"}, *vals[4];
+    float v[4];
+    uint32_t q = SPEED_Q[s->speed], p = SPEED_P[s->speed], n;
+    idm_big_ring(120, 96, 60);
+    idm_signed(b, (int32_t)s->arot - 4);
+    idm_pct(c, s->chance);
+    vals[0] = SPEED_NAME[s->speed];
+    vals[1] = b;
+    vals[2] = c;
+    vals[3] = s->snap ? "ON" : "OFF";
+    v[0] = (float)s->speed / (float)(NSPEED - 1);
+    v[1] = (float)s->arot / 8.0f;
+    v[2] = (float)s->chance / 127.0f;
+    v[3] = s->snap ? 1.0f : 0.0f;
+    /* what the speed means, in words */
+    ui_num(line, (int32_t)p, 1);
+    for (n = 0; line[n]; n++)
+        ;
+    {
+        const char *w = p == 1u ? " TURN IN " : " TURNS IN ";
+        while (*w)
+            line[n++] = *w++;
+        ui_num(line + n, (int32_t)q, 1);
+        while (line[n])
+            n++;
+        w = q == 1u ? " BAR" : " BARS";
+        while (*w)
+            line[n++] = *w++;
+        line[n] = 0;
+    }
+    ui_text(8, 26, 1, line, K_INK);
+    if (s->arot != 4u)
+        ui_text_r(232, 26, 1, "SHIFTS EACH TURN", K_MID);
+    idm_gauge4(names, vals, v, trk_col(set.sel));
+}
+
+/* EDIT: the sound, beside the map with this track lit */
+static void idm_edit_sound(void)
+{
+    const track_t *s = cur();
+    const instr_t *in = &INSTR[s->instr];
+    uint16_t col = trk_col(set.sel);
+    char a[4][8], line[24];
+    const char *vals[4] = {a[0], a[1], a[2], a[3]};
+    float v[4];
+    uint32_t i, n;
+    idm_orbits(58, 82, 0.5f, (int32_t)set.sel);
+    ui_num(line, s->steps, 1);
+    for (n = 0; line[n]; n++)
+        ;
+    {
+        const char *w = " STEPS  ";
+        while (*w)
+            line[n++] = *w++;
+        ui_num(line + n, (int32_t)idm_count(s->hits), 1);
+        while (line[n])
+            n++;
+        w = " HITS";
+        while (*w)
+            line[n++] = *w++;
+        line[n] = 0;
+    }
+    ui_text(8, 146, 1, line, K_MID);
+    ui_brackets(120, 28, 112, 112, 8, K_CYAN_DIM);
+    idm_form(set.sel, 176, 84, 42.0f, col);
+    ui_text(126, 146, 1, in->name, col);
+    for (i = 0; i < 4u; i++) {
+        ui_num(a[i], s->knob[i], 3);
+        v[i] = (float)s->knob[i] / 127.0f;
+    }
+    idm_gauge4(in->knob, vals, v, col);
+}
+
+static void idm_overlay(void)            /* PRESET: the new instrument, full colour */
+{
+    const track_t *s = cur();
+    uint16_t col = trk_col(set.sel);
+    char tt[3] = {'T', (char)('1' + set.sel), 0};
+    cv_rect(14, 30, 212, 196, col);
+    idm_form(set.sel, 120, 110, 56.0f, K_BG);
+    ui_text_c(120, 186, 3, INSTR[s->instr].name, K_BG);
+    ui_text(24, 40, 2, tt, K_BG);
+}
+
+static void idm_splash(uint32_t t)
+{
+    float p[4], f = (float)t / (float)SPLASH_MS;
+    uint32_t i;
+    for (i = 0; i < 4u; i++)
+        p[i] = f;
+    ui_brackets(20, 20, 200, 200, 14, K_CYAN_DIM);
+    for (i = 0; i < 4u; i++)
+        INSTR[DRUMS[i]].glyph(60 + 40 * (int32_t)i, 100, 15.0f, p, 0.0f, TRACK_COLOUR[i], K_DIM);
+    ui_text_c(120, 150, 3, "IDMACHINE", K_INK);
+    ui_text_c(120, 180, 2, IDM_ROLE, K_CYAN);
+    ui_text_c(120, 202, 1, IDM_VERSION, K_DIM);
+}
+
+static void idm_screen(void)
+{
+    idm_header();
+    if (plat_ms() < ui.overlay_until) {
+        idm_overlay();
+        return;
+    }
+    if (ui.ctx == CTX_HOME) {
+        switch (ui.page[CTX_HOME]) {
+        case HP_ORBITS:
+            idm_home_orbits();
+            break;
+        case HP_CLOCK:
+            idm_home_clock();
+            break;
+        case HP_MIXER:
+            idm_home_mixer();
+            break;
+        default:
+            idm_home_chance();
+            break;
+        }
+    } else if (ui.ctx == CTX_SEQ) {
+        if (ui.page[CTX_SEQ] == SP_PATTERN)
+            idm_seq_pattern();
+        else
+            idm_seq_motion();
+    } else
+        idm_edit_sound();
+}
+
+static void idm_draw(void)
+{
+    uint32_t now = plat_ms(), t = now - ui.boot;
+    int32_t y;
+    for (y = 0; y < 240; y += UI_BAND) {
+        int32_t h = 240 - y < UI_BAND ? 240 - y : UI_BAND;
+        ui_band(y, h);
+        if (t < SPLASH_MS)
+            idm_splash(t);
+        else
+            idm_screen();
+        ui_band_end();
+    }
+}
+
+void app_ui_init(void)
+{
+    touch_on(1);
+    ui.boot = plat_ms();
+    ui.knob_last = -1;
+    ui.redraw = 1;
+    seed ^= plat_ms() * 2246822519u + 1u;
+}
+
+void app_frame(void)
+{
+    static uint32_t last_draw;
+    uint32_t now = plat_ms(), i;
+    int alive = 0;
+    idm_input();
+    if (bars_seen != ui.bars_done) {     /* a bar went by: MUTATE and DRIFT */
+        ui.bars_done = bars_seen;
+        idm_each_bar();
+    }
+    for (i = 0; i < NTRACK; i++)
+        alive |= trk_pulse[i] > 0.02f;
+    if (now - ui.boot < SPLASH_MS + 100u || playing || alive || (ui.msg_until && now >= ui.msg_until)
+        || (ui.overlay_until && now >= ui.overlay_until))
+        ui.redraw = 1;
+    if (ui.msg_until && now >= ui.msg_until)
+        ui.msg_until = 0;
+    if (ui.overlay_until && now >= ui.overlay_until)
+        ui.overlay_until = 0;
+    if (ui.redraw && now - last_draw >= 33u) {
+        ui.redraw = 0;
+        last_draw = now;
+        idm_draw();
+    }
+}
+
+#ifdef PLAT_HOST
+int app_expect(const char *what, int *got)
+{
+    const track_t *s = cur();
+    if (!strcmp(what, "playing"))
+        *got = playing;
+    else if (!strcmp(what, "bpm"))
+        *got = set.bpm;
+    else if (!strcmp(what, "dirty"))
+        *got = set_dirty;
+    else if (!strcmp(what, "ctx"))
+        *got = ui.ctx;
+    else if (!strcmp(what, "page"))
+        *got = ui.page[ui.ctx];
+    else if (!strcmp(what, "sel"))
+        *got = set.sel;
+    else if (!strcmp(what, "instr"))
+        *got = s->instr;
+    else if (!strcmp(what, "steps"))
+        *got = s->steps;
+    else if (!strcmp(what, "hits"))
+        *got = (int)idm_count(s->hits);
+    else if (!strcmp(what, "mask"))
+        *got = s->hits;
+    else if (!strcmp(what, "warp"))
+        *got = s->warp;
+    else if (!strcmp(what, "speed"))
+        *got = s->speed;
+    else if (!strcmp(what, "arot"))
+        *got = s->arot;
+    else if (!strcmp(what, "chance"))
+        *got = s->chance;
+    else if (!strcmp(what, "snap"))
+        *got = s->snap;
+    else if (!strcmp(what, "solo"))
+        *got = s->solo;
+    else if (!strcmp(what, "mute0"))
+        *got = set.trk[0].mute;
+    else if (!strcmp(what, "density"))
+        *got = set.density;
+    else if (!strcmp(what, "t1hits"))
+        *got = (int)trk_hits[0];
+    else if (!strcmp(what, "seltrighits"))
+        *got = (int)trk_hits[set.sel];
+    else if (!strncmp(what, "knob", 4))
+        *got = s->knob[atoi(what + 4) & 3];
+    else
+        return 0;
+    return 1;
+}
+#endif

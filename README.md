@@ -8,28 +8,29 @@ glitches and polymetric groove shifts under a dark, evolving drone. Two firmware
 
 **Try it in the browser:** <https://mikepodolak.github.io/IDMachine/> — the same code the FM-1 runs.
 
-**Status: 0.4.** PULSE has 8 tracks; SCAPE has 4: two kits of 8 sounds (each sound its own polymetric lane),
-DRONE and GHOST (to come). Five instruments so far (METAL, KICKS, NOISE, LASER, DRONE), each with its own colour,
-living glyph and page. Not yet tested on hardware.
+**Status: 0.5.** PULSE is an orbit sequencer: eight rings, each turning past a gate at the bottom of the map,
+firing a hit as it crosses. Each ring has 1–16 steps (white keys toggle them), FILL, ROTATE, WARP (the same hits,
+other timings), SPEED as a ratio (1/4 … 4), AUTO-ROTATE, CHANCE and SNAP. Only the kick ring starts with hits.
+SCAPE is being redesigned as the melodic box (its 0.4 build stays meanwhile). Not yet tested on hardware.
 
-The encoders mean the same everywhere: **SELECT** the page, **ALGO** the track, **PRESET** the instrument,
-**K1–K4** whatever the page shows.
+PULSE's encoders mean the same everywhere: **SELECT** the page, **ALGO** the track, **PRESET** its instrument,
+**K1–K4** the page.
 
-| Where | Page | K1 · K2 · K3 · K4 | Keys |
+| Button | Page | K1 · K2 · K3 · K4 | Keys |
 | --- | --- | --- | --- |
-| HOME | Overview | tempo · swing · root · filter | play the track (a kit: a sound a key) |
-| HOME | Mixer | four tracks' levels (the selected track's bank) | white keys mute |
-| HOME | Random | depth · scope · aim · drift | a key rolls, SEL undoes |
-| EDIT | Sound | the instrument's four knobs | play it / pick a kit sound |
-| EDIT | Sequence | length · fill · rotate · rate | |
-
-PLAY runs the clock; SAVE keeps everything.
+| HOME | Orbits | density · groove · mutate · filter (the whole song) | play the track |
+| HOME | Clock | tempo · swing · tune · volume | play |
+| HOME | Mixer | four tracks' levels | white keys mute, SEL + key solos |
+| HOME | Chance | depth · what · who · drift | a key rolls, SEL undoes |
+| SEQ | Pattern | steps · fill · rotate · warp | white keys are the steps |
+| SEQ | Motion | speed · auto-rotate · chance · snap | white keys are the steps |
+| EDIT | Sound | the instrument's four knobs | play; SEL solos |
 
 ## Layout
 
 | Path | What |
 | --- | --- |
-| `core/` | the shared app: `idm_app.c` (screens, clock, input), `ui.c` (palette, IDM-5 type, HUD), `instr.c` (the instrument table), `inst_*.c` (each instrument: voice and glyph), `dsp.h` |
+| `core/` | `pulse_app.c` (PULSE: the orbits, its pages), `scape_app.c` (SCAPE, 0.4, until its redesign), `ui.c` (palette, IDM-5 type, HUD), `instr.c` (the instrument table), `inst_*.c` (each instrument: voice and glyph), `dsp.h` |
 | `pulse/`, `scape/` | each role: `fm1.toml` (build settings), `app.h`, a two-line `app.c`, `tests/` |
 | `tools/gen_type.py` | IDM-5, the pixel typeface, drawn as text → `core/type5x7.h` |
 | `site/` | the emulator site's landing page |

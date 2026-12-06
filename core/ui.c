@@ -23,6 +23,11 @@
 #define K_CREAM RGB(239, 226, 196)
 #define K_COBALT RGB(64, 132, 236)
 #define K_PALEBLUE RGB(168, 210, 222)
+#define K_MUSTARD RGB(222, 176, 48)
+#define K_PINK RGB(236, 132, 164)
+#define K_GREEN RGB(92, 178, 120)
+/* the eight track colours, shared by both firmwares: a track owns its colour, an instrument its form */
+static const uint16_t TRACK_COLOUR[8] = {K_VERMILION, K_TAN, K_CREAM, K_COBALT, K_PALEBLUE, K_MUSTARD, K_PINK, K_GREEN};
 
 #define UI_BAND 96                       /* canvas rows: app.h APP_CANVAS_PX is 240 x UI_BAND */
 #define UI_TAU 6.2831853f

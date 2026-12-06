@@ -112,23 +112,26 @@ static void metal_render(float *l, float *r, uint32_t n)
     inst_level[I_METAL] = level;
 }
 
-/* Glyph: a crop-circle formation. A solid core, an orbit ring with satellites on it: as many as RATIO says (3 .. 9),
- * hollow below half INDEX and solid above, larger with INDEX; BEND turns them and pulls the core off-centre; DECAY
- * adds rings outside the orbit. */
+/* Form: hard plates. Nested polygons, rigid and bright: RATIO sets their sides (3 .. 9), INDEX how many plates
+ * nest (1 .. 4), BEND twists each plate against the one outside it, DECAY draws the ringing lines off the corners. */
 static void metal_glyph(int32_t cx, int32_t cy, float r, const float *p, float pulse, uint16_t ink, uint16_t echo)
 {
-    int32_t n = 3 + (int32_t)(p[0] * 6.99f), k, rings = (int32_t)(p[3] * 3.99f), x, y;
-    float orbit = r * (0.58f + 0.08f * pulse), sat = r * (0.09f + 0.10f * p[1]), turn = p[2] / (float)n;
-    int32_t ox = (int32_t)(p[2] * r * 0.12f);
-    for (k = 0; k < rings; k++)
-        ui_circle(cx, cy, (int32_t)(orbit + r * 0.14f * (float)(k + 1)), echo);
-    ui_circle(cx, cy, (int32_t)orbit, ink);
-    ui_disc(cx + ox, cy, (int32_t)(r * (0.20f + 0.06f * pulse)), ink);
-    for (k = 0; k < n; k++) {
-        ui_polar(cx, cy, orbit, turn + (float)k / (float)n, &x, &y);
-        cv_line(cx + ox, cy, x, y, echo);
-        ui_disc(x, y, (int32_t)sat, ink);
-        if (p[1] < 0.5f && sat > 3.0f)
-            ui_disc(x, y, (int32_t)sat - 2, K_BG);
+    int32_t n = 3 + (int32_t)(p[0] * 6.99f), plates = 1 + (int32_t)(p[1] * 3.99f), i, k, x0, y0, x1, y1;
+    float twist = p[2] * 0.5f / (float)n, ring = p[3];
+    for (i = 0; i < plates; i++) {
+        float rr = r * (0.82f + 0.12f * pulse) * (1.0f - 0.22f * (float)i), a0 = twist * (float)i;
+        for (k = 0; k < n; k++) {
+            ui_polar(cx, cy, rr, a0 + (float)k / (float)n, &x0, &y0);
+            ui_polar(cx, cy, rr, a0 + (float)(k + 1) / (float)n, &x1, &y1);
+            cv_line(x0, y0, x1, y1, ink);
+            if (i == 0)                                       /* the outer plate: heavier */
+                cv_line(x0 + 1, y0, x1 + 1, y1, ink);
+            if (i == 0 && ring > 0.05f) {                     /* the ring: lines off the corners */
+                int32_t x2, y2;
+                ui_polar(cx, cy, rr + r * 0.26f * ring, (float)k / (float)n, &x2, &y2);
+                cv_line(x0, y0, x2, y2, echo);
+            }
+        }
     }
+    ui_disc(cx, cy, (int32_t)(r * 0.08f) + 1, ink);
 }

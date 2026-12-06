@@ -6,8 +6,7 @@
  *   SPEED  how fast, 600 ms .. 4 ms
  *   RESO   the low-pass's resonance: a whistle on top
  *   DECAY  the hit's length, 20 ms .. 1.5 s
- * Glyph: a crop-circle line with a head: a beam angled down from a small disc (its length: DIVE), rings around the
- * head (RESO), dots trailing behind (DECAY), the angle steeper with SPEED. */
+ * Form: a beam (laser_glyph). */
 #define LASER_VOICES 4
 
 typedef struct {
@@ -81,20 +80,24 @@ static void laser_render(float *l, float *r, uint32_t n)
     inst_level[I_LASER] = level;
 }
 
+/* Form: a beam. A line falling as far as DIVE says, chevrons along it (closer with SPEED), parallel glow lines
+ * (RESO), and as long as DECAY. A hit thickens it. */
 static void laser_glyph(int32_t cx, int32_t cy, float r, const float *p, float pulse, uint16_t ink, uint16_t echo)
 {
-    float len = r * (0.4f + 0.55f * p[0]), ang = 0.32f + 0.12f * p[1];   /* turns: down and to the right */
-    int32_t hx, hy, ex, ey, i, rings = (int32_t)(p[2] * 3.99f), trail = 1 + (int32_t)(p[3] * 4.99f), x, y;
-    ui_polar(cx, cy, len * 0.5f, ang + 0.5f, &hx, &hy);       /* the head, up and to the left */
-    ui_polar(cx, cy, len * 0.5f, ang, &ex, &ey);              /* the beam's end */
-    cv_line(hx, hy, ex, ey, ink);
-    cv_line(hx + 1, hy, ex + 1, ey, ink);
-    ui_disc(hx, hy, (int32_t)(r * 0.13f * (1.0f + 0.4f * pulse)), ink);
-    for (i = 0; i < rings; i++)
-        ui_circle(hx, hy, (int32_t)(r * (0.20f + 0.08f * (float)i)), i ? echo : ink);
-    for (i = 1; i <= trail; i++) {                            /* dots past the end, fading out */
-        ui_polar(ex, ey, r * 0.11f * (float)i, ang, &x, &y);
-        ui_disc(x, y, (int32_t)(r * 0.05f) + (i == 1 ? 1 : 0), i <= 2 ? ink : echo);
+    float len = r * (0.9f + 0.8f * p[3]), fall = r * 0.9f * p[0];
+    int32_t x0 = cx - (int32_t)(len * 0.5f), y0 = cy - (int32_t)(fall * 0.5f), x1 = cx + (int32_t)(len * 0.5f);
+    int32_t y1 = cy + (int32_t)(fall * 0.5f), i, chev = 2 + (int32_t)(p[1] * 5.99f), glow = (int32_t)(p[2] * 2.99f);
+    for (i = -glow; i <= glow; i++)
+        if (i)
+            cv_line(x0, y0 + 4 * i, x1, y1 + 4 * i, echo);
+    cv_line(x0, y0, x1, y1, ink);
+    cv_line(x0, y0 + 1, x1, y1 + 1, ink);
+    if (pulse > 0.3f)
+        cv_line(x0, y0 - 1, x1, y1 - 1, ink);
+    for (i = 1; i <= chev; i++) {                             /* chevrons riding the beam */
+        int32_t x = x0 + (x1 - x0) * i / (chev + 1), y = y0 + (y1 - y0) * i / (chev + 1), s = (int32_t)(r * 0.12f) + 2;
+        cv_line(x - s, y - s, x, y, ink);
+        cv_line(x - s, y + s, x, y, ink);
     }
-    ui_circle(ex, ey, (int32_t)(r * 0.07f) + 1, ink);
+    ui_disc(x1, y1, (int32_t)(r * 0.07f) + 1, ink);
 }
