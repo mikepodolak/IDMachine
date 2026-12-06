@@ -1,5 +1,5 @@
-# IDMachine scape: boots, plays, per-track editing (select, length, fill, rotation, knobs), every track's instrument
-# page, the settings kept across a reboot.
+# IDMachine scape: HOME (overview, mixer, random), EDIT (sound, sequence), the encoders' one rule
+# (SELECT page, ALGO track, PRESET instrument), the settings kept across a reboot.
 #   ./build.sh scape --host && scape/build/host/idmachine-scape_host scape/tests/basic.txt OUTDIR
 wait 600
 shot splash.png
@@ -9,42 +9,78 @@ wav play.wav
 tap PLAY
 expect playing 1
 wait 2500
-shot playing.png
+shot overview.png
+spin K1 4
+expect bpm 136
+spin K2 3
+expect swing 12
 spin SELECT 1
-expect sel 1
-spin PRESET -3
-expect len 9
-spin ALGO 2
-expect fill 9
-press SEQ
-spin ALGO 1
-release SEQ
-expect rot 3
-spin K1 6
-expect knob0 116
-wait 1500
-shot edited.png
-tap EDIT
 expect page 1
-wait 900
-shot page_t2.png
+key w0 down 100
+wait 60
+key w0 up
+wait 30
+expect mute0 1
+spin K1 -2
+expect level0 96
+wait 300
+shot mixer.png
+key w0 down 100
+wait 60
+key w0 up
+wait 30
+expect mute0 0
 spin SELECT 1
+expect page 2
+wait 200
+shot random.png
+key 5 down 100
+wait 60
+key 5 up
+wait 30
+expect dirty 1
+tap SEL
+tap EDIT
+expect ctx 1
+expect page 0
+spin ALGO 2
+expect sel 2
 wait 900
-shot page_t3.png
+shot sound.png
 spin SELECT 1
+expect page 1
+spin K1 -2
+expect len 14
+spin K4 1
+expect rate 3
 wait 900
-shot page_t1.png
+shot seq.png
+spin PRESET 1
+expect instr 4
+spin SELECT 1
+spin ALGO -2
+expect sel 0
+key w3 down 100
+wait 60
+key w3 up
+expect pad 3
+wait 400
+shot kit_sound.png
+spin SELECT 1
+wait 300
+shot kit_seq.png
 spin SELECT 1
 tap HOME
-expect page 0
+expect ctx 0
+wait 1500
+shot overview2.png
 tap PLAY
 wavstop
-expect playing 0
 tap SAVE
 wait 50
 expect dirty 0
 reboot
 wait 2400
-expect sel 1
-expect len 9
-expect knob0 116
+expect bpm 136
+expect swing 12
+expect level0 96
