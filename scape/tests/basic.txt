@@ -44,3 +44,24 @@ wavstop
 expect playing 0
 turn ALGO 4
 expect bpm 140
+# METAL's page: EDIT opens it, its screen reacts, HOME returns
+tap EDIT
+expect page 1
+wait 100
+shot metal_page.png
+wav metal_page.wav
+tap PLAY
+wait 900
+shot metal_page_playing.png
+key 3 down 127
+wait 40
+shot metal_page_hit.png
+key 3 up
+turn K1 -30
+turn K3 30
+wait 1200
+shot metal_page_turned.png
+tap PLAY
+wavstop
+tap HOME
+expect page 0

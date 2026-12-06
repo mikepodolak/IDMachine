@@ -20,7 +20,7 @@
 #define UI_BAND 96                       /* canvas rows: app.h APP_CANVAS_PX is 240 x UI_BAND */
 #define UI_TAU 6.2831853f
 
-static int32_t ui_band_y;                /* the band being drawn: screen rows ui_band_y .. +UI_BAND-1 */
+static int32_t ui_band_y, ui_band_h;     /* the band being drawn: screen rows ui_band_y .. +ui_band_h-1 */
 
 /* begin the band at screen row y (clear it to the ground); draw the whole scene, every band clips it */
 static void ui_band(int32_t y, int32_t h)
@@ -30,6 +30,19 @@ static void ui_band(int32_t y, int32_t h)
     cv_y0 = 0;
     cv_y1 = h;
     ui_band_y = y;
+    ui_band_h = h;
+}
+
+/* drawing kept to screen rows y0 .. y1-1 (within the band), until ui_clip_off */
+static void ui_clip(int32_t y0, int32_t y1)
+{
+    cv_y0 = clamp(y0 - ui_band_y, 0, ui_band_h);
+    cv_y1 = clamp(y1 - ui_band_y, 0, ui_band_h);
+}
+static void ui_clip_off(void)
+{
+    cv_y0 = 0;
+    cv_y1 = ui_band_h;
 }
 static void ui_band_end(void) { cv_blit(0, (uint32_t)ui_band_y); }
 
@@ -124,4 +137,20 @@ static void ui_brackets(int32_t x, int32_t y, int32_t w, int32_t h, int32_t l, u
     cv_rect(x, y + h - l, 1, l, c);
     cv_rect(x + w - l, y + h - 1, l, 1, c);
     cv_rect(x + w - 1, y + h - l, 1, l, c);
+}
+
+/* an OP-XY gauge: a three-quarter arc, lower left round to lower right, lit to v (0..1) */
+static void ui_gauge(int32_t cx, int32_t cy, int32_t r, float v, uint16_t on, uint16_t off)
+{
+    int32_t i, x0, y0, x1, y1, seg = 30, lit = (int32_t)(v * (float)seg + 0.5f);
+    for (i = 0; i < seg; i++) {
+        float a0 = 0.625f + 0.75f * (float)i / (float)seg, a1 = 0.625f + 0.75f * (float)(i + 1) / (float)seg;
+        uint16_t c = i < lit ? on : off;
+        ui_polar(cx, cy, (float)r, a0, &x0, &y0);
+        ui_polar(cx, cy, (float)r, a1, &x1, &y1);
+        cv_line(x0, y0, x1, y1, c);
+        ui_polar(cx, cy, (float)(r - 1), a0, &x0, &y0);
+        ui_polar(cx, cy, (float)(r - 1), a1, &x1, &y1);
+        cv_line(x0, y0, x1, y1, c);
+    }
 }

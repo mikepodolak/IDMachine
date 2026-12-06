@@ -1,11 +1,12 @@
 /* SPDX-License-Identifier: MIT
  * Copyright (c) 2026 Mike Podolak */
-/* METAL, first pass: FM metal hits. Two phase-modulation pairs, the second carrier bent away from the first, an
- * index that falls faster than the hit, a short pitch drop. Eight voices, the oldest taken. Floats (the FM-1 has
- * an FPU); called from the audio interrupt.
+/* METAL: FM metal hits. Each hit takes its own copy of the four knobs (so a step can lock its own: parameter locks),
+ * then plays two phase-modulation pairs, the second carrier bent away from the first and panned apart from it, a
+ * modulator that feeds back on itself as the index rises (clang, then noise), a short noise strike, and a pitch drop.
+ * Eight voices, the oldest taken. Floats (the FM-1 has an FPU); metal_render runs in the audio interrupt.
  *   RATIO  modulator : carrier, from an inharmonic table (bells, plates, glass)
- *   INDEX  modulation depth at the strike
- *   BEND   the second carrier's ratio to the first (1.0 .. 1.9) and the pitch drop's depth
+ *   INDEX  modulation depth at the strike, the feedback above half, the strike's level
+ *   BEND   the second carrier's ratio to the first (1.0 .. 1.9), the stereo spread and the pitch drop's depth
  *   DECAY  the hit's length, 15 ms .. 2.4 s */
 #define METAL_VOICES 8
 
@@ -13,20 +14,26 @@ static const float METAL_RATIO[16] = {0.5f, 1.0f, 1.41f, 1.73f, 2.0f, 2.45f, 2.7
                                       3.5f, 3.9f, 4.61f, 5.41f, 6.22f, 7.32f, 8.63f, 10.7f};
 
 typedef struct {
-    float pc, pm, pc2, pm2;              /* phases, turns */
+    float pc, pm, pc2, pm2, fb;          /* phases (turns), the modulator's last output (feedback) */
     float f;                             /* the note's frequency / sample rate */
-    float env, ienv, penv;               /* the hit, the index, the pitch drop */
-    float vel;
-    uint32_t age;
+    float env, ienv, penv, senv;         /* the hit, the index, the pitch drop, the strike */
+    float k, ki, kp;                     /* their falls a sample */
+    float ratio, index, bend, drop, fbk, strike, spread;   /* the knobs, as the hit took them */
+    float vel, hp;                       /* velocity; the strike's high-pass state */
+    uint32_t noise, age;
     uint8_t on;
 } metal_voice_t;
 
 static metal_voice_t metal_v[METAL_VOICES];
 static uint32_t metal_age;
+static volatile uint32_t metal_hits;     /* hits so far: the screen sees new ones */
+static volatile float metal_level;       /* the voices' summed envelope, for the screen */
 
-static void metal_hit(int32_t note, float vel)       /* any context the render does not run in */
+/* a hit: note, velocity 0..1, the knobs p[4] 0..1 (the track's own, with any locks). Any context but the render. */
+static void metal_hit(int32_t note, float vel, const float *p)
 {
     uint32_t i, pick = 0, oldest = 0xFFFFFFFFu;
+    float secs;
     metal_voice_t *v;
     for (i = 0; i < METAL_VOICES; i++) {
         if (!metal_v[i].on) {
@@ -40,46 +47,69 @@ static void metal_hit(int32_t note, float vel)       /* any context the render d
     }
     v = &metal_v[pick];
     v->on = 0;                           /* (the render skips it while it is set up) */
-    v->pc = v->pm = v->pc2 = v->pm2 = 0.0f;
+    v->pc = v->pm = v->pc2 = v->pm2 = v->fb = v->hp = 0.0f;
     v->f = 440.0f * fm_exp2f((float)(note - 69) / 12.0f) / 44100.0f;
-    v->env = 1.0f;
-    v->ienv = 1.0f;
-    v->penv = 1.0f;
+    v->ratio = METAL_RATIO[(int32_t)(fm_clampf(p[0], 0.0f, 1.0f) * 15.99f)];
+    v->index = p[1] * 1.6f;
+    v->fbk = p[1] > 0.5f ? (p[1] - 0.5f) * 1.1f : 0.0f;
+    v->strike = 0.15f + 0.5f * p[1];
+    v->bend = 1.0f + p[2] * 0.9f;
+    v->drop = p[2] * 0.5f;
+    v->spread = 0.2f + 0.6f * p[2];
+    secs = 0.015f * fm_exp2f(fm_clampf(p[3], 0.0f, 1.0f) * 7.3f);
+    v->k = fm_expf(-1.0f / (secs * 44100.0f));
+    v->ki = fm_expf(-1.0f / (secs * 0.3f * 44100.0f));
+    v->kp = fm_expf(-1.0f / (0.012f * 44100.0f));
+    v->env = v->ienv = v->penv = v->senv = 1.0f;
     v->vel = vel;
-    v->age = ++metal_age;
+    v->noise = 0x9E3779B9u * (++metal_age);
+    v->age = metal_age;
     v->on = 1;
+    metal_hits++;
 }
 
-/* one block of every sounding voice, added to mono out[]; p: RATIO INDEX BEND DECAY, 0..1 */
-static void metal_render(float *out, uint32_t n, const float *p)
+/* one block of every sounding voice, added to l[] and r[] */
+static void metal_render(float *l, float *r, uint32_t n)
 {
-    float ratio = METAL_RATIO[(int32_t)(p[0] * 15.99f)], index = p[1] * 1.6f, bend = 1.0f + p[2] * 0.9f;
-    float drop = p[2] * 0.5f, secs = 0.015f * fm_exp2f(p[3] * 7.3f);   /* 15 ms .. 2.4 s */
-    float k = fm_expf(-1.0f / (secs * 44100.0f)), ki = fm_expf(-1.0f / (secs * 0.3f * 44100.0f));
-    float kp = fm_expf(-1.0f / (0.012f * 44100.0f));
+    float ks = fm_expf(-1.0f / (0.004f * 44100.0f)), level = 0.0f;
     uint32_t i, j;
     for (j = 0; j < METAL_VOICES; j++) {
         metal_voice_t *v = &metal_v[j];
+        float a1, a2;
         if (!v->on)
             continue;
+        a1 = 0.5f + 0.5f * v->spread;    /* the carriers panned apart */
+        a2 = 0.5f - 0.5f * v->spread;
         for (i = 0; i < n; i++) {
-            float f = v->f * (1.0f + drop * v->penv), I = index * v->ienv;
-            float m1 = fm_sin_turns(v->pm) * I, m2 = fm_sin_turns(v->pm2) * I * 0.7f;
-            float s = fm_sin_turns(v->pc + m1) + 0.6f * fm_sin_turns(v->pc2 + m2);
-            out[i] += s * v->env * v->vel * 0.32f;
+            float f = v->f * (1.0f + v->drop * v->penv), I = v->index * v->ienv, nz, s1, s2;
+            float m1 = fm_sin_turns(v->pm + v->fbk * v->fb) * I, m2 = fm_sin_turns(v->pm2) * I * 0.7f;
+            v->fb = m1;
+            s1 = fm_sin_turns(v->pc + m1);
+            s2 = 0.6f * fm_sin_turns(v->pc2 + m2);
+            v->noise = v->noise * 1664525u + 1013904223u;            /* the strike: high-passed noise, 4 ms */
+            nz = (float)(int32_t)v->noise * (1.0f / 2147483648.0f);
+            v->hp += (nz - v->hp) * 0.25f;
+            nz = (nz - v->hp) * v->strike * v->senv;
+            s1 = (s1 + nz) * v->env * v->vel * 0.32f;
+            s2 = (s2 + nz) * v->env * v->vel * 0.32f;
+            l[i] += s1 * a1 + s2 * a2;
+            r[i] += s1 * a2 + s2 * a1;
             v->pc += f;
-            v->pm += f * ratio;
-            v->pc2 += f * bend;
-            v->pm2 += f * bend * ratio * 1.7f;
+            v->pm += f * v->ratio;
+            v->pc2 += f * v->bend;
+            v->pm2 += f * v->bend * v->ratio * 1.7f;
             v->pc -= fm_floorf(v->pc);
             v->pm -= fm_floorf(v->pm);
             v->pc2 -= fm_floorf(v->pc2);
             v->pm2 -= fm_floorf(v->pm2);
-            v->env *= k;
-            v->ienv *= ki;
-            v->penv *= kp;
+            v->env *= v->k;
+            v->ienv *= v->ki;
+            v->penv *= v->kp;
+            v->senv *= ks;
         }
+        level += v->env * v->vel;
         if (v->env < 0.0001f)            /* -80 dB: done */
             v->on = 0;
     }
+    metal_level = level;
 }
