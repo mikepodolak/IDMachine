@@ -68,6 +68,7 @@ wait 30
 expect songon 1
 wait 300
 shot song.png
+spin K1 -3
 wav song.wav
 tap PLAY
 wait 900
@@ -122,3 +123,40 @@ release HOME
 wait 30
 expect pat 5
 expect mask 4369
+spin SELECT 4
+expect page 4
+spin K1 -8
+wait 30
+expect songlen 3
+press SEL
+key w2 down 100
+wait 60
+key w2 up
+wait 30
+release SEL
+wait 30
+expect songlen 4
+expect chain0 2
+expect chain1 0
+expect songon 0
+wait 300
+shot song_insert.png
+press SEL
+wait 30
+spin K4 -1
+wait 30
+release SEL
+wait 30
+expect songlen 3
+expect chain0 2
+expect chain1 1
+expect songon 0
+tap SEL
+wait 30
+expect songon 1
+spin K1 1
+tap PLAY
+wait 900
+expect songpos 2
+expect pat 5
+tap PLAY
