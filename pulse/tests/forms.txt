@@ -1,0 +1,78 @@
+# every family's form: the EDIT page and the PRESET overlay, T1
+wait 2400
+shot splash.png
+tap EDIT
+spin PRESET -1
+wait 1000
+shot edit_f1.png
+press SEL
+wait 30
+spin PRESET 1
+wait 60
+release SEL
+wait 100
+shot overlay_f2.png
+wait 1000
+shot edit_f2.png
+press SEL
+wait 30
+spin PRESET 1
+wait 60
+release SEL
+wait 100
+shot overlay_f3.png
+wait 1000
+shot edit_f3.png
+press SEL
+wait 30
+spin PRESET 1
+wait 60
+release SEL
+wait 100
+shot overlay_f4.png
+wait 1000
+shot edit_f4.png
+press SEL
+wait 30
+spin PRESET 1
+wait 60
+release SEL
+wait 100
+shot overlay_f5.png
+wait 1000
+shot edit_f5.png
+press SEL
+wait 30
+spin PRESET 1
+wait 60
+release SEL
+wait 100
+shot overlay_f6.png
+wait 1000
+shot edit_f6.png
+press SEL
+wait 30
+spin PRESET 1
+wait 60
+release SEL
+wait 100
+shot overlay_f7.png
+wait 1000
+shot edit_f7.png
+press SEL
+wait 30
+spin PRESET 1
+wait 60
+release SEL
+wait 100
+shot overlay_f8.png
+wait 1000
+shot edit_f8.png
+press SEL
+wait 30
+spin PRESET 1
+wait 60
+release SEL
+wait 100
+shot overlay_f1.png
+wait 1000

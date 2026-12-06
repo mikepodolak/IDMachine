@@ -23,7 +23,7 @@
 #include "bank.c"
 
 #define IDM_ROLE "PULSE"
-#define IDM_VERSION "0.6 SOUNDS"
+#define IDM_VERSION "0.6.1 OPTICS"
 #define NTRACK 8
 #define MAXSTEPS 16
 #define CHUNK 32u                        /* the clock looks for crossings every 32 samples (0.7 ms) */
@@ -735,11 +735,21 @@ static void idm_sound_form(uint32_t snd, const uint8_t *knob, int32_t x, int32_t
     bank_family(snd)->form(x, y, r, p, pu, ink, echo);
 }
 
+/* a colour's two shades for a form: lit from the top left, deep at the bottom right; a hit lights it white */
+static void idm_shades(uint16_t col, float pulse, uint16_t *light, uint16_t *deep)
+{
+    *light = fx_mix(fx_mix(col, RGB(255, 250, 235), 0.55f), K_INK, pulse > 0.3f ? pulse * 0.8f : 0.0f);
+    *deep = fx_mix(col, RGB(20, 0, 30), 0.62f - (pulse > 0.3f ? pulse * 0.3f : 0.0f));
+    fx_mid = col;                        /* the gradient passes through the pure colour */
+}
+
 static void idm_form(uint32_t t, int32_t x, int32_t y, float r, uint16_t col)   /* a track's sound's form */
 {
     const track_t *s = &set.trk[t];
     float pu = trk_pulse[t];
-    idm_sound_form(s->sound, s->knob, x, y, r, pu, pu > 0.3f ? K_INK : col, K_DIM);
+    uint16_t a, b;
+    idm_shades(col, pu, &a, &b);
+    idm_sound_form(s->sound, s->knob, x, y, r, pu, a, b);
 }
 
 /* the orbits: a ring a track, outer T1 .. inner T8, each turning past the gate at the bottom.
@@ -1098,8 +1108,11 @@ static void idm_splash(uint32_t t)
     for (i = 0; i < 4u; i++)
         p[i] = f;
     ui_brackets(20, 20, 200, 200, 14, K_CYAN_DIM);
-    for (i = 0; i < NFAMILY; i++)        /* the eight families' forms */
-        FAMILY[i].form(48 + 48 * (int32_t)(i & 3u), 66 + 44 * (int32_t)(i >> 2), 14.0f, p, 0.0f, TRACK_COLOUR[i], K_DIM);
+    for (i = 0; i < NFAMILY; i++) {      /* the eight families' forms */
+        uint16_t a, b;
+        idm_shades(TRACK_COLOUR[i], 0.0f, &a, &b);
+        FAMILY[i].form(48 + 48 * (int32_t)(i & 3u), 66 + 44 * (int32_t)(i >> 2), 15.0f, p, 0.0f, a, b);
+    }
     ui_text_c(120, 150, 3, "IDMACHINE", K_INK);
     ui_text_c(120, 180, 2, IDM_ROLE, K_CYAN);
     ui_text_c(120, 202, 1, IDM_VERSION, K_DIM);
