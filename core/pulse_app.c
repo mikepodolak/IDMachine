@@ -23,7 +23,7 @@
 #include "bank.c"
 
 #define IDM_ROLE "PULSE"
-#define IDM_VERSION "0.6.2 OPTICS"
+#define IDM_VERSION "0.6.3 NEON"
 #define NTRACK 8
 #define MAXSTEPS 16
 #define CHUNK 32u                        /* the clock looks for crossings every 32 samples (0.7 ms) */
@@ -725,14 +725,12 @@ static void idm_header(void)
     }
 }
 
-/* a sound's form: its family's shape, drawn from the knobs */
+/* a sound's form: its family's one shape (the same for every sound in it); a hit swells it */
 static void idm_sound_form(uint32_t snd, const uint8_t *knob, int32_t x, int32_t y, float r, float pu, uint16_t ink, uint16_t echo)
 {
-    float p[4];
-    uint32_t i;
-    for (i = 0; i < 4u; i++)
-        p[i] = (float)knob[i] / 127.0f;
-    bank_family(snd)->form(x, y, r, p, pu, ink, echo);
+    const family_t *f = bank_family(snd);
+    (void)knob;
+    f->form(x, y, r, f->look, pu, ink, echo);
 }
 
 /* a colour's two shades for a form: lit from the top left, deep at the bottom right; a hit lights it white */
@@ -1126,14 +1124,12 @@ static void idm_overlay(void)
 
 static void idm_splash(uint32_t t)
 {
-    float p[4], f = (float)t / (float)SPLASH_MS;
     uint32_t i;
-    for (i = 0; i < 4u; i++)
-        p[i] = f;
+    (void)t;
     ui_brackets(20, 20, 200, 200, 14, K_CYAN_DIM);
     for (i = 0; i < NFAMILY; i++) {      /* the eight families' forms */
         fx_ramp = &FAMILY[i].ramp;
-        FAMILY[i].form(48 + 48 * (int32_t)(i & 3u), 66 + 44 * (int32_t)(i >> 2), 15.0f, p, 0.0f, K_INK, K_BG);
+        FAMILY[i].form(48 + 48 * (int32_t)(i & 3u), 66 + 44 * (int32_t)(i >> 2), 15.0f, FAMILY[i].look, 0.0f, K_INK, K_BG);
         fx_ramp = 0;
     }
     ui_text_c(120, 150, 3, "IDMACHINE", K_INK);
