@@ -1,8 +1,9 @@
 # IDMachine CI, on every push and pull request:
 #   host      both roles in fm1-base's host simulator: the scripted tests, screenshots and audio (artifact)
-#   firmware  both roles built for the FM-1 with JieLi's toolchain (artifact: the .fwsc packages)
-#   emulator  both roles in the browser, published to GitHub Pages from main:
-#             https://mikepodolak.github.io/IDMachine/  (pulse/, scape/)
+#   firmware  both roles built for the FM-1 with JieLi's toolchain: dev builds, and release builds (ROLE/VERSION)
+#             for the installer (artifacts: the .fwsc packages)
+#   emulator  both roles in the browser and their web installers, published to GitHub Pages from main:
+#             https://mikepodolak.github.io/IDMachine/  (pulse/, scape/; pulse/install/, scape/install/)
 name: CI
 on:
   push:
@@ -89,6 +90,20 @@ jobs:
           ./build.sh pulse
           ./build.sh scape
           sha256sum pulse/build/*.fwsc scape/build/*.fwsc
+      - name: Release builds for the installer (ROLE/VERSION)
+        run: |
+          mkdir -p release
+          for r in pulse scape; do
+            v="$(tr -d '[:space:]' < $r/VERSION)"
+            ./build.sh $r --release "$v"
+            cp "$r/build/idmachine-$r-$v.fwsc" release/
+          done
+          sha256sum release/*.fwsc
+      - uses: actions/upload-artifact@v4
+        with:
+          name: idmachine-release
+          path: release/*.fwsc
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: idmachine-firmware
@@ -98,6 +113,7 @@ jobs:
           if-no-files-found: error
 
   emulator:
+    needs: firmware
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -123,7 +139,24 @@ jobs:
             mkdir -p _site/shots/$r
             $r/build/host/idmachine-${r}_host $r/tests/basic.txt _site/shots/$r
           done
-          ls -R _site | head -50
+          # the landing page's thumbnails: one named shot a role (fail here, not with a broken page)
+          pulse/build/host/idmachine-pulse_host pulse/tests/demo.txt _site/shots/pulse
+          cp _site/shots/pulse/demo_orbits.png _site/shots/pulse/cover.png
+          cp _site/shots/scape/overview.png _site/shots/scape/cover.png
+          rm -f _site/shots/*/*.wav
+      - uses: actions/download-artifact@v4
+        with:
+          name: idmachine-release
+          path: release
+      - name: The web installers (fm1-base's tools/make_site.py, install/ and firmware/ beside each emulator)
+        run: |
+          for r in pulse scape; do
+            v="$(tr -d '[:space:]' < $r/VERSION)"
+            python3 base/tools/make_site.py $r "release/idmachine-$r-$v.fwsc" "$v" "/tmp/site-$r"
+            cp -r "/tmp/site-$r/install" "/tmp/site-$r/firmware" "_site/$r/"
+            cp -rn "/tmp/site-$r/fonts" "_site/" || true
+          done
+          ls -R _site | head -80
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
