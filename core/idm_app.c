@@ -285,13 +285,13 @@ void app_init(void)
 }
 
 /* ------------------------------------------------------------- randomness --- */
-static uint32_t rng = 0x1D3A5u;
+static uint32_t idm_seed = 0x1D3A5u;
 static uint32_t idm_rand(void)
 {
-    rng ^= rng << 13;
-    rng ^= rng >> 17;
-    rng ^= rng << 5;
-    return rng;
+    idm_seed ^= idm_seed << 13;
+    idm_seed ^= idm_seed >> 17;
+    idm_seed ^= idm_seed << 5;
+    return idm_seed;
 }
 static int32_t idm_rand_pm(int32_t span) { return span > 0 ? (int32_t)(idm_rand() % (uint32_t)(2 * span + 1)) - span : 0; }
 
@@ -326,7 +326,7 @@ static void idm_roll(void)               /* HOME 3: a key rolls the dice, at DEP
     for (i = 0; i < NLANE; i++)
         undo_lane[i] = set.lane[i];
     undo_ok = 1;
-    rng ^= plat_ms() * 2654435761u;
+    idm_seed ^= plat_ms() * 2654435761u;
     for (i = 0; i < NLANE; i++)
         if (set.rnd_target == 1u || lane_trk(i) == set.sel)
             idm_roll_lane(&set.lane[i], d, set.rnd_scope);
@@ -838,7 +838,7 @@ static void idm_home_random(void)
     vals[3] = d;
     ui_brackets(8, 30, 150, 150, 8, K_CYAN_DIM);
     for (i = 0; i < 48u; i++) {          /* a field of dots, scattered as far as DEPTH goes */
-        uint32_t h = (i * 2654435761u) ^ (rng & 0xFFFFu) * (undo_ok ? 1u : 0u);
+        uint32_t h = (i * 2654435761u) ^ (idm_seed & 0xFFFFu) * (undo_ok ? 1u : 0u);
         float spread = (float)set.rnd_depth / 127.0f;
         ui_polar(83, 105, 8.0f + 60.0f * spread * (float)((h >> 8) & 255u) / 255.0f, (float)(h & 255u) / 255.0f, &x, &y);
         ui_disc(x, y, 1 + (int32_t)((h >> 16) & 1u), i % 5u ? K_DIM : K_INK);
@@ -1052,7 +1052,7 @@ void app_ui_init(void)
     ui.boot = plat_ms();
     ui.knob_last = -1;
     ui.redraw = 1;
-    rng ^= plat_ms() * 2246822519u + 1u;
+    idm_seed ^= plat_ms() * 2246822519u + 1u;
 }
 
 void app_frame(void)
