@@ -1,0 +1,127 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 Mike Podolak */
+/* IDMachine's drawing kit: the palette, IDM-5 type, circles and HUD marks, and the banded screen (the whole
+ * 240 x 240 drawn through a canvas of 240 x BAND rows, one band at a time). Part of the unity build, after
+ * fm1-base's gfx.c: cv_* are in scope. Draw in screen coordinates; ui_band() clips to the band being drawn. */
+#include "type5x7.h"
+
+/* the palette: near-black ground, white and greys for data, cyan for structure and the clock, amber for what is
+ * happening now, red only for record and warnings */
+#define K_BG RGB(5, 6, 7)
+#define K_INK RGB(232, 232, 232)
+#define K_MID RGB(122, 126, 130)
+#define K_DIM RGB(58, 61, 64)
+#define K_FAINT RGB(24, 26, 28)
+#define K_CYAN RGB(63, 224, 255)
+#define K_CYAN_DIM RGB(18, 70, 82)
+#define K_AMBER RGB(255, 176, 0)
+#define K_RED RGB(255, 59, 48)
+
+#define UI_BAND 96                       /* canvas rows: app.h APP_CANVAS_PX is 240 x UI_BAND */
+#define UI_TAU 6.2831853f
+
+static int32_t ui_band_y;                /* the band being drawn: screen rows ui_band_y .. +UI_BAND-1 */
+
+/* begin the band at screen row y (clear it to the ground); draw the whole scene, every band clips it */
+static void ui_band(int32_t y, int32_t h)
+{
+    cv_begin(240, (uint32_t)h, K_BG);
+    cv_oy = -y;                          /* screen row y lands on canvas row 0 */
+    cv_y0 = 0;
+    cv_y1 = h;
+    ui_band_y = y;
+}
+static void ui_band_end(void) { cv_blit(0, (uint32_t)ui_band_y); }
+
+/* IDM-5: a glyph 5 x 7 at scale s (each dot s x s), advance 6 s; returns the pen after the text */
+static int32_t ui_text(int32_t x, int32_t y, int32_t s, const char *t, uint16_t c)
+{
+    for (; *t; t++, x += 6 * s) {
+        uint32_t ch = (uint8_t)*t, col, row;
+        if (ch >= 'a' && ch <= 'z')
+            ch -= 32u;
+        if (ch < TYPE_FIRST || ch > TYPE_LAST)
+            ch = '?';
+        for (col = 0; col < 5u; col++) {
+            uint32_t bits = TYPE5X7[ch - TYPE_FIRST][col];
+            for (row = 0; row < 7u; row++)
+                if (bits >> row & 1u) {
+                    if (s == 1)
+                        cv_pset(x + (int32_t)col, y + (int32_t)row, c);
+                    else
+                        cv_rect(x + (int32_t)col * s, y + (int32_t)row * s, s, s, c);
+                }
+        }
+    }
+    return x;
+}
+static int32_t ui_text_w(const char *t, int32_t s)
+{
+    int32_t n = 0;
+    while (t[n])
+        n++;
+    return n ? n * 6 * s - s : 0;
+}
+static void ui_text_r(int32_t x, int32_t y, int32_t s, const char *t, uint16_t c) { ui_text(x - ui_text_w(t, s), y, s, t, c); }
+static void ui_text_c(int32_t x, int32_t y, int32_t s, const char *t, uint16_t c) { ui_text(x - ui_text_w(t, s) / 2, y, s, t, c); }
+
+/* v as digits, zero-padded to w (DEC 038: columns never jump) */
+static void ui_num(char *b, int32_t v, int32_t w)
+{
+    char t[12];
+    int32_t n = 0, neg = v < 0;
+    uint32_t u = (uint32_t)(neg ? -v : v);
+    do
+        t[n++] = (char)('0' + u % 10u);
+    while ((u /= 10u) && n < 11);
+    while (n < w && n < 11)
+        t[n++] = '0';
+    if (neg)
+        *b++ = '-';
+    while (n)
+        *b++ = t[--n];
+    *b = 0;
+}
+
+static void ui_circle(int32_t cx, int32_t cy, int32_t r, uint16_t c)   /* midpoint circle, one pixel wide */
+{
+    int32_t x = r, y = 0, e = 1 - r;
+    while (x >= y) {
+        cv_pset(cx + x, cy + y, c);
+        cv_pset(cx + y, cy + x, c);
+        cv_pset(cx - y, cy + x, c);
+        cv_pset(cx - x, cy + y, c);
+        cv_pset(cx - x, cy - y, c);
+        cv_pset(cx - y, cy - x, c);
+        cv_pset(cx + y, cy - x, c);
+        cv_pset(cx + x, cy - y, c);
+        y++;
+        if (e < 0)
+            e += 2 * y + 1;
+        else {
+            x--;
+            e += 2 * (y - x) + 1;
+        }
+    }
+}
+
+static void ui_dot(int32_t x, int32_t y, int32_t s, uint16_t c) { cv_rect(x - s / 2, y - s / 2, s, s, c); }
+
+/* the point at radius r, angle a (turns, 0 = up, clockwise) */
+static void ui_polar(int32_t cx, int32_t cy, float r, float a, int32_t *x, int32_t *y)
+{
+    *x = cx + (int32_t)(r * fm_sin_turns(a) + (r * fm_sin_turns(a) >= 0.0f ? 0.5f : -0.5f));
+    *y = cy - (int32_t)(r * fm_sin_turns(a + 0.25f) + (r * fm_sin_turns(a + 0.25f) >= 0.0f ? 0.5f : -0.5f));
+}
+
+static void ui_brackets(int32_t x, int32_t y, int32_t w, int32_t h, int32_t l, uint16_t c)   /* HUD corners */
+{
+    cv_rect(x, y, l, 1, c);
+    cv_rect(x, y, 1, l, c);
+    cv_rect(x + w - l, y, l, 1, c);
+    cv_rect(x + w - 1, y, 1, l, c);
+    cv_rect(x, y + h - 1, l, 1, c);
+    cv_rect(x, y + h - l, 1, l, c);
+    cv_rect(x + w - l, y + h - 1, l, 1, c);
+    cv_rect(x + w - 1, y + h - l, 1, l, c);
+}

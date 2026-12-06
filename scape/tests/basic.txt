@@ -1,0 +1,46 @@
+# IDMachine foundation: boots, the splash, home, METAL on the keys and K1..K4, the clock, the settings kept.
+#   ./build.sh ROLE --host && ROLE/build/host/idmachine-ROLE_host ROLE/tests/basic.txt OUTDIR
+wait 600
+shot splash.png
+wait 1600
+shot home.png
+wav metal.wav
+key 0 down 110
+wait 300
+key 0 up
+key 12 down 90
+wait 400
+key 12 up
+turn K1 10
+turn K2 -20
+turn K3 20
+turn K4 16
+expect knob0 92
+expect knob1 56
+expect knob2 60
+expect knob3 72
+key 7 down 120
+wait 60
+shot glyph.png
+wait 600
+key 7 up
+wavstop
+expect dirty 1
+tap SAVE
+wait 50
+expect dirty 0
+reboot
+wait 2400
+expect knob0 92
+expect bpm 136
+wav play.wav
+tap PLAY
+expect playing 1
+wait 1500
+shot playing.png
+wait 2500
+tap PLAY
+wavstop
+expect playing 0
+turn ALGO 4
+expect bpm 140

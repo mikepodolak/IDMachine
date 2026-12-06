@@ -1,0 +1,140 @@
+# IDMachine CI, on every push and pull request:
+#   host      both roles in fm1-base's host simulator: the scripted tests, screenshots and audio (artifact)
+#   firmware  both roles built for the FM-1 with JieLi's toolchain (artifact: the .fwsc packages)
+#   emulator  both roles in the browser, published to GitHub Pages from main:
+#             https://mikepodolak.github.io/IDMachine/  (pulse/, scape/)
+name: CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          python3 -m pip install Pillow
+          sudo apt-get install -y -qq libfribidi0
+      - name: Both roles in the host simulator
+        run: |
+          for r in pulse scape; do
+            ./build.sh $r --host
+            mkdir -p out/$r
+            $r/build/host/idmachine-${r}_host $r/tests/basic.txt out/$r
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: host-screens-and-audio
+          path: out/
+
+  firmware:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          python3 -m pip install Pillow
+          sudo apt-get install -y -qq libfribidi0
+      - name: Cache the JieLi toolchain and the AC79 SDK
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.jieli
+            ~/fw-AC79_AIoT_SDK
+          key: jieli-ac79-v1.2.1-${{ runner.os }}-2
+      - name: JieLi Linux toolchain
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/.jieli
+          curl -fL --retry 3 https://pkgman.jieliapp.com/s/linux-toolchain | tar -xJ -C ~/.jieli
+      - name: JieLi AC79 SDK (a fixed tag)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          for i in 1 2 3; do
+            git clone --depth 1 --branch AC79NN_SDK_V1.2.1_2023-12-13 \
+                https://gitee.com/Jieli-Tech/fw-AC79_AIoT_SDK.git ~/fw-AC79_AIoT_SDK && break
+            rm -rf ~/fw-AC79_AIoT_SDK
+            sleep 20
+          done
+          test -d ~/fw-AC79_AIoT_SDK
+      - name: Toolchain paths
+        run: |
+          TC="$(ls -d ~/.jieli/jieli-linux-toolchains-* | sort | tail -1)"
+          ln -sfn "$(basename "$TC")" ~/.jieli/toolchain
+          echo "JIELI_TOOLCHAIN=$HOME/.jieli/toolchain" >> "$GITHUB_ENV"
+          echo "AC79_SDK=$HOME/fw-AC79_AIoT_SDK" >> "$GITHUB_ENV"
+      - name: Build both roles
+        run: |
+          ./build.sh pulse
+          ./build.sh scape
+          sha256sum pulse/build/*.fwsc scape/build/*.fwsc
+      - uses: actions/upload-artifact@v4
+        with:
+          name: idmachine-firmware
+          path: |
+            pulse/build/*.fwsc
+            scape/build/*.fwsc
+          if-no-files-found: error
+
+  emulator:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          python3 -m pip install Pillow
+          sudo apt-get install -y -qq libfribidi0
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 6.0.10
+      - name: Both roles in the browser, and the host's screens
+        run: |
+          mkdir -p _site
+          cp site/index.html _site/
+          for r in pulse scape; do
+            ./build.sh $r --web
+            cp -r $r/build/emu _site/$r
+            ./build.sh $r --host
+            mkdir -p _site/shots/$r
+            $r/build/host/idmachine-${r}_host $r/tests/basic.txt _site/shots/$r
+          done
+          ls -R _site | head -50
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [host, emulator]
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

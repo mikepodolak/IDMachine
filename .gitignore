@@ -1,4 +1,7 @@
 build/
-.DS_Store
+pulse/build/
+scape/build/
+pulse/web/words/
+scape/web/words/
+firmware.json
 __pycache__/
-*.fwsc

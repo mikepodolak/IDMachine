@@ -1,52 +1,44 @@
 # IDMachine
 
-An IDM groovebox / drum-synth firmware for the M-VAVE FM-1, a fork of [Felucca](https://github.com/hugelton/Felucca) by
-Leo Kuroshita (Hügelton Instruments), GPL-3.0. It adds **SHARD**, an IDM percussion engine (FM metals, ring hits,
-wavefold zaps, lasers, modal ticks, glitches, noise bursts, sub thumps), with more to come: see
-[docs/IDMACHINE.md](docs/IDMACHINE.md). Every push builds the firmware and renders SHARD to audio (Actions → the
-run → Artifacts). Unofficial; install at your own risk. Felucca's documentation follows.
+An IDM groovebox and drum synth for the M-VAVE FM-1, in the tradition of Autechre and Richard Devine: metallic hits,
+glitches and polymetric groove shifts under a dark, evolving drone. Two firmwares from one codebase, one per FM-1:
 
----
+- **PULSE** — six percussion tracks, each on a grid or a Euclidean ring; leads the clock.
+- **SCAPE** — two kits, a drone and a ghost melody; follows PULSE over USB-C (a small powered hub between them).
 
-# Felucca
+**Try it in the browser:** <https://mikepodolak.github.io/IDMachine/> — the same code the FM-1 runs.
 
-[![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
+**Status: foundation (0.1).** Both roles boot, with IDMachine's own type, palette and HUD, and the first
+instrument, METAL (FM metal), whose living glyph reshapes as its knobs turn. Not yet tested on hardware.
 
-> Felucca is not actively maintained. I'm now developing [Fune](https://github.com/hugelton/Fune).
+| Control | Foundation build |
+| --- | --- |
+| Keys | METAL at the key's pitch, with velocity |
+| K1–K4 | METAL's RATIO, INDEX, BEND, DECAY (the glyph follows) |
+| ALGO | tempo, 60–200 BPM |
+| PLAY | the clock: PULSE's six Euclid tracks or SCAPE's two kits play METAL |
+| SAVE | keep the settings |
 
-Felucca is open-source custom synthesizer firmware for the **M-VAVE FM-1**.
+## Layout
 
-The FM-1 is the only supported hardware target. This project does not provide, maintain, or accept requests for ports to other devices or software platforms.
+| Path | What |
+| --- | --- |
+| `core/` | the shared app: `idm_app.c` (screens, clock, input), `ui.c` (palette, IDM-5 type, HUD), `glyph.c` (living glyphs), `metal.c` (METAL) |
+| `pulse/`, `scape/` | each role: `fm1.toml` (build settings), `app.h`, a two-line `app.c`, `tests/` |
+| `tools/gen_type.py` | IDM-5, the pixel typeface, drawn as text → `core/type5x7.h` |
+| `site/` | the emulator site's landing page |
+| `base/` | [fm1-base](https://github.com/charlesvestal/fm1-base) (submodule): the hardware layer, simulator and emulator |
 
-## Install
+## Build
 
-**Stable release: 1.8.4.** Connect your FM-1 by USB and use the [web installer](https://hugelton.github.io/Felucca/) in Chrome or Edge. The installer offers a way back to the official V15 or V16 firmware. Back up your projects and presets before changing firmware.
+    git clone --recursive https://github.com/mikepodolak/IDMachine
+    ./build.sh pulse --host && pulse/build/host/idmachine-pulse_host pulse/tests/basic.txt out   # simulator: screens, WAVs
+    ./build.sh pulse --web                                                                       # browser emulator (emcc)
+    ./build.sh pulse                                                                             # the .fwsc (JieLi toolchain)
 
-**Newer FM-1 flash.** Some newer FM-1 units use UC25HQ80 flash (JEDEC ID `0xB36014`). 1.8.2 and later recognise it. On such a unit, 1.8.1 and earlier cannot start an update; see the [1.8.2 release notes](https://github.com/hugelton/Felucca/releases/tag/v1.8.2) for the way back through the official V15.
+CI builds both roles on every push; the packages are the `idmachine-firmware` artifact of each run.
 
-## Project resources
+## Licence
 
-- [Web installer](https://hugelton.github.io/Felucca/)
-- [Web editor](https://hugelton.github.io/Felucca/webapp/editor/) ([source](https://github.com/hugelton/Felucca-WebApp))
-- [Try it in your browser](https://hugelton.github.io/Felucca/webapp/try/): a demo of the firmware, no FM-1 needed
-- [Manual and release notes](https://github.com/hugelton/Felucca/wiki/Home)
-- [Building from source](BUILDING.md)
-- [Issue tracker](https://github.com/hugelton/Felucca/issues)
-
-The firmware uses [Felucca-Engines](https://github.com/hugelton/Felucca-Engines) (MIT) for its built-in sound engines and [felucca-bsp](https://github.com/hugelton/felucca-bsp) (MPL-2.0) for the FM-1 hardware layer. Neither repository implies support for Felucca on other hardware.
-
-## Development and support
-
-Felucca focuses on the FM-1. Third-party modifications and ports are independent projects and are not tested or supported here. Contributions are considered at the maintainer's discretion; no development schedule or ongoing support is promised.
-
-Earlier ports to other platforms (a desktop with SDL2, a libretro core, PortMaster, the M5Stack CoreS3) are kept for research on the [research/platforms](https://github.com/hugelton/Felucca/tree/research/platforms) branch. They come with no guarantee or support; fork the repository to use them.
-
-Felucca is developed with the assistance of AI coding agents (code, tests, documentation, translation, maintenance). Design, features, sounds and direction are the maintainer's or the community's; no generative AI is used for music, icons or artwork. See [On AI-Assisted Development and Responsibility](https://github.com/hugelton/Felucca/discussions/166).
-
-## Credits and licence
-
-Felucca is free software under [GPL-3.0-only](LICENSE); the Hügelton Sample Pack is CC0 1.0. The engines and hardware layer retain their own licences. See [CREDITS.md](CREDITS.md) and [LICENSING.md](LICENSING.md).
-
-M-VAVE and FM-1 are trademarks of their respective owners. Felucca is not affiliated with, endorsed by or supported by M-VAVE.
-
-Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments
+MIT for IDMachine's own code. fm1-base and felucca-bsp are MPL-2.0 (`base/LICENSING.md`). The earlier Felucca-based
+experiments live in this repository's history (GPL-3.0, as Felucca).

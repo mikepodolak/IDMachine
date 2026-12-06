@@ -1,0 +1,48 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IDMachine — FM-1 emulator</title>
+<meta name="description" content="IDMachine, an IDM groovebox firmware for the M-VAVE FM-1, running in your browser: the same code the instrument runs.">
+<style>
+  :root { --bg:#050607; --ink:#e8e8e8; --mid:#7a7e82; --dim:#3a3d40; --cyan:#3fe0ff; --amber:#ffb000; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:13px/1.6 ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing:.06em; text-transform:uppercase; }
+  main { max-width: 980px; margin: 0 auto; padding: 48px 24px; }
+  h1 { font-size: 34px; letter-spacing:.18em; margin:0 0 4px; font-weight:600; }
+  .tag { color:var(--mid); margin:0 0 40px; }
+  .roles { display:grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 24px; }
+  a.role { display:block; color:inherit; text-decoration:none; border:1px solid var(--dim); padding:20px; position:relative; }
+  a.role:hover { border-color: var(--cyan); }
+  a.role b { color:var(--cyan); font-size:20px; letter-spacing:.2em; font-weight:600; }
+  a.role img { display:block; width:100%; max-width:240px; image-rendering:pixelated; margin:16px 0; border:1px solid var(--dim); }
+  a.role span { color:var(--mid); }
+  .go { color:var(--amber); }
+  footer { margin-top:48px; color:var(--dim); text-transform:none; letter-spacing:0; }
+  footer a { color:var(--mid); }
+</style>
+<main>
+  <h1>IDMACHINE</h1>
+  <p class="tag">An IDM groovebox for the M-VAVE FM-1 · foundation build · runs in your browser</p>
+  <div class="roles">
+    <a class="role" href="pulse/">
+      <b>PULSE</b>
+      <img src="shots/pulse/playing.png" alt="PULSE: six Euclidean tracks as HUD rings, METAL's glyph">
+      <span>Six percussion tracks, grid or Euclid · leads the clock</span><br>
+      <span class="go">Open the emulator ›</span>
+    </a>
+    <a class="role" href="scape/">
+      <b>SCAPE</b>
+      <img src="shots/scape/playing.png" alt="SCAPE: two kits, drone and ghost lanes, METAL's glyph">
+      <span>Two kits, drone and ghost melody · follows PULSE</span><br>
+      <span class="go">Open the emulator ›</span>
+    </a>
+  </div>
+  <footer>
+    Keys play METAL · K1–K4 shape it (its glyph follows) · PLAY runs the clock · ALGO sets the tempo.<br>
+    <a href="https://github.com/mikepodolak/IDMachine">Source</a> · MIT · built on
+    <a href="https://github.com/charlesvestal/fm1-base">fm1-base</a> (MPL-2.0) and felucca-bsp.
+  </footer>
+</main>
+</html>
