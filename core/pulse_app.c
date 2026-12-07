@@ -3079,6 +3079,7 @@ static void idm_env(void)
 
 /* FX: SEND (the track's sends, CRUSH on a sine), DELAY (its echoes over a bar, left up and right down), REVERB (its
  * tail, the highs falling faster as DAMP closes); each with the bus's return as a meter, right */
+static void idm_scpy(char *d, const char *s) { while ((*d++ = *s++) != 0) ; }   /* (no libc strings on the device) */
 static void idm_fx_page(void)
 {
     const track_t *s = cur();
@@ -3122,18 +3123,22 @@ static void idm_fx_page(void)
         }
         for (i = 0; i < 2u; i++)
             if ((i ? m->snd_r : m->snd_d) == 0)
-                strcpy(a[i], "OFF");
+                idm_scpy(a[i], "OFF");
             else
                 idm_pct(a[i], (uint32_t)(i ? m->snd_r : m->snd_d));
         if (m->bits)
             ui_num(a[2], (int32_t)(bits + 0.5f), 1);
         else
-            strcpy(a[2], "OFF");
+            idm_scpy(a[2], "OFF");
         if (m->rate) {
+            uint32_t z;
             ui_num(a[3], (int32_t)(44.1f / hold + 0.5f), 1);
-            strcat(a[3], "K");
+            for (z = 0; a[3][z]; z++)
+                ;
+            a[3][z] = 'K';
+            a[3][z + 1] = 0;
         } else
-            strcpy(a[3], "OFF");
+            idm_scpy(a[3], "OFF");
         v[0] = (float)m->snd_d / 127.0f;
         v[1] = (float)m->snd_r / 127.0f;
         v[2] = (float)m->bits / 127.0f;
@@ -3162,7 +3167,7 @@ static void idm_fx_page(void)
         }
         ui_text(gx0 + 8, gm - 54, 1, "L", K_DIM);
         ui_text(gx0 + 8, gm + 48, 1, "R", K_DIM);
-        strcpy(a[0], FX_TIME_NAME[set.dly_time]);
+        idm_scpy(a[0], FX_TIME_NAME[set.dly_time]);
         idm_pct(a[1], set.dly_fb);
         idm_pct(a[2], set.dly_tone);
         idm_pct(a[3], set.dly_spread);
