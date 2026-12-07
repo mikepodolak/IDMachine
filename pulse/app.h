@@ -11,9 +11,11 @@
 #define APP_CANVAS_PX (240u * 96u)       /* the screen drawn in bands of 96 rows (core/ui.c UI_BAND) */
 #define APP_TOUCH                        /* velocity from the keys (lib/touch.h) */
 
-enum { OBJ_SETTINGS, OBJ_PANEL, OBJ_PAT_A, OBJ_PAT_B, OBJ_PAT_C, OBJ_PAT_D, OBJ_NOBJ };   /* keep the numbering */
-/* the patterns, a bank an object (0.7 kept A1..B4 and C1..D4 in OBJ_PAT_A's and OBJ_PAT_B's places) */
-#define APP_STORE_MAP {0xFC000u, 0xDC000u, 0xD0000u, 0xD2000u, 0xD4000u, 0xD6000u}
+enum { OBJ_SETTINGS, OBJ_PANEL, OBJ_V08_A, OBJ_V08_B, OBJ_V08_C, OBJ_V08_D,   /* keep the numbering */
+       OBJ_PAT_0, OBJ_PAT_1, OBJ_PAT_2, OBJ_PAT_3, OBJ_PAT_4, OBJ_PAT_5, OBJ_PAT_6, OBJ_PAT_7, OBJ_NOBJ };
+/* the patterns, two an object; OBJ_V08_*: 0.8's, a bank each (read once, to convert them; 0.7's were there too) */
+#define APP_STORE_MAP {0xFC000u, 0xDC000u, 0xD0000u, 0xD2000u, 0xD4000u, 0xD6000u, \
+                       0xC0000u, 0xC2000u, 0xC4000u, 0xC6000u, 0xC8000u, 0xCA000u, 0xCC000u, 0xCE000u}
 
 void app_init(void);
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12);

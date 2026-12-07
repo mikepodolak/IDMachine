@@ -1,0 +1,88 @@
+# IDMachine PULSE: EDIT's TRIG and TIME pages. For the whole track: PITCH (a key sets it), VOLUME; for one step (held
+# in SEQ, then EDIT): its own pitch, ratchet, condition, offset, trigger, ramp; SEL clears a page's; a 1:2 condition
+# plays every other loop; all of it kept across a reboot.
+wait 2400
+tap EDIT
+spin SELECT 1
+wait 30
+expect page 1
+expect note 38
+spin K1 3
+wait 30
+expect note 41
+key 14 down 100
+wait 60
+key 14 up
+wait 30
+expect note 40
+spin K2 -2
+wait 30
+expect level 102
+wait 300
+shot trig_track.png
+tap SEQ
+key w4 down 100
+wait 60
+tap EDIT
+wait 30
+key w4 up
+wait 30
+expect stepedit 4
+expect page 1
+key 19 down 100
+wait 60
+key 19 up
+wait 30
+expect sf40 71
+spin K4 1
+spin K4 1
+spin K4 1
+wait 30
+expect sf43 4
+spin K2 3
+wait 30
+expect sf41 114
+wait 300
+shot trig_step.png
+spin SELECT 1
+wait 30
+expect page 2
+spin K1 1
+spin K2 8
+spin K3 1
+spin K3 1
+spin K4 -4
+wait 30
+expect sf44 1
+expect sf45 80
+expect sf46 2
+expect sf47 48
+wait 300
+shot time_step.png
+tap SEL
+wait 30
+expect sf44 255
+expect sf45 255
+expect sf40 71
+spin K1 1
+wait 30
+expect sf44 1
+tap SEQ
+wait 300
+shot seq_trig.png
+wav trig.wav
+tap PLAY
+wait 3500
+expect fired 7
+wait 3750
+expect fired 14
+tap PLAY
+wavstop
+tap SAVE
+wait 50
+reboot
+wait 2400
+expect sf40 71
+expect sf44 1
+expect sf43 4
+expect note 40
