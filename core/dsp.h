@@ -13,6 +13,12 @@ static inline float dsp_noise(uint32_t *s)                   /* white, -1..1 */
     return (float)(int32_t)*s * (1.0f / 2147483648.0f);
 }
 
+/* the buses a voice renders into: bus_l[b], bus_r[b], set by the app before each render (PULSE: a track each; SCAPE:
+ * all its output). A hit goes to dsp_bus, set by the caller just before it. */
+#define DSP_NBUS 9
+static float *bus_l[DSP_NBUS], *bus_r[DSP_NBUS];
+static uint8_t dsp_bus;
+
 static const float DSP_ZERO4[4] = {0.0f, 0.0f, 0.0f, 0.0f};   /* no hidden params: an engine's plain voice */
 
 /* a falling exponential's factor a sample, for a time constant in seconds */

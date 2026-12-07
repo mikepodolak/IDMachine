@@ -44,6 +44,11 @@ static const instr_t INSTR[NINST] = {
 
 static void instr_render(float *l, float *r, uint32_t n)   /* audio interrupt: every instrument's voices */
 {
+    uint32_t b;
+    for (b = 0; b < DSP_NBUS; b++) {     /* (SCAPE: every bus is its one output) */
+        bus_l[b] = l;
+        bus_r[b] = r;
+    }
     metal_render(l, r, n);
     kicks_render(l, r, n);
     noise_render(l, r, n);

@@ -15,7 +15,7 @@ static const float GLITCH_MRATIO[8] = {0.5f, 1.0f, 1.5f, 2.0f, 2.76f, 3.0f, 4.33
 typedef struct {
     float pc, pm, f, fnow, mr, idx, env, k, range, vel, hold, q, noise_mix, gate;
     uint32_t every, cnt, hn, hc, rep, reps, replen, t, noise, age;
-    uint8_t on;
+    uint8_t on, bus;
 } glitch_voice_t;
 static glitch_voice_t glitch_v[GLITCH_VOICES];
 static uint32_t glitch_age, glitch_seed = 0x3C6EF372u;
@@ -61,17 +61,21 @@ static void glitch_hit(int32_t note, float vel, const float *p, const float *h)
     v->noise = h[3] > 0.0f ? 0xA511E9B3u * (1u + (uint32_t)(h[3] * 127.0f)) : glitch_seed;
     v->age = ++glitch_age;
     v->on = 1;
+    v->bus = dsp_bus < DSP_NBUS ? dsp_bus : 0u;
     inst_hits++;
 }
 
-static void glitch_render(float *l, float *r, uint32_t n)
+static void glitch_render(float *l0, float *r0, uint32_t n)   /* each voice into its bus (bus_l, bus_r) */
 {
+    (void)l0;
+    (void)r0;
     float level = 0.0f;
     uint32_t i, j;
     for (j = 0; j < GLITCH_VOICES; j++) {
         glitch_voice_t *v = &glitch_v[j];
         if (!v->on)
             continue;
+        float *l = bus_l[v->bus], *r = bus_r[v->bus];
         for (i = 0; i < n; i++) {
             float s, a;
             if (v->cnt == 0u) {                          /* a jump: a new pitch, a new modulator */

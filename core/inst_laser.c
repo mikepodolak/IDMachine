@@ -16,7 +16,7 @@ typedef struct {
     float ph, fbase, dive, denv, kd, env, k, res, vel, sq, track, nz;
     uint32_t age, noise;
     uint8_t rise;
-    uint8_t on;
+    uint8_t on, bus;
 } laser_voice_t;
 static laser_voice_t laser_v[LASER_VOICES];
 static uint32_t laser_age;
@@ -56,11 +56,14 @@ static void laser_hit(int32_t note, float vel, const float *p, const float *h)
     v->age = ++laser_age;
     v->noise = 0x41C64E6Du * laser_age;
     v->on = 1;
+    v->bus = dsp_bus < DSP_NBUS ? dsp_bus : 0u;
     inst_hits++;
 }
 
-static void laser_render(float *l, float *r, uint32_t n)
+static void laser_render(float *l0, float *r0, uint32_t n)   /* each voice into its bus (bus_l, bus_r) */
 {
+    (void)l0;
+    (void)r0;
     float level = 0.0f;
     uint32_t i, j;
     for (j = 0; j < LASER_VOICES; j++) {
@@ -68,6 +71,7 @@ static void laser_render(float *l, float *r, uint32_t n)
         float g = 0.0f, inc = 0.0f;
         if (!v->on)
             continue;
+        float *l = bus_l[v->bus], *r = bus_r[v->bus];
         for (i = 0; i < n; i++) {
             float s;
             if ((i & 15u) == 0u) {               /* the pitch and the filter, every 16 samples */

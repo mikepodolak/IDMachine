@@ -12,7 +12,7 @@
 typedef struct {
     float ph, ph2, wob, f, glide, genv, kg, env, k, drive, norm, vel, oct, wdepth, hold, q;
     uint32_t hn, hc, age;
-    uint8_t on;
+    uint8_t on, bus;
 } ping_voice_t;
 static ping_voice_t ping_v[PING_VOICES];
 static uint32_t ping_age;
@@ -52,11 +52,14 @@ static void ping_hit(int32_t note, float vel, const float *p, const float *h)
     v->vel = vel;
     v->age = ++ping_age;
     v->on = 1;
+    v->bus = dsp_bus < DSP_NBUS ? dsp_bus : 0u;
     inst_hits++;
 }
 
-static void ping_render(float *l, float *r, uint32_t n)
+static void ping_render(float *l0, float *r0, uint32_t n)   /* each voice into its bus (bus_l, bus_r) */
 {
+    (void)l0;
+    (void)r0;
     float level = 0.0f;
     uint32_t i, j;
     for (j = 0; j < PING_VOICES; j++) {
@@ -64,6 +67,7 @@ static void ping_render(float *l, float *r, uint32_t n)
         float inc = 0.0f;
         if (!v->on)
             continue;
+        float *l = bus_l[v->bus], *r = bus_r[v->bus];
         for (i = 0; i < n; i++) {
             float s;
             if ((i & 7u) == 0u)                          /* the pitch, every 8 samples */
