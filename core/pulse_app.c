@@ -28,7 +28,7 @@
 #include "bank.c"
 
 #define IDM_ROLE "PULSE"
-#define IDM_VERSION "0.10.1 ENV"
+#define IDM_VERSION "0.11 LFO"
 #define NTRACK 8
 #define MAXSTEPS 16
 #define NPAT 16                          /* patterns A1 .. D4 */
@@ -52,8 +52,24 @@ typedef struct {
     int8_t env_f;                        /* how far the envelope opens the filter, -64..63 (0 none) */
     uint8_t f_type, f_cut, f_res, f_drive;   /* FILTER: 0 off, 1 LP, 2 HP, 3 BP */
     int8_t eq_lo, eq_mid, eq_hi, eq_freq;    /* EQ: -63..63 each (0 flat; freq: the mid's, 0 = 1 kHz) */
-    uint8_t future[204];                 /* room for what comes (LFOs, FX sends), 0 its default: no conversion then */
+    struct {                             /* LFO 1, 2 (0.11): every field 0 by default (a sine, a bar, no depth, off) */
+        uint8_t shape, dest, mode, rsv;  /* SHAPE (LS_*), its destination (LD_*: 0 none), MODE (LM_*) */
+        int8_t rate, depth;              /* RATE: 0 a bar, -4 (16 bars) .. 5 (1/32), 6.. free (0.1 .. 20 Hz); -63..63 */
+    } lfo[2];
+    uint8_t future[192];                 /* room for what comes (FX sends), 0 its default: no conversion then */
 } track_t;
+enum { LS_SINE, LS_TRI, LS_SAWUP, LS_SAWDN, LS_SQUARE, LS_SH, LS_DRIFT, NSHAPE };
+enum { LM_FREE, LM_RETRIG, LM_ONCE, NLMODE };
+enum { LD_OFF, LD_K1, LD_K2, LD_K3, LD_K4, LD_PITCH, LD_VOL, LD_CHANCE, LD_CUT, LD_RES, LD_DRIVE, LD_ATTACK, LD_DECAY,
+       LD_ENVF, LD_EQLO, LD_EQMID, LD_EQHI, LD_EQFREQ, LD_WARP, NDEST };
+#define LFO_RATE_MIN (-4)
+#define LFO_RATE_MAX 15
+static volatile float lfo_mod[NTRACK][NDEST];   /* what the LFOs send each destination now, -1..1 (the LFOs, below) */
+static uint8_t idm_mod7(int32_t v, float m, float span, int32_t lo, int32_t hi)   /* v moved by m (-1..1) of span */
+{
+    return (uint8_t)clamp(v + (int32_t)(m * span + (m >= 0.0f ? 0.5f : -0.5f)), lo, hi);
+}
+
 typedef char track_size_check[sizeof(track_t) == 448u ? 1 : -1];   /* a pattern is one store object (3,584 B) */
 #define KNOB_FREE 0xFFu
 /* a step's TRIG and TIME values (EDIT's second and third pages, K1..K4 each): pitch is 64 + semitones from the
@@ -72,7 +88,8 @@ typedef struct {
     uint8_t sel, pat, song_on, song_len; /* the pattern playing (0..15: A1 .. D4); song mode; the chain's length */
     uint8_t chain_pat[NCHAIN], chain_rep[NCHAIN];   /* the chain: each entry a pattern, played chain_rep bars */
     uint8_t mix_level[NTRACK], mix_mute[NTRACK], mix_solo[NTRACK];   /* the mixer, the same in every pattern */
-    uint8_t future[32];
+    uint8_t clk_out, ch_in, ch_out, rsv; /* MIDI (0.11): clock out on; notes in, out: a channel 1..16 (0 none) */
+    uint8_t future[28];
     track_t trk[NTRACK];                 /* the live tracks (the pattern playing): not saved here (its pattern is) */
 } settings_t;
 #define SET_SAVED ((uint32_t)offsetof(settings_t, trk))   /* what OBJ_SETTINGS keeps */
@@ -268,7 +285,9 @@ static float idm_step_at(const track_t *s, uint32_t k)
 {
     float x = (float)k / (float)s->steps;
     uint32_t off = s->st[k % MAXSTEPS][SF_OFFSET] != KNOB_FREE ? s->st[k % MAXSTEPS][SF_OFFSET] : s->offset;
-    float w = ((float)s->warp - 64.0f) / 64.0f * 0.85f + ((float)set.groove - 64.0f) / 64.0f * 0.5f;
+    uint32_t ti = (uint32_t)(s - set.trk);
+    float w = ((float)(ti < NTRACK ? idm_mod7(s->warp, lfo_mod[ti][LD_WARP], 64.0f, 0, 127) : s->warp) - 64.0f) / 64.0f * 0.85f
+              + ((float)set.groove - 64.0f) / 64.0f * 0.5f;
     w = fm_clampf(w, -0.92f, 0.92f);
     x += w * fm_sin_turns(x) * 0.15915494f;                  /* x + w sin(2 pi x) / (2 pi): still in order */
     if (s->snap) {                                            /* to the 32nds this ring's turn spans */
@@ -424,11 +443,108 @@ static int idm_cond(uint32_t t, uint32_t c, int32_t loop)   /* does a hit with c
 
 /* step k of track t at its gate (x: where it sits in the turn; loop: the turn it is in): its condition, its chance,
  * then its sound, its ratchet's first hit and any track it triggers */
+static uint8_t note_off_in[NTRACK];      /* MIDI out: chunks until a track's note goes off (0 none owed) */
+
+static void idm_midi_rt(uint32_t status)  /* a one-byte real-time message (clock, start, stop) out over USB */
+{
+    plat_midi_send(0x0Fu | status << 8, TO_USB);
+}
+static void idm_midi_note(uint32_t on, uint32_t ch, uint32_t note, uint32_t vel)
+{
+    uint32_t st = (on ? 0x90u : 0x80u) | ((ch - 1u) & 15u);
+    plat_midi_send((on ? 0x09u : 0x08u) | st << 8 | (note & 127u) << 16 | (vel & 127u) << 24, TO_USB);
+}
+
+/* ---------------------------------------------------------------------- LFOs --- */
+/* two a track, worked out once a chunk (audio interrupt): lfo_mod[t][dest] is the sum of what reaches each
+ * destination, -1..1 (a full depth's sweep). A hit reads it as it fires; the track's chain once a chunk */
+static float lfo_ph[NTRACK][2], lfo_out[NTRACK][2], lfo_a[NTRACK][2], lfo_b[NTRACK][2];
+static uint32_t lfo_seed = 0x6C8E9CF5u;
+static const float LFO_HZ[10] = {0.1f, 0.2f, 0.5f, 1.0f, 2.0f, 3.0f, 5.0f, 8.0f, 12.0f, 20.0f};
+
+static float idm_lfo_rnd(void)           /* -1..1 */
+{
+    lfo_seed = lfo_seed * 1664525u + 1013904223u;
+    return (float)(int32_t)lfo_seed * (1.0f / 2147483648.0f);
+}
+
+static float idm_lfo_wave(uint32_t t, uint32_t j, uint32_t shape, float ph)
+{
+    switch (shape) {
+    case LS_TRI:
+        return ph < 0.5f ? 4.0f * ph - 1.0f : 3.0f - 4.0f * ph;
+    case LS_SAWUP:
+        return 2.0f * ph - 1.0f;
+    case LS_SAWDN:
+        return 1.0f - 2.0f * ph;
+    case LS_SQUARE:
+        return ph < 0.5f ? 1.0f : -1.0f;
+    case LS_SH:
+        return lfo_b[t][j];
+    case LS_DRIFT:                       /* from the last random value to the next, smoothly */
+        return lfo_a[t][j] + (lfo_b[t][j] - lfo_a[t][j]) * (0.5f - 0.5f * dsp_sin(ph * 0.5f + 0.25f));
+    default:
+        return dsp_sin(ph);
+    }
+}
+
+/* LFO j of track t on by n samples (n 0: as it stands): its phase, a new random value at each turn, its output */
+static void idm_lfo_step(uint32_t t, uint32_t j, uint32_t n)
+{
+    const track_t *s = &set.trk[t];
+    int32_t rate = s->lfo[j].rate;
+    float ph = lfo_ph[t][j], was = ph;
+    if (rate <= 5 && s->lfo[j].mode == LM_FREE) {   /* synced, free-running: locked to the bar */
+        float bars = fm_exp2f((float)-rate);
+        ph = playing ? ((float)bar_n - 1.0f + bar_frac) / bars : ph;
+        ph -= fm_floorf(ph);
+    } else if (n) {
+        float hz = rate <= 5 ? (float)set.bpm / 240.0f / fm_exp2f((float)-rate) : LFO_HZ[clamp(rate - 6, 0, 9)];
+        ph += hz * (float)n / SR;
+        if (s->lfo[j].mode == LM_ONCE && ph >= 1.0f)
+            ph = 0.9999f;                /* ONCE: ends where it ends */
+        ph -= fm_floorf(ph);
+    }
+    if (ph < was) {                      /* a new turn: the random shapes' next value */
+        lfo_a[t][j] = lfo_b[t][j];
+        lfo_b[t][j] = idm_lfo_rnd();
+    }
+    lfo_ph[t][j] = ph;
+    lfo_out[t][j] = idm_lfo_wave(t, j, s->lfo[j].shape, ph) * (float)s->lfo[j].depth / 63.0f;
+}
+
+static void idm_lfo_sum(uint32_t t)      /* what reaches each of track t's destinations */
+{
+    const track_t *s = &set.trk[t];
+    uint32_t d, j;
+    for (d = 0; d < NDEST; d++)
+        lfo_mod[t][d] = 0.0f;
+    for (j = 0; j < 2u; j++)
+        if (s->lfo[j].dest && s->lfo[j].dest < NDEST && s->lfo[j].depth)
+            lfo_mod[t][s->lfo[j].dest] += lfo_out[t][j];
+}
+
+static void idm_lfo_retrig(uint32_t t)   /* a hit: RETRIG and ONCE LFOs from the start */
+{
+    const track_t *s = &set.trk[t];
+    uint32_t j, any = 0;
+    for (j = 0; j < 2u; j++)
+        if (s->lfo[j].mode != LM_FREE && s->lfo[j].depth) {
+            lfo_ph[t][j] = 0.0f;
+            lfo_a[t][j] = lfo_b[t][j];
+            lfo_b[t][j] = idm_lfo_rnd();
+            idm_lfo_step(t, j, 0);
+            any = 1;
+        }
+    if (any)
+        idm_lfo_sum(t);
+}
+
 static void idm_fire(uint32_t t, uint32_t k, float x, int32_t loop)
 {
     track_t *s = &set.trk[t];
     float vel;
-    uint32_t chance = (uint32_t)idm_sf(s, k, SF_CHANCE), n, trg;
+    uint32_t chance = idm_mod7(idm_sf(s, k, SF_CHANCE), lfo_mod[t][LD_CHANCE], 127.0f, 0, 127), n, trg;
     int go = idm_cond(t, (uint32_t)idm_sf(s, k, SF_COND), loop)
              && !(chance < 127u && (idm_rand() & 127u) >= chance) && !(set.density < 127u && (idm_rand() & 127u) >= set.density);
     trk_prev[t] = (uint8_t)go;           /* CONDITION, CHANCE and DENSITY: 127 always plays */
@@ -437,6 +553,7 @@ static void idm_fire(uint32_t t, uint32_t k, float x, int32_t loop)
     trk_hits[t]++;
     trk_pulse[t] = 1.0f;
     trk_last[t] = (int8_t)k;
+    idm_lfo_retrig(t);
     trg = (uint32_t)idm_sf(s, k, SF_TRIG);
     if (trg && trg - 1u != t && idm_audible(trg - 1u)) {   /* TRIGGER: that track's sound too, as it is set */
         const track_t *o = &set.trk[trg - 1u];
@@ -446,12 +563,21 @@ static void idm_fire(uint32_t t, uint32_t k, float x, int32_t loop)
     }
     if (!idm_audible(t))
         return;
-    vel = (k == 0u ? 1.0f : 0.78f) * (float)idm_sf(s, k, SF_VOL) / 127.0f;
+    if (set.ch_out) {                    /* MIDI notes out: C2 (36) .. G2 for T1 .. T8, 15 ms long */
+        if (note_off_in[t])
+            idm_midi_note(0, set.ch_out, 36u + t, 0);
+        idm_midi_note(1, set.ch_out, 36u + t, (uint32_t)clamp(idm_sf(s, k, SF_VOL), 1, 127));
+        note_off_in[t] = 20;
+    }
+    vel = (k == 0u ? 1.0f : 0.78f) * (float)idm_sf(s, k, SF_VOL) / 127.0f * fm_clampf(1.0f + lfo_mod[t][LD_VOL], 0.0f, 2.0f);
     n = (uint32_t)idm_sf(s, k, SF_RATCHET);
     {
         ratchet_t *r = &trk_rat[t];
-        uint32_t snd = idm_step_knobs(s, k, r->kn);
-        int32_t note = idm_step_note(s, k, snd) + (int32_t)set.tune - 12;
+        uint32_t snd = idm_step_knobs(s, k, r->kn), q;
+        int32_t note = idm_step_note(s, k, snd) + (int32_t)set.tune - 12
+                       + (int32_t)(lfo_mod[t][LD_PITCH] * 12.0f + (lfo_mod[t][LD_PITCH] >= 0.0f ? 0.5f : -0.5f));
+        for (q = 0; q < 4u; q++)         /* the LFOs on the sound's knobs */
+            r->kn[q] = idm_mod7(r->kn[q], lfo_mod[t][LD_K1 + q], 64.0f, 0, 127);
         r->r = ((float)idm_sf(s, k, SF_RAMP) - 64.0f) / 64.0f;
         bank_hit(t, snd, note, vel * idm_ramp(r->r, 0, n), r->kn);
         env_trig[t] = 1;
@@ -611,6 +737,16 @@ static void idm_clock_chunk(uint32_t n)  /* audio interrupt: n samples on; fire 
         b1++;
         idm_bar_turn();                  /* the song, or a queued pattern: before this chunk's hits */
     }
+    if (set.clk_out) {                   /* MIDI clock out: 24 a beat, 96 a bar, by the straight time */
+        uint32_t t0 = (uint32_t)(f0 * 96.0f), t1 = (uint32_t)((b1 != b0 ? f1 + 1.0f : f1) * 96.0f);
+        while (t0 < t1) {
+            idm_midi_rt(0xF8u);
+            t0++;
+        }
+    }
+    for (t = 0; t < NTRACK; t++)         /* MIDI notes out: each owed note-off, when it's due */
+        if (note_off_in[t] && !--note_off_in[t] && set.ch_out)
+            idm_midi_note(0, set.ch_out, 36u + t, 0);
     m0 = idm_swung(f0);
     m1 = idm_swung(f1);
     for (t = 0; t < NTRACK; t++) {
@@ -640,6 +776,7 @@ static void idm_clock_chunk(uint32_t n)  /* audio interrupt: n samples on; fire 
 
 /* ------------------------------------------------------------------ the sound --- */
 static float buf_l[APP_BLOCK], buf_r[APP_BLOCK];
+static volatile float out_peak[2];       /* the output's level (AUDIO's meter), falling */
 static float gain_now;
 static svf_t master_f[2];
 
@@ -660,15 +797,39 @@ static chain_t chain[NTRACK];
 static float idm_env_secs_a(uint32_t v) { float u = (float)v / 127.0f; return 0.5f * u * u; }
 static float idm_env_secs_h(uint32_t v) { float u = (float)v / 127.0f; return 2.0f * u * u; }
 static float idm_env_secs_d(uint32_t v) { return 0.005f * fm_exp2f((float)v / 127.0f * 9.6f); }
-static float idm_cut_hz(const track_t *s, float env)   /* the filter's cutoff, the envelope's opening in it */
+static float idm_cut_hz_v(int32_t cut, int32_t envf, float env)   /* the filter's cutoff, the envelope opening it */
 {
-    return fm_minf(30.0f * fm_exp2f((float)s->f_cut / 127.0f * 9.3f + (float)s->env_f / 64.0f * 6.0f * env), 16000.0f);
+    return fm_minf(30.0f * fm_exp2f((float)cut / 127.0f * 9.3f + (float)envf / 64.0f * 6.0f * env), 16000.0f);
+}
+static float idm_cut_hz(const track_t *s, float env) { return idm_cut_hz_v(s->f_cut, s->env_f, env); }
+
+typedef struct {                         /* a track's ENV values as the chain plays them: the LFOs on them */
+    int32_t env_a, env_h, env_d, env_f, f_type, f_cut, f_res, f_drive, eq_lo, eq_mid, eq_hi, eq_freq;
+} chainv_t;
+static chainv_t idm_chainv(uint32_t t)
+{
+    const track_t *s = &set.trk[t];
+    const volatile float *m = lfo_mod[t];
+    chainv_t v;
+    v.env_a = idm_mod7(s->env_a, m[LD_ATTACK], 64.0f, 0, 127);
+    v.env_h = s->env_h;
+    v.env_d = s->env_d ? idm_mod7(s->env_d, m[LD_DECAY], 64.0f, 1, 127) : 0;
+    v.env_f = clamp(s->env_f + (int32_t)(m[LD_ENVF] * 64.0f), -64, 63);
+    v.f_type = s->f_type;
+    v.f_cut = idm_mod7(s->f_cut, m[LD_CUT], 64.0f, 0, 127);
+    v.f_res = idm_mod7(s->f_res, m[LD_RES], 64.0f, 0, 127);
+    v.f_drive = idm_mod7(s->f_drive, m[LD_DRIVE], 64.0f, 0, 127);
+    v.eq_lo = clamp(s->eq_lo + (int32_t)(m[LD_EQLO] * 63.0f), -63, 63);
+    v.eq_mid = clamp(s->eq_mid + (int32_t)(m[LD_EQMID] * 63.0f), -63, 63);
+    v.eq_hi = clamp(s->eq_hi + (int32_t)(m[LD_EQHI] * 63.0f), -63, 63);
+    v.eq_freq = clamp(s->eq_freq + (int32_t)(m[LD_EQFREQ] * 64.0f), -64, 63);
+    return v;
 }
 static float idm_eq_gain(int32_t v) { return fm_exp2f((float)v / 63.0f * 1.993f); }   /* -63..63: -12..+12 dB */
 
 static void idm_chain(uint32_t t, float *ol, float *or, uint32_t n)   /* track t's bus, through its chain, into the mix */
 {
-    const track_t *s = &set.trk[t];
+    const chainv_t sv = idm_chainv(t), *s = &sv;   /* (its values with the LFOs on them) */
     chain_t *c = &chain[t];
     float *l = tb_l[t], *r = tb_r[t];
     int env_on = s->env_a || s->env_d, quiet = 1, fx = s->f_type || s->f_drive || s->eq_lo || s->eq_mid || s->eq_hi;
@@ -744,7 +905,7 @@ static void idm_chain(uint32_t t, float *ol, float *or, uint32_t n)   /* track t
         }
         if (filt) {
             k = 2.0f - 1.9f * (float)s->f_res / 127.0f;
-            fc = svf_coef(svf_g(idm_cut_hz(s, env_on ? c->env : 0.0f)), k);
+            fc = svf_coef(svf_g(idm_cut_hz_v(s->f_cut, s->env_f, env_on ? c->env : 0.0f)), k);
         }
         if (elo || emid || ehi) {
             glo = idm_eq_gain(s->eq_lo) - 1.0f;
@@ -812,6 +973,13 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     }
     for (c = 0; c < n; c += CHUNK) {     /* the clock and the voices, a chunk at a time: hits land within 0.7 ms */
         uint32_t m = n - c < CHUNK ? n - c : CHUNK, b, j;
+        for (b = 0; b < NTRACK; b++) {   /* the LFOs, once a chunk */
+            if (set.trk[b].lfo[0].depth || set.trk[b].lfo[1].depth) {
+                idm_lfo_step(b, 0, m);
+                idm_lfo_step(b, 1, m);
+            }
+            idm_lfo_sum(b);
+        }
         if (playing)
             idm_clock_chunk(m);
         for (b = 0; b < DSP_NBUS; b++) { /* each track's bus, then its chain into the mix */
@@ -830,6 +998,8 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     }
     for (i = 0; i < NTRACK; i++)
         trk_pulse[i] *= 0.93f;
+    out_peak[0] *= 0.97f;
+    out_peak[1] *= 0.97f;
     if (filt)
         g = svf_g(120.0f * fm_exp2f((float)set.cutoff / 127.0f * 7.4f));
     {                                    /* the master filter (ORBITS' FILTER), its coefficients once a block */
@@ -842,6 +1012,10 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         }
         l = fm_tanhf(l * 1.6f);
         r = fm_tanhf(r * 1.6f);
+        if (fm_fabsf(l) > out_peak[0])
+            out_peak[0] = fm_fabsf(l);
+        if (fm_fabsf(r) > out_peak[1])
+            out_peak[1] = fm_fabsf(r);
         gain_now += (gain - gain_now) * 0.004f;
         lr[2 * i] = (int32_t)(l * gain_now);
         lr[2 * i + 1] = (int32_t)(r * gain_now);
@@ -1099,17 +1273,18 @@ static void idm_each_bar(void)           /* MUTATE moves a hit to a neighbouring
 
 /* ------------------------------------------------------------------------ UI --- */
 #define SPLASH_MS 1800u
-enum { CTX_HOME, CTX_SEQ, CTX_EDIT, CTX_HELP, CTX_ENV, NCTX };
-#define NHELP 6
+enum { CTX_HOME, CTX_SEQ, CTX_EDIT, CTX_HELP, CTX_ENV, CTX_LFO, NCTX };   /* CTX_HELP: GLO, Global then help */
+#define NHELP 7
+enum { GP_MIDI, GP_AUDIO, GP_ABOUT, GP_HELP };   /* GLO's pages: these, then the help pages */
 enum { HP_ORBITS, HP_CLOCK, HP_MIXER, HP_CHANCE, HP_SONG, NHOME };
 enum { SP_PATTERN, SP_MOTION, NSEQ };
 enum { EP_SOUND, EP_TRIG, EP_TIME, NEDIT };
 enum { NP_AMP, NP_FILTER, NP_EQ, NENV };
-static const uint8_t NPAGE[NCTX] = {NHOME, NSEQ, NEDIT, NHELP, NENV};
-static const char *const PAGE_NAME[NCTX][6] = {{"ORBITS", "CLOCK", "MIXER", "CHANCE", "SONG"}, {"PATTERN", "MOTION"},
-                                               {"SOUND", "TRIG", "TIME"},
-                                               {"BASICS", "SOUNDS", "STEPS", "PATTERNS", "SONG", "ENV"},
-                                               {"AMP", "FILTER", "EQ"}};
+static const uint8_t NPAGE[NCTX] = {NHOME, NSEQ, NEDIT, GP_HELP + NHELP, NENV, 2};
+static const char *const PAGE_NAME[NCTX][GP_HELP + NHELP] = {
+    {"ORBITS", "CLOCK", "MIXER", "CHANCE", "SONG"}, {"PATTERN", "MOTION"}, {"SOUND", "TRIG", "TIME"},
+    {"MIDI", "AUDIO", "ABOUT", "BASICS", "SOUNDS", "STEPS", "PATTERNS", "SONG", "ENV", "LFO"}, {"AMP", "FILTER", "EQ"},
+    {"LFO 1", "LFO 2"}};
 static struct {
     uint32_t keys, btn, boot;
     uint32_t knob_at, overlay_until;
@@ -1286,8 +1461,41 @@ static void idm_knob(uint32_t i, int32_t e)
 {
     track_t *s = cur();
     uint32_t k;
-    if (ui.ctx == CTX_HELP)              /* (help: the knobs rest) */
+    if (ui.ctx == CTX_HELP) {            /* GLO: MIDI, AUDIO (help: the knobs rest) */
+        uint32_t gp = ui.page[CTX_HELP];
+        if (gp == GP_MIDI) {
+            if (i == 0u)
+                set.clk_out = (uint8_t)(e > 0);
+            else if (i == 1u)
+                set.ch_in = stepu(set.ch_in, e > 0 ? 1 : -1, 1, 0, 16);
+            else if (i == 2u)
+                set.ch_out = stepu(set.ch_out, e > 0 ? 1 : -1, 1, 0, 16);
+        } else if (gp == GP_AUDIO && i == 0u)
+            set.volume = stepu(set.volume, e, 4, 0, 127);
+        else
+            return;
+        set_dirty = 1;
+        ui.knob_at = plat_ms();
+        ui.knob_last = (int32_t)i;
+        ui.redraw = 1;
         return;
+    }
+    if (ui.ctx == CTX_LFO) {             /* LFO 1, 2: SHAPE, RATE, DEPTH, DEST */
+        uint32_t j = ui.page[CTX_LFO] & 1u;
+        if (i == 0u)
+            s->lfo[j].shape = stepu(s->lfo[j].shape, e > 0 ? 1 : -1, 1, 0, NSHAPE - 1);
+        else if (i == 1u)
+            s->lfo[j].rate = (int8_t)clamp((int32_t)s->lfo[j].rate + (e > 0 ? 1 : -1), LFO_RATE_MIN, LFO_RATE_MAX);
+        else if (i == 2u)
+            s->lfo[j].depth = stepi(s->lfo[j].depth, e, 2, -63, 63);
+        else
+            s->lfo[j].dest = stepu(s->lfo[j].dest, e > 0 ? 1 : -1, 1, 0, NDEST - 1);
+        set_dirty = 1;
+        ui.knob_at = plat_ms();
+        ui.knob_last = (int32_t)i;
+        ui.redraw = 1;
+        return;
+    }
     if (ui.ctx == CTX_ENV) {             /* ENV: the track's AMP, FILTER, EQ */
         idm_env_turn(s, ui.page[CTX_ENV], i, e);
         set_dirty = 1;
@@ -1419,6 +1627,29 @@ static void idm_knob(uint32_t i, int32_t e)
     ui.redraw = 1;
 }
 
+static void idm_midi_in(void)            /* MIDI notes in on the channel: C2 .. G2 play T1 .. T8, the rest the track */
+{
+    uint32_t pkt;
+    int port;
+    while (plat_midi_in(&pkt, &port)) {
+        uint32_t st = pkt >> 8 & 0xFFu, n = pkt >> 16 & 0x7Fu, v = pkt >> 24 & 0x7Fu;
+        if (!set.ch_in || (st & 0xF0u) != 0x90u || !v || (st & 15u) != set.ch_in - 1u)
+            continue;
+        if (n >= 36u && n < 36u + NTRACK) {
+            uint32_t t = n - 36u;
+            const track_t *o = &set.trk[t];
+            bank_hit(t, o->sound, (int32_t)o->note + (int32_t)set.tune - 12, (float)v / 127.0f, o->knob);
+            env_trig[t] = 1;
+            trk_pulse[t] = 1.0f;
+        } else {
+            const track_t *o = cur();
+            bank_hit(set.sel, o->sound, (int32_t)o->note + (int32_t)set.tune - 12 + (int32_t)n - 60, (float)v / 127.0f, o->knob);
+            env_trig[set.sel] = 1;
+            trk_pulse[set.sel] = 1.0f;
+        }
+    }
+}
+
 static void idm_input(void)
 {
     uint32_t keys, btn = plat_buttons(), k;
@@ -1531,6 +1762,13 @@ static void idm_input(void)
                 set_dirty = 1;
                 app_say(ui.page[CTX_EDIT] == EP_SOUND ? "STEP KNOBS" : ui.page[CTX_EDIT] == EP_TRIG ? "STEP TRIG" : "STEP TIME",
                         "CLEARED");
+            } else if (ui.ctx == CTX_LFO) {   /* LFO: SEL steps its MODE */
+                track_t *s = cur();
+                uint32_t j = ui.page[CTX_LFO] & 1u;
+                static const char *const MN[NLMODE] = {"FREE", "RETRIG", "ONCE"};
+                s->lfo[j].mode = (uint8_t)((s->lfo[j].mode + 1u) % NLMODE);
+                set_dirty = 1;
+                app_say("MODE", MN[s->lfo[j].mode]);
             } else if (ui.ctx == CTX_EDIT) {    /* EDIT: SEL solos the track */
                 cur()->solo ^= 1u;
                 app_say(cur()->solo ? "SOLO" : "SOLO OFF", "");
@@ -1567,8 +1805,12 @@ static void idm_input(void)
                     trk_rat[e].left = 0;
                 }
                 song_from = (ui.ctx == CTX_HOME && ui.page[CTX_HOME] == HP_SONG && ui.song_cur < set.song_len) ? ui.song_cur : 0u;
+                if (set.clk_out)
+                    idm_midi_rt(0xFAu);  /* MIDI Start */
             }
             playing = (uint8_t)!playing;
+            if (!playing && set.clk_out)
+                idm_midi_rt(0xFCu);      /* MIDI Stop */
             app_say(playing ? "PLAY" : "STOP", "");
         } else if (k == B_SAVE) {
             if (idm_save_all() == 0) {
@@ -1576,20 +1818,20 @@ static void idm_input(void)
                 app_say("SAVED", "");
             } else
                 app_say("SAVE", "FAILED");
-        } else if (k == B_HOME || k == B_SEQ || k == B_EDIT || k == B_ENV) {
+        } else if (k == B_HOME || k == B_SEQ || k == B_EDIT || k == B_ENV || k == B_LFO) {
             if (k == B_EDIT && ui.ctx == CTX_SEQ && ui.step_held >= 0) {   /* a step held: EDIT that step's sound */
                 ui.step_edit = ui.step_held;
                 ui.step_locked = 1;      /* (its key let go doesn't toggle it) */
             } else
                 ui.step_edit = -1;
-            ui.ctx = k == B_HOME ? CTX_HOME : k == B_SEQ ? CTX_SEQ : k == B_ENV ? CTX_ENV : CTX_EDIT;
+            ui.ctx = k == B_HOME ? CTX_HOME : k == B_SEQ ? CTX_SEQ : k == B_ENV ? CTX_ENV : k == B_LFO ? CTX_LFO : CTX_EDIT;
             ui.knob_last = -1;
             ui.redraw = 1;
             if (ann_on())
                 ann_say(PAGE_NAME[ui.ctx][ui.page[ui.ctx]], 0, ANN_NOW);
         } else if (k == B_SEL) {
             ui.sel_used = 0;
-        } else if (k == B_FX || k == B_LFO || k == B_ARP || k == B_REC) {
+        } else if (k == B_FX || k == B_ARP || k == B_REC) {
             static const char *const NAME[NB] = {"FX", "SEL", "ENV", "LFO", "EDIT", "GLO", "HOME", "SAVE",
                                                  "ARP", "SEQ", "PLAY", "REC", "OCT-", "OCT+"};
             app_say(NAME[k], "COMING");
@@ -1678,7 +1920,7 @@ static void idm_header(void)
 {
     char t[8];
     uint32_t i, n = NPAGE[ui.ctx];
-    static const char *const CTX[NCTX] = {"HOME", "SEQ", "EDIT", "HELP", "ENV"};
+    static const char *const CTX[NCTX] = {"HOME", "SEQ", "EDIT", "GLO", "ENV", "LFO"};
     ui_text(8, 7, 1, IDM_ROLE, K_CYAN);
     if (ui.ctx == CTX_HOME || ui.ctx == CTX_HELP)
         ui_text(44, 7, 1, CTX[ui.ctx], K_MID);
@@ -1690,7 +1932,7 @@ static void idm_header(void)
     if (ui.ctx == CTX_EDIT && cur()->solo)
         ui_text(124, 7, 1, "SOLO", K_AMBER);
     for (i = 0; i < n && n > 1u; i++)
-        cv_rect(146 + 5 * (int32_t)i, 9, 3, 3, i == ui.page[ui.ctx] ? K_INK : K_DIM);
+        cv_rect((n > 6u ? 136 : 146) + (n > 6u ? 4 : 5) * (int32_t)i, 9, n > 6u ? 2 : 3, 3, i == ui.page[ui.ctx] ? K_INK : K_DIM);
     {                                    /* the pattern playing, and the one queued */
         char pn[6] = {(char)('A' + set.pat / 4u), (char)('1' + set.pat % 4u), 0, 0, 0, 0};
         if (pat_next >= 0) {
@@ -2348,13 +2590,16 @@ static const char *const HELP[NHELP][10] = {
     {"AMP|ATTACK, HOLD, DECAY", "|DECAY OFF: THE SOUND'S OWN", "|ENV>FILT: OPENS THE FILTER", "FILTER|LP HP BP, CUTOFF, RESO",
      "|DRIVE: INTO A SOFT CLIP", "EQ|LOW, MID, HIGH: 12 DB", "|MID FREQ: WHERE THE MID IS", "|THE TRACK'S, PER PATTERN",
      0},
+    {"LFO 1, 2|TWO A TRACK (SELECT)", "SHAPE|SINE TRI SAWS SQUARE", "|S+H, DRIFT (SMOOTH RANDOM)",
+     "RATE|16 BARS TO 1/32, OR HZ", "DEPTH|EITHER WAY", "DEST|KNOBS, PITCH, VOLUME,", "|CHANCE, FILTER, ENV, EQ,", "|WARP",
+     "SEL|MODE: FREE, RETRIG, ONCE", 0},
 };
 
 static void idm_help(void)
 {
-    uint32_t i, p = ui.page[CTX_HELP];
+    uint32_t i, p = ui.page[CTX_HELP] - GP_HELP;
     static const char *const WHERE[NHELP] = {"EVERYWHERE", "PRESET, EDIT, HOME", "IN SEQ", "FROM ANY PAGE",
-                                             "HOME, ITS LAST PAGE", "THE ENV BUTTON"};
+                                             "HOME, ITS LAST PAGE", "THE ENV BUTTON", "THE LFO BUTTON"};
     ui_text(8, 26, 1, WHERE[p], K_CYAN);
     for (i = 0; i < 10u && HELP[p][i]; i++) {
         const char *l = HELP[p][i];
@@ -2567,6 +2812,187 @@ static void idm_env(void)
     idm_gauge4(NAMES[p], vals, v, col);
 }
 
+static const char *const LFO_SHAPE[NSHAPE] = {"SINE", "TRI", "SAW UP", "SAW DN", "SQUARE", "S+H", "DRIFT"};
+static const char *const LFO_DEST[NDEST] = {"OFF", "K1", "K2", "K3", "K4", "PITCH", "VOLUME", "CHANCE", "CUTOFF", "RESO",
+                                            "DRIVE", "ATTACK", "DECAY", "ENV>F", "EQ LO", "EQ MID", "EQ HI", "EQ FRQ", "WARP"};
+static const char *const LFO_RATE[LFO_RATE_MAX - LFO_RATE_MIN + 1] = {
+    "16 BAR", "8 BAR", "4 BAR", "2 BAR", "1 BAR", "1/2", "1/4", "1/8", "1/16", "1/32",
+    "0.1HZ", "0.2HZ", "0.5HZ", "1HZ", "2HZ", "3HZ", "5HZ", "8HZ", "12HZ", "20HZ"};
+static const char *idm_dest_name(const track_t *s, uint32_t d)   /* a destination, the sound's knobs by name */
+{
+    return d >= LD_K1 && d <= LD_K4 ? bank_engine(s->sound)->knob[d - LD_K1] : LFO_DEST[d < NDEST ? d : 0];
+}
+
+/* LFO: one of the track's two: its wave (a turn, as deep as its DEPTH), where it is now, where it goes */
+static void idm_lfo_page(void)
+{
+    const track_t *s = cur();
+    uint32_t j = ui.page[CTX_LFO] & 1u, sh = s->lfo[j].shape;
+    uint16_t col = trk_col(set.sel);
+    static const char *const MN[NLMODE] = {"FREE", "RETRIG", "ONCE"};
+    static const float SHV[8] = {0.6f, -0.3f, 0.9f, -0.8f, 0.1f, 0.5f, -0.6f, 0.2f};   /* a picture of random */
+    char a[4][10];
+    const char *vals[4] = {a[0], a[1], a[2], a[3]};
+    static const char *const NAMES[4] = {"SHAPE", "RATE", "DEPTH", "DEST"};
+    float v[4], d = (float)s->lfo[j].depth / 63.0f, ph = lfo_ph[set.sel][j];
+    int32_t gx0 = 8, gx1 = 232, gy0 = 44, gy1 = 140, gm = (gy0 + gy1) / 2, amp = (gy1 - gy0) / 2 - 4, x, px = 0, py = 0;
+    uint32_t i;
+    ui_text(8, 26, 1, SOUND[s->sound].name, col);
+    ui_text_r(232, 26, 1, MN[s->lfo[j].mode < NLMODE ? s->lfo[j].mode : 0], s->lfo[j].mode ? K_AMBER : K_MID);
+    cv_rect(gx0, gm, gx1 - gx0, 1, K_FAINT);
+    for (x = 0; x <= gx1 - gx0; x += 2) {   /* the wave, a turn across */
+        float u = (float)x / (float)(gx1 - gx0), w;
+        int32_t y;
+        if (sh == LS_SH)
+            w = SHV[(uint32_t)(u * 7.999f)];
+        else if (sh == LS_DRIFT) {
+            float q = u * 7.0f, f = q - fm_floorf(q);
+            uint32_t k = (uint32_t)q;
+            w = SHV[k] + (SHV[k + 1u] - SHV[k]) * (0.5f - 0.5f * dsp_sin(f * 0.5f + 0.25f));
+        } else
+            w = idm_lfo_wave(0, 0, sh, u);
+        y = gm - (int32_t)(w * d * (float)amp);
+        if (x) {
+            cv_line(gx0 + px, py, gx0 + x, y, s->lfo[j].dest ? col : K_DIM);
+            cv_line(gx0 + px, py + 1, gx0 + x, y + 1, s->lfo[j].dest ? col : K_DIM);
+        }
+        px = x;
+        py = y;
+    }
+    if (s->lfo[j].depth && s->lfo[j].dest) {   /* where it is now */
+        int32_t cx = gx0 + (int32_t)(ph * (float)(gx1 - gx0)), cy = gm - (int32_t)(lfo_out[set.sel][j] * (float)amp);
+        ui_disc(cx, cy, 4, K_AMBER);
+    }
+    if (s->lfo[j].dest) {
+        char to[16] = {'>', ' ', 0};
+        const char *dn = idm_dest_name(s, s->lfo[j].dest);
+        for (i = 0; dn[i] && i < 12u; i++)
+            to[2 + i] = dn[i];
+        to[2 + i] = 0;
+        ui_text_c(120, 150, 2, to, K_INK);
+    } else
+        ui_text_c(120, 154, 1, "DEST: TURN K4", K_DIM);
+    for (i = 0; LFO_SHAPE[sh][i] && i < 8u; i++)
+        a[0][i] = LFO_SHAPE[sh][i];
+    a[0][i] = 0;
+    for (i = 0; LFO_RATE[s->lfo[j].rate - LFO_RATE_MIN][i] && i < 8u; i++)
+        a[1][i] = LFO_RATE[s->lfo[j].rate - LFO_RATE_MIN][i];
+    a[1][i] = 0;
+    idm_signed(a[2], (int32_t)s->lfo[j].depth * 100 / 63);
+    {
+        const char *dn = idm_dest_name(s, s->lfo[j].dest);
+        for (i = 0; dn[i] && i < 8u; i++)
+            a[3][i] = dn[i];
+        a[3][i] = 0;
+    }
+    v[0] = (float)sh / (float)(NSHAPE - 1);
+    v[1] = (float)(s->lfo[j].rate - LFO_RATE_MIN) / (float)(LFO_RATE_MAX - LFO_RATE_MIN);
+    v[2] = ((float)s->lfo[j].depth + 63.0f) / 126.0f;
+    v[3] = (float)s->lfo[j].dest / (float)(NDEST - 1);
+    idm_gauge4(NAMES, vals, v, col);
+}
+
+static void idm_lines(int32_t y, const char *const *l, uint32_t n)   /* GLO: a page's few lines of text */
+{
+    uint32_t i;
+    for (i = 0; i < n; i++)
+        ui_text(8, y + 14 * (int32_t)i, 1, l[i], i == 0u ? K_INK : K_MID);
+}
+
+static void idm_glo_midi(void)
+{
+    char a[4][10];
+    const char *vals[4] = {a[0], a[1], a[2], a[3]};
+    static const char *const NAMES[4] = {"CLK OUT", "NOTE IN", "NOTE OUT", "CLK IN"};
+    static const char *const L[] = {"OVER USB", "CLOCK OUT: 24 A BEAT, START, STOP", "NOTES IN: C2-G2 PLAY T1-T8,",
+                                    "  THE REST PLAY THE TRACK", "NOTES OUT: T1-T8 SEND C2-G2",
+                                    "CLOCK IN: WITH THE SYNC (LATER)"};
+    float v[4];
+    int in = plat_midi_ago(PORT_USB, 0) < 150u || plat_midi_ago(PORT_TRS, 0) < 150u, out = plat_midi_ago(PORT_USB, 1) < 150u;
+    idm_lines(30, L, 6);
+    ui_text(8, 124, 1, "IN", K_DIM);
+    ui_disc(26, 127, 3, in ? K_AMBER : K_FAINT);
+    ui_text(44, 124, 1, "OUT", K_DIM);
+    ui_disc(68, 127, 3, out ? K_AMBER : K_FAINT);
+    a[0][0] = 0;
+    {
+        const char *t = set.clk_out ? "ON" : "OFF";
+        uint32_t i;
+        for (i = 0; t[i]; i++)
+            a[0][i] = t[i];
+        a[0][i] = 0;
+    }
+    if (set.ch_in) {
+        a[1][0] = 'C';
+        a[1][1] = 'H';
+        ui_num(a[1] + 2, set.ch_in, 2);
+    } else {
+        a[1][0] = 'O';
+        a[1][1] = 'F';
+        a[1][2] = 'F';
+        a[1][3] = 0;
+    }
+    if (set.ch_out) {
+        a[2][0] = 'C';
+        a[2][1] = 'H';
+        ui_num(a[2] + 2, set.ch_out, 2);
+    } else {
+        a[2][0] = 'O';
+        a[2][1] = 'F';
+        a[2][2] = 'F';
+        a[2][3] = 0;
+    }
+    a[3][0] = '-';
+    a[3][1] = '-';
+    a[3][2] = 0;
+    v[0] = set.clk_out ? 1.0f : 0.0f;
+    v[1] = (float)set.ch_in / 16.0f;
+    v[2] = (float)set.ch_out / 16.0f;
+    v[3] = 0.0f;
+    idm_gauge4(NAMES, vals, v, K_CYAN);
+}
+
+static void idm_glo_audio(void)
+{
+    char a[8];
+    const char *vals[4] = {a, "", "", ""};
+    static const char *const NAMES[4] = {"VOLUME", "", "", ""};
+    static const char *const L[] = {"OVER USB", "THE FM-1 IS RECORDABLE OVER THE", "CABLE, AND THE COMPUTER'S SOUND",
+                                    "PLAYS THROUGH IT"};
+    float v[4] = {(float)set.volume / 127.0f, 0.0f, 0.0f, 0.0f};
+    uint32_t ch;
+    idm_lines(30, L, 4);
+    for (ch = 0; ch < 2u; ch++) {        /* the output, left and right */
+        int32_t y = 104 + 16 * (int32_t)ch, w = (int32_t)(fm_minf(out_peak[ch], 1.0f) * 200.0f);
+        ui_text(8, y, 1, ch ? "R" : "L", K_DIM);
+        cv_rect(22, y, 200, 7, K_FAINT);
+        cv_rect(22, y, w, 7, out_peak[ch] > 0.9f ? K_RED : K_CYAN);
+    }
+    idm_pct(a, set.volume);
+    idm_gauge4(NAMES, vals, v, K_CYAN);
+}
+
+static void idm_glo_about(void)
+{
+    char cpu[12] = {'C', 'P', 'U', ' ', ' ', 0}, vo[16] = {'V', 'O', 'I', 'C', 'E', 'S', ' ', 0};
+    uint32_t n;
+    ui_text(8, 30, 3, "IDMACHINE", K_INK);
+    ui_text(8, 58, 1, IDM_ROLE " " IDM_VERSION, K_CYAN);
+    ui_text(8, 76, 1, "BY MIKE PODOLAK", K_MID);
+    ui_text(8, 90, 1, "MIT LICENCE", K_MID);
+    ui_text(8, 104, 1, "BUILT ON FM1-BASE (MPL-2.0)", K_DIM);
+    ui_text(8, 118, 1, "AND FELUCCA-BSP", K_DIM);
+    ui_num(cpu + 5, (int32_t)plat_cpu_pct(), 1);
+    for (n = 0; cpu[n]; n++)
+        ;
+    cpu[n] = '%';
+    cpu[n + 1] = 0;
+    ui_text(8, 146, 1, cpu, plat_cpu_pct() > 80u ? K_RED : K_INK);
+    ui_num(vo + 7, (int32_t)bank_voices(), 1);
+    ui_text(96, 146, 1, vo, K_INK);
+    ui_text(8, 174, 1, "MIKEPODOLAK.GITHUB.IO/IDMACHINE", K_CYAN);
+}
+
 static void idm_screen(void)
 {
     if (ui.viz) {
@@ -2601,8 +3027,17 @@ static void idm_screen(void)
             idm_seq_pattern();
         else
             idm_seq_motion();
-    } else if (ui.ctx == CTX_HELP)
-        idm_help();
+    } else if (ui.ctx == CTX_HELP) {
+        if (ui.page[CTX_HELP] == GP_MIDI)
+            idm_glo_midi();
+        else if (ui.page[CTX_HELP] == GP_AUDIO)
+            idm_glo_audio();
+        else if (ui.page[CTX_HELP] == GP_ABOUT)
+            idm_glo_about();
+        else
+            idm_help();
+    } else if (ui.ctx == CTX_LFO)
+        idm_lfo_page();
     else if (ui.ctx == CTX_ENV)
         idm_env();
     else if (ui.page[CTX_EDIT] != EP_SOUND)
@@ -2650,6 +3085,7 @@ void app_frame(void)
     uint32_t now = plat_ms(), i;
     int alive = 0;
     idm_input();
+    idm_midi_in();
     {                                    /* the CPU guard: near the render budget, a voice a track until it eases */
         uint32_t pc = plat_cpu_pct();
         if (pc > 85u)
@@ -2709,6 +3145,15 @@ int app_expect(const char *what, int *got)
         *got = s->f_cut;
     else if (!strcmp(what, "eqlo"))
         *got = s->eq_lo;
+    else if (!strncmp(what, "lfo", 3)) {   /* lfoJF: LFO J's field F (0 shape, 1 rate, 2 depth, 3 dest, 4 mode) */
+        uint32_t j = (uint32_t)atoi(what + 3) / 10u & 1u, f = (uint32_t)atoi(what + 3) % 10u;
+        *got = f == 0u ? s->lfo[j].shape : f == 1u ? s->lfo[j].rate : f == 2u ? s->lfo[j].depth : f == 3u ? s->lfo[j].dest : s->lfo[j].mode;
+    } else if (!strcmp(what, "lfomod"))  /* what LFO 1 sends its destination now, x100 */
+        *got = (int)(lfo_mod[set.sel][s->lfo[0].dest < NDEST ? s->lfo[0].dest : 0] * 100.0f);
+    else if (!strcmp(what, "voices"))
+        *got = (int)bank_voices();
+    else if (!strcmp(what, "chin"))
+        *got = set.ch_in;
     else if (!strcmp(what, "viz"))
         *got = ui.viz;
     else if (!strcmp(what, "stepedit"))

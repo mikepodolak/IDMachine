@@ -76,6 +76,28 @@ static void bank_choke(uint32_t bus)
     glitch_choke(bus, before);
 }
 
+static uint32_t bank_voices(void)        /* the voices sounding now, every engine's */
+{
+    uint32_t i, n = 0;
+    for (i = 0; i < METAL_VOICES; i++)
+        n += metal_v[i].on;
+    for (i = 0; i < KICKS_VOICES; i++)
+        n += kicks_v[i].on;
+    for (i = 0; i < NOISE_VOICES; i++)
+        n += noise_v[i].on;
+    for (i = 0; i < LASER_VOICES; i++)
+        n += laser_v[i].on;
+    for (i = 0; i < FOLD_VOICES; i++)
+        n += fold_v[i].on;
+    for (i = 0; i < PING_VOICES; i++)
+        n += ping_v[i].on;
+    for (i = 0; i < MODAL_VOICES; i++)
+        n += modal_v[i].on;
+    for (i = 0; i < GLITCH_VOICES; i++)
+        n += glitch_v[i].on;
+    return n;
+}
+
 static void bank_panic(void)
 {
     uint32_t i;
