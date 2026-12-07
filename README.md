@@ -8,7 +8,8 @@ glitches and polymetric groove shifts under a dark, evolving drone. Two firmware
 
 **Try it in the browser:** <https://mikepodolak.github.io/IDMachine/> — the same code the FM-1 runs.
 
-**Status: 0.7.** Song mode: 16 patterns (A1–D4) and a chain of up to 32 entries. Before that, 0.6: PULSE plays a bank of 64 sounds in eight families (KICKS & THUDS, CLAPS & HATS, METALS & BELLS,
+**Status: 0.8.** A step's own sound: hold a step in SEQ and tap EDIT to set that step's knobs (or lock it to another
+sound with PRESET); GLO opens the help pages. Before that, 0.7: Song mode: 16 patterns (A1–D4) and a chain of up to 32 entries. Before that, 0.6: PULSE plays a bank of 64 sounds in eight families (KICKS & THUDS, CLAPS & HATS, METALS & BELLS,
 ZAPS & LASERS, PINGS & BLOOPS, TICKS & STRINGS, GLITCH & TEXTURE, TONES), made by eight engines (FM, SUB, NOISE,
 SWEEP, FOLD, PING, MODAL, GLITCH), four knobs a sound. Any step can be locked to another sound. It is an orbit sequencer: eight rings, each turning past a gate at the bottom of the map,
 firing a hit as it crosses. Each ring has 1–16 steps (white keys toggle them), FILL, ROTATE, WARP (the same hits,
