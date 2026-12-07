@@ -29,6 +29,7 @@ static const char *const FX_TIME_NAME[NFXTIME] = {"1/32", "1/16T", "1/16", "1/8T
                                                   "1/4T", "1/8D",  "1/4",  "1/4D", "1/2"};
 
 static float fx_snd_d[APP_BLOCK], fx_snd_r[APP_BLOCK];   /* what the tracks send this block (mono) */
+static uint8_t fx_sent;                 /* a track (or PUNCH) sent into the bus this block */
 
 typedef struct {                         /* what the bus is set to: from the settings, once a block */
     float dly_frames, fb, tone, spread, size, decay, damp, d2r;
@@ -179,4 +180,178 @@ static void fx_render(float *l, float *r, uint32_t n, const fx_par_t *p, int sen
         fxb.quiet = 0;
     else if (fxb.quiet < FX_SLEEP)
         fxb.quiet = fxb.quiet + n < FX_SLEEP ? fxb.quiet + n : FX_SLEEP;
+}
+
+/* ------------------------------------------------------------------------------------------------------- PUNCH --- *
+ * PUNCH (0.14): FX played by hand over the whole mix, each on while its key is held (FX's last page, the white keys):
+ * repeats of 1/8 .. 1/64 (the moment pressed, looped; another length while held re-cuts the same slice), a tape stop,
+ * low- and high-pass sweeps, a crush, a delay throw and a reverb wash (the dry mix sent in, its tail left to ring when
+ * let go), and FX ONLY (the dry mix out: the returns alone). Each comes in and goes out without a click. */
+enum { PK_R8, PK_R16, PK_R32, PK_R64, PK_STOP, PK_LP, PK_HP, PK_CRUSH, PK_THROW, PK_WASH, PK_FXONLY, NPK };
+static const char *const PK_NAME[NPK] = {"1/8", "1/16", "1/32", "1/64", "STOP", "LP", "HP", "CRUSH", "THROW", "WASH",
+                                         "FX ONLY"};
+#define PUNCH_MAX 13230u                 /* 0.3 s each side at 44.1 kHz: 1/8 at 100 BPM (slower: half as long) */
+static int16_t pk_buf[2][PUNCH_MAX] PLAT_POOL;
+static volatile uint32_t punch_held;     /* the PUNCH keys held (bit PK_*): from the UI */
+
+typedef struct {                         /* what PUNCH is set to (the settings), once a block */
+    float bar_frames, sweep, reso, crush, throw_fb;
+} pk_par_t;
+
+static struct {
+    uint32_t w, mode, start, pos, len, capt, xf;   /* xf: samples left of a crossfade back to the live mix */
+    float r, sp, dec, lp, hp, dry, held_l, held_r, hph, xl, xr, ol, or;
+    svf_t f[2][2];
+} pk;
+enum { PM_LIVE, PM_RPT, PM_STOP };
+
+static float pk_rd(uint32_t ch, float p)  /* the buffer at p (frames, wrapping), linear */
+{
+    int32_t i;
+    float f;
+    while (p < 0.0f)
+        p += (float)PUNCH_MAX;
+    while (p >= (float)PUNCH_MAX)
+        p -= (float)PUNCH_MAX;
+    i = (int32_t)p;
+    f = p - (float)i;
+    return ((float)pk_buf[ch][i] + ((float)pk_buf[ch][(uint32_t)(i + 1) % PUNCH_MAX] - (float)pk_buf[ch][i]) * f)
+           * (1.0f / FX_DLY_Q);
+}
+
+/* before the FX bus: THROW and WASH send the dry mix in, FX ONLY takes it out (a 10 ms fade either way) */
+static void punch_pre(float *l, float *r, uint32_t n)
+{
+    uint32_t h = punch_held, i;
+    float tgt = h >> PK_FXONLY & 1u ? 0.0f : 1.0f;
+    int thr = (int)(h >> PK_THROW & 1u), wash = (int)(h >> PK_WASH & 1u);
+    if (thr || wash) {
+        for (i = 0; i < n; i++) {
+            float m = (l[i] + r[i]) * 0.5f;
+            if (thr)
+                fx_snd_d[i] += m;
+            if (wash)
+                fx_snd_r[i] += m * 1.2f;
+        }
+        fx_sent = 1;
+    }
+    if (tgt != 1.0f || pk.dry != 1.0f)
+        for (i = 0; i < n; i++) {
+            pk.dry += (tgt - pk.dry) * 0.0023f;
+            if (tgt == 1.0f && pk.dry > 0.9995f)
+                pk.dry = 1.0f;
+            l[i] *= pk.dry;
+            r[i] *= pk.dry;
+        }
+}
+
+/* after it: the repeats or the tape stop (the buffer), then the sweeps, then the crush */
+static void punch_post(float *l, float *r, uint32_t n, const pk_par_t *p)
+{
+    uint32_t h = punch_held, i, len = 0, mode;
+    float dt = (float)n / SR;
+    int lp = (int)(h >> PK_LP & 1u), hp = (int)(h >> PK_HP & 1u), cr = (int)(h >> PK_CRUSH & 1u);
+    for (i = PK_R64 + 1u; i-- > PK_R8;)   /* the shortest repeat held wins */
+        if (h >> i & 1u) {
+            float f = p->bar_frames / (float)(8u << (i - PK_R8));
+            while (f > (float)(PUNCH_MAX - 2u))
+                f *= 0.5f;
+            len = (uint32_t)f;
+            break;
+        }
+    mode = h >> PK_STOP & 1u ? PM_STOP : len ? PM_RPT : PM_LIVE;
+    if (mode != pk.mode) {               /* a change: a repeat from now, a stop from now; to the live mix, a fade */
+        if (mode == PM_RPT) {
+            pk.start = pk.w;
+            pk.pos = pk.capt = 0;
+        } else if (mode == PM_STOP) {
+            pk.r = (float)pk.w;
+            pk.sp = 1.0f;
+            pk.dec = 1.0f / (fm_minf(p->bar_frames * 0.5f, 0.55f * SR));
+        }
+        if (mode == PM_LIVE || pk.mode != PM_LIVE)
+            pk.xf = 256u;
+        pk.mode = mode;
+    }
+    if (mode == PM_RPT)
+        pk.len = len;
+    for (i = 0; i < n; i++) {
+        float x0 = l[i], x1 = r[i], y0 = x0, y1 = x1;
+        if (pk.mode == PM_RPT && pk.capt >= pk.len) {   /* looping the slice, its edges faded (a gate) */
+            uint32_t li = pk.pos % pk.len, at = (pk.start + li) % PUNCH_MAX;
+            float g = fm_minf(1.0f, fm_minf((float)li, (float)(pk.len - li)) * (1.0f / 48.0f));
+            y0 = (float)pk_buf[0][at] * (1.0f / FX_DLY_Q) * g;
+            y1 = (float)pk_buf[1][at] * (1.0f / FX_DLY_Q) * g;
+            pk.pos++;
+        } else {                         /* recording: always, but while a repeat loops */
+            pk_buf[0][pk.w] = fx_q16(x0);
+            pk_buf[1][pk.w] = fx_q16(x1);
+            if (++pk.w >= PUNCH_MAX)
+                pk.w = 0;
+            if (pk.mode == PM_RPT) {
+                pk.capt++;
+                pk.pos++;
+            } else if (pk.mode == PM_STOP) {   /* the tape slowing: read behind the writing, slower and slower */
+                float g = pk.sp < 0.25f ? pk.sp * 4.0f : 1.0f, lag = (float)pk.w - pk.r;
+                if (lag < 0.0f)
+                    lag += (float)PUNCH_MAX;
+                if (lag > (float)(PUNCH_MAX - 4u))
+                    pk.sp = 0.0f;
+                y0 = pk_rd(0, pk.r) * g;
+                y1 = pk_rd(1, pk.r) * g;
+                pk.r += pk.sp;
+                if (pk.r >= (float)PUNCH_MAX)
+                    pk.r -= (float)PUNCH_MAX;
+                pk.sp = pk.sp > pk.dec ? pk.sp - pk.dec : 0.0f;
+            }
+        }
+        if (pk.xf) {                     /* (a crossfade from what it was playing: held_* ) */
+            float a = (float)pk.xf / 256.0f;
+            if (pk.xf == 256u) {
+                pk.xl = pk.ol;
+                pk.xr = pk.or;
+            }
+            y0 = y0 * (1.0f - a) + pk.xl * a;
+            y1 = y1 * (1.0f - a) + pk.xr * a;
+            pk.xl *= 0.995f;
+            pk.xr *= 0.995f;
+            pk.xf--;
+        }
+        l[i] = pk.ol = y0;
+        r[i] = pk.or = y1;
+    }
+    /* the sweeps: closing while held (SWEEP's time), opening in 80 ms when let go */
+    pk.lp = lp ? fm_minf(1.0f, pk.lp + dt / p->sweep) : fm_maxf(0.0f, pk.lp - dt / 0.08f);
+    pk.hp = hp ? fm_minf(1.0f, pk.hp + dt / p->sweep) : fm_maxf(0.0f, pk.hp - dt / 0.08f);
+    if (pk.lp > 0.0f || pk.hp > 0.0f) {
+        svf_c_t cl = svf_coef(svf_g(18000.0f * fm_exp2f(-pk.lp * 6.9f)), p->reso);
+        svf_c_t ch = svf_coef(svf_g(20.0f * fm_exp2f(pk.hp * 8.3f)), p->reso);
+        for (i = 0; i < n; i++) {
+            float a = l[i], b = r[i];
+            if (pk.lp > 0.0f) {
+                a = svf_tick(&pk.f[0][0], a, &cl).lp;
+                b = svf_tick(&pk.f[0][1], b, &cl).lp;
+            }
+            if (pk.hp > 0.0f) {
+                a = svf_tick(&pk.f[1][0], a, &ch).hp;
+                b = svf_tick(&pk.f[1][1], b, &ch).hp;
+            }
+            l[i] = a;
+            r[i] = b;
+        }
+    } else
+        memset(pk.f, 0, sizeof pk.f);
+    if (cr) {                            /* the crush: the rate held, the bits stepped */
+        float qs = fm_exp2f(12.0f - p->crush * 9.0f), qi = 1.0f / qs, step = fm_exp2f(-p->crush * 4.0f);
+        for (i = 0; i < n; i++) {
+            pk.hph += step;
+            if (pk.hph >= 1.0f) {
+                pk.hph -= 1.0f;
+                pk.held_l = fm_floorf(l[i] * qs + 0.5f) * qi;
+                pk.held_r = fm_floorf(r[i] * qs + 0.5f) * qi;
+            }
+            l[i] = pk.held_l;
+            r[i] = pk.held_r;
+        }
+    }
 }

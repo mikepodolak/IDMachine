@@ -1,0 +1,88 @@
+# IDMachine PULSE 0.14: EDIT's FX page (a step's own sends, PAN, BITS: from its hit to the next; SEL clears them) and
+# PUNCH, FX's last page (white keys held: repeats re-cut while held, the tape stop, sweeps, crush, THROW, WASH, FX ONLY)
+wait 2400
+tap EDIT
+wait 60
+spin SELECT 3
+wait 60
+expect page 3
+spin K1 20
+wait 30
+expect snddly 40
+tap SEQ
+key w0 down 100
+wait 60
+tap EDIT
+wait 40
+key w0 up
+wait 40
+expect stepedit 0
+spin K1 30
+spin K3 -20
+wait 30
+expect sfx00 101
+expect sfx02 25
+shot edit_fx_step.png
+tap SEL
+wait 60
+expect sfx00 0
+spin K1 30
+spin K3 -20
+wait 30
+tap SEQ
+wait 30
+spin ALGO 5
+spin K2 8
+spin ALGO -5
+tap FX
+wait 60
+spin SELECT 3
+wait 60
+expect page 3
+wav punch.wav
+tap PLAY
+wait 2000
+expect punch 0
+expect pkmode 0
+key w1 down 100
+wait 400
+expect punch 2
+expect pkmode 1
+key w2 down 100
+wait 400
+expect pkmode 1
+shot punch_held.png
+key w1 up
+key w2 up
+wait 300
+expect pkmode 0
+key w4 down 100
+wait 700
+expect pkmode 2
+key w4 up
+wait 600
+key w5 down 100
+wait 1500
+key w5 up
+wait 400
+key w8 down 100
+wait 500
+key w8 up
+wait 1500
+key w10 down 100
+wait 1000
+expect fxon 1
+key w10 up
+wait 500
+key w7 down 100
+wait 800
+key w7 up
+wait 800
+tap PLAY
+wait 3000
+wavstop
+key 12 down 100
+wait 100
+key 12 up
+wait 30
+expect punch 0
