@@ -24,6 +24,9 @@ spin K4 1
 spin K4 1
 spin K4 1
 spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
 wait 30
 expect lfo00 1
 expect lfo01 2
