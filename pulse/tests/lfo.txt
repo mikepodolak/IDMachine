@@ -1,0 +1,81 @@
+# IDMachine PULSE: the LFOs (two a track: shape, rate, depth, destination, mode) and GLO's MIDI (clock and notes out,
+# notes in), kept across a reboot.
+wait 2400
+tap SEQ
+spin K2 4
+tap ENV
+spin SELECT 1
+spin K1 1
+tap LFO
+wait 30
+expect ctx 5
+expect page 0
+wait 100
+shot lfo_empty.png
+spin K1 1
+spin K2 1
+spin K2 1
+spin K3 20
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+wait 30
+expect lfo00 1
+expect lfo01 2
+expect lfo02 40
+expect lfo03 8
+wav lfo.wav
+tap PLAY
+wait 700
+shot lfo1_a.png
+wait 211
+shot lfo1_b.png
+tap SEL
+wait 30
+expect lfo04 1
+spin SELECT 1
+wait 30
+expect page 1
+spin K1 5
+spin K2 1
+spin K2 1
+spin K2 1
+spin K3 10
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+wait 400
+shot lfo2.png
+expect lfo13 5
+wait 1800
+tap PLAY
+wavstop
+tap GLO
+spin K1 1
+spin K3 1
+tap PLAY
+wait 1875
+tap PLAY
+expect clocks_out 101
+tap SAVE
+wait 50
+reboot
+wait 2400
+expect lfo03 8
+expect lfo02 40
+expect lfo04 1
+expect lfo13 5
+tap GLO
+spin K2 1
+wait 2000
+expect voices 0
+midi TRS 90 25 64
+wait 30
+expect voices 1
