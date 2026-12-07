@@ -1,0 +1,182 @@
+/* IDMachine PULSE: the FX bus (0.13). Every track sends into a tape-ish delay and a plate-ish reverb; their returns
+ * go into the mix before the master filter (ORBITS' FILTER sweeps them too). Both run at half the rate (22 kHz): half
+ * the work, half the memory, and a darker, older sound that suits them. The delay is two int16 lines (ping-pong by
+ * SPREAD, a low-pass and a soft clip in the feedback, its time glides like tape when changed); the reverb a 4-line
+ * feedback delay network after three diffusers, each line damped. Asleep when nothing is sent and its tails are gone.
+ *
+ * Copyright (C) 2026 Mike Podolak. MIT. */
+
+#define FX_SR (SR * 0.5f)
+#define FX_SLEEP ((uint32_t)(SR * 1.6f))  /* quiet this long (past the longest delay): asleep */
+#define FX_DLY_MAX 26460u                /* 1.2 s at 22 kHz, each side */
+#define FX_DLY_Q 16384.0f                /* int16 at x 1/2 of full scale: headroom for the feedback */
+static int16_t fx_dly[2][FX_DLY_MAX] PLAT_POOL;
+
+/* the reverb: four lines (70..118 ms at SIZE full, primes), three diffusers ahead of them */
+static const uint16_t FX_RV_LEN[4] = {1559, 1867, 2207, 2593};
+static const uint16_t FX_AP_LEN[3] = {142, 107, 379};
+#define FX_RV_TOTAL (1559u + 1867u + 2207u + 2593u)
+#define FX_AP_TOTAL (142u + 107u + 379u)
+static float fx_rv[FX_RV_TOTAL] PLAT_POOL;
+static float fx_ap[FX_AP_TOTAL] PLAT_POOL;
+
+/* the delay times, in bars: 1/32 .. 1/2, straight, triplet (T), dotted (D) */
+#define NFXTIME 11
+static const float FX_TIME_BARS[NFXTIME] = {1.0f / 32.0f, 1.0f / 24.0f, 1.0f / 16.0f, 1.0f / 12.0f, 3.0f / 32.0f,
+                                            1.0f / 8.0f,  1.0f / 6.0f,  3.0f / 16.0f, 1.0f / 4.0f,  3.0f / 8.0f,
+                                            1.0f / 2.0f};
+static const char *const FX_TIME_NAME[NFXTIME] = {"1/32", "1/16T", "1/16", "1/8T", "1/16D", "1/8",
+                                                  "1/4T", "1/8D",  "1/4",  "1/4D", "1/2"};
+
+static float fx_snd_d[APP_BLOCK], fx_snd_r[APP_BLOCK];   /* what the tracks send this block (mono) */
+
+typedef struct {                         /* what the bus is set to: from the settings, once a block */
+    float dly_frames, fb, tone, spread, size, decay, damp, d2r;
+} fx_par_t;
+
+static struct {
+    uint32_t dw, rw[4], aw[3], ph, quiet;
+    float dpos, dlp[2], dhp[2];          /* the delay: its length now (glides), its feedback's tone */
+    float rlp[4], rsize;                 /* the reverb: each line's damping, its size now (glides) */
+    float acc_d, acc_r, y0[2], y1[2];    /* half rate: the pair summed; the last two outputs (interpolated) */
+    float peak;                          /* its return's level, for the screen */
+} fxb;
+
+static float fx_rd_dly(uint32_t ch, float back)   /* a side's line, back frames ago (linear between two) */
+{
+    float p = (float)fxb.dw - back;
+    int32_t i;
+    float f, a, b;
+    while (p < 0.0f)
+        p += (float)FX_DLY_MAX;
+    i = (int32_t)p;
+    f = p - (float)i;
+    a = (float)fx_dly[ch][i];
+    b = (float)fx_dly[ch][(uint32_t)(i + 1) % FX_DLY_MAX];
+    return (a + (b - a) * f) * (1.0f / FX_DLY_Q);
+}
+
+static int16_t fx_q16(float x)
+{
+    x *= FX_DLY_Q;
+    return (int16_t)(x > 32767.0f ? 32767 : x < -32767.0f ? -32767 : (int32_t)x);
+}
+
+static float fx_soft(float x)            /* a soft clip (tanh's Pade, flat past 3): the feedback can't run away */
+{
+    x = x > 3.0f ? 3.0f : x < -3.0f ? -3.0f : x;
+    return x * (27.0f + x * x) / (27.0f + 9.0f * x * x);
+}
+
+/* one half-rate frame: the delay's and the reverb's returns from what was sent */
+static void fx_frame(const fx_par_t *p, float xd, float xr, float *yl, float *yr, const float g[4])
+{
+    float rl, rr, fl, fr, il, ir, in, o[4], a, b, c, d, h[4];
+    uint32_t i, base = 0;
+    /* the delay */
+    fxb.dpos += (p->dly_frames - fxb.dpos) * 0.0006f;
+    rl = fx_rd_dly(0, fxb.dpos);
+    rr = fx_rd_dly(1, fxb.dpos);
+    fxb.dlp[0] += (rl - fxb.dlp[0]) * p->tone;
+    fxb.dlp[1] += (rr - fxb.dlp[1]) * p->tone;
+    fxb.dhp[0] += (fxb.dlp[0] - fxb.dhp[0]) * 0.02f;   /* (the lows out of the feedback: ~70 Hz) */
+    fxb.dhp[1] += (fxb.dlp[1] - fxb.dhp[1]) * 0.02f;
+    fl = fx_soft(fxb.dlp[0] - fxb.dhp[0]);
+    fr = fx_soft(fxb.dlp[1] - fxb.dhp[1]);
+    il = xd + p->fb * (p->spread * fr + (1.0f - p->spread) * fl);
+    ir = xd * (1.0f - p->spread) + p->fb * (p->spread * fl + (1.0f - p->spread) * fr);
+    fx_dly[0][fxb.dw] = fx_q16(il);
+    fx_dly[1][fxb.dw] = fx_q16(ir);
+    if (++fxb.dw >= FX_DLY_MAX)
+        fxb.dw = 0;
+    /* the reverb: diffused, into four damped lines mixed by a Hadamard matrix */
+    in = xr + (rl + rr) * 0.5f * p->d2r;
+    for (i = 0; i < 3u; i++) {
+        float *ap = fx_ap + base, v = ap[fxb.aw[i]], w = in + 0.6f * v;
+        ap[fxb.aw[i]] = w;
+        in = v - 0.6f * w;
+        if (++fxb.aw[i] >= FX_AP_LEN[i])
+            fxb.aw[i] = 0;
+        base += FX_AP_LEN[i];
+    }
+    fxb.rsize += (p->size - fxb.rsize) * 0.0004f;
+    base = 0;
+    for (i = 0; i < 4u; i++) {
+        uint32_t len = FX_RV_LEN[i], back = (uint32_t)((float)len * fxb.rsize), at;
+        if (back < 8u)
+            back = 8u;
+        at = fxb.rw[i] >= back ? fxb.rw[i] - back : fxb.rw[i] + len - back;
+        o[i] = fx_rv[base + at];
+        fxb.rlp[i] += (o[i] - fxb.rlp[i]) * p->damp;
+        base += len;
+    }
+    a = fxb.rlp[0] + fxb.rlp[1];
+    b = fxb.rlp[0] - fxb.rlp[1];
+    c = fxb.rlp[2] + fxb.rlp[3];
+    d = fxb.rlp[2] - fxb.rlp[3];
+    h[0] = (a + c) * 0.5f;
+    h[1] = (b + d) * 0.5f;
+    h[2] = (a - c) * 0.5f;
+    h[3] = (b - d) * 0.5f;
+    base = 0;
+    for (i = 0; i < 4u; i++) {
+        fx_rv[base + fxb.rw[i]] = in + h[i] * g[i];
+        if (++fxb.rw[i] >= FX_RV_LEN[i])
+            fxb.rw[i] = 0;
+        base += FX_RV_LEN[i];
+    }
+    *yl = rl + (fxb.rlp[0] + fxb.rlp[2]) * 0.7f;
+    *yr = rr + (fxb.rlp[1] + fxb.rlp[3]) * 0.7f;
+}
+
+/* the block: the sends in, the returns added to l, r. n samples at the full rate */
+static void fx_render(float *l, float *r, uint32_t n, const fx_par_t *p, int sending)
+{
+    uint32_t i, j;
+    float g[4], pk = 0.0f;
+    if (!sending && fxb.quiet >= FX_SLEEP) {   /* nothing sent, its tails gone: asleep (cleared, to wake clean) */
+        if (fxb.quiet == FX_SLEEP) {
+            memset(fx_dly, 0, sizeof fx_dly);
+            memset(fx_rv, 0, sizeof fx_rv);
+            memset(fx_ap, 0, sizeof fx_ap);
+            fxb.dlp[0] = fxb.dlp[1] = fxb.dhp[0] = fxb.dhp[1] = 0.0f;
+            fxb.y0[0] = fxb.y0[1] = fxb.y1[0] = fxb.y1[1] = 0.0f;
+            for (j = 0; j < 4u; j++)
+                fxb.rlp[j] = 0.0f;
+            fxb.quiet++;
+        }
+        fxb.peak = 0.0f;
+        fxb.dpos = p->dly_frames;
+        fxb.rsize = p->size;
+        return;
+    }
+    for (j = 0; j < 4u; j++)             /* each line's feedback for DECAY: -60 dB in decay seconds */
+        g[j] = fm_exp2f(-9.97f * (float)FX_RV_LEN[j] * fxb.rsize / (p->decay * FX_SR));
+    for (i = 0; i < n; i++) {
+        fxb.acc_d += fx_snd_d[i];
+        fxb.acc_r += fx_snd_r[i];
+        if (fxb.ph) {                    /* a pair's end: one half-rate frame; out half a frame behind, linear */
+            float yl, yr;
+            fx_frame(p, fxb.acc_d * 0.5f, fxb.acc_r * 0.5f, &yl, &yr, g);
+            fxb.acc_d = fxb.acc_r = 0.0f;
+            fxb.y0[0] = fxb.y1[0];
+            fxb.y0[1] = fxb.y1[1];
+            fxb.y1[0] = yl;
+            fxb.y1[1] = yr;
+            l[i] += (fxb.y0[0] + yl) * 0.5f;
+            r[i] += (fxb.y0[1] + yr) * 0.5f;
+            yl = fm_fabsf(yl) > fm_fabsf(yr) ? fm_fabsf(yl) : fm_fabsf(yr);
+            if (yl > pk)
+                pk = yl;
+        } else {
+            l[i] += fxb.y1[0];
+            r[i] += fxb.y1[1];
+        }
+        fxb.ph ^= 1u;
+    }
+    fxb.peak = pk > fxb.peak * 0.96f ? pk : fxb.peak * 0.96f;   /* (the screen's meter: falls slowly) */
+    if (sending || pk > 0.0004f)
+        fxb.quiet = 0;
+    else if (fxb.quiet < FX_SLEEP)
+        fxb.quiet = fxb.quiet + n < FX_SLEEP ? fxb.quiet + n : FX_SLEEP;
+}

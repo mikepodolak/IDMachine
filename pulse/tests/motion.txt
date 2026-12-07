@@ -45,6 +45,10 @@ spin K4 1
 spin K4 1
 spin K4 1
 spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
 wait 30
 expect lfo00 4
 expect lfo02 16
@@ -88,6 +92,10 @@ wait 100
 shot seq_speed.png
 tap LFO
 wait 30
+spin K4 -1
+spin K4 -1
+spin K4 -1
+spin K4 -1
 spin K4 -1
 spin K4 -1
 spin K4 -1
