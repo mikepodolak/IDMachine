@@ -23,7 +23,7 @@ typedef struct {
     float ratio, index, bend, drop, fbk, strike, spread, c2;   /* the knobs, as the hit took them */
     float vel, hp;                       /* velocity; the strike's high-pass state */
     uint32_t noise, age;
-    uint8_t on;
+    uint8_t on, bus;
 } metal_voice_t;
 
 static metal_voice_t metal_v[METAL_VOICES];
@@ -69,12 +69,15 @@ static void metal_hit(int32_t note, float vel, const float *p, const float *h)
     v->noise = 0x9E3779B9u * (++metal_age);
     v->age = metal_age;
     v->on = 1;
+    v->bus = dsp_bus < DSP_NBUS ? dsp_bus : 0u;
     inst_hits++;
 }
 
 /* one block of every sounding voice, added to l[] and r[] */
-static void metal_render(float *l, float *r, uint32_t n)
+static void metal_render(float *l0, float *r0, uint32_t n)   /* each voice into its bus (bus_l, bus_r) */
 {
+    (void)l0;
+    (void)r0;
     float ks = fm_expf(-1.0f / (0.004f * 44100.0f)), level = 0.0f;
     uint32_t i, j;
     for (j = 0; j < METAL_VOICES; j++) {
@@ -82,6 +85,7 @@ static void metal_render(float *l, float *r, uint32_t n)
         float a1, a2;
         if (!v->on)
             continue;
+        float *l = bus_l[v->bus], *r = bus_r[v->bus];
         a1 = 0.5f + 0.5f * v->spread;    /* the carriers panned apart */
         a2 = 0.5f - 0.5f * v->spread;
         for (i = 0; i < n; i++) {

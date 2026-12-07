@@ -14,7 +14,7 @@
 typedef struct {
     float ph, ph2, f, drop, penv, kp, env, k, fold, fenv, kf, vel, sub, nz;
     uint32_t noise, age;
-    uint8_t on, rise;
+    uint8_t on, rise, bus;
 } fold_voice_t;
 static fold_voice_t fold_v[FOLD_VOICES];
 static uint32_t fold_age;
@@ -54,17 +54,21 @@ static void fold_hit(int32_t note, float vel, const float *p, const float *h)
     v->noise = 0x5851F42Du * (++fold_age);
     v->age = fold_age;
     v->on = 1;
+    v->bus = dsp_bus < DSP_NBUS ? dsp_bus : 0u;
     inst_hits++;
 }
 
-static void fold_render(float *l, float *r, uint32_t n)
+static void fold_render(float *l0, float *r0, uint32_t n)   /* each voice into its bus (bus_l, bus_r) */
 {
+    (void)l0;
+    (void)r0;
     float level = 0.0f;
     uint32_t i, j;
     for (j = 0; j < FOLD_VOICES; j++) {
         fold_voice_t *v = &fold_v[j];
         if (!v->on)
             continue;
+        float *l = bus_l[v->bus], *r = bus_r[v->bus];
         for (i = 0; i < n; i++) {
             float x = fm_sin_turns(v->ph) * (1.0f + v->fold * v->fenv), s;
             s = fm_sin_turns(x * 0.25f);                 /* the folder: a sine of the driven sine */

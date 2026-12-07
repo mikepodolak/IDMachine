@@ -39,7 +39,7 @@ jobs:
             mkdir -p out/$r
             $r/build/host/idmachine-${r}_host $r/tests/basic.txt out/$r
           done
-          for t in song steps glo trig; do   # PULSE: patterns and the song, a step's own sound, GLO, TRIG and TIME
+          for t in song steps glo trig env; do   # PULSE: patterns and the song, a step's own sound, GLO, TRIG and TIME
             pulse/build/host/idmachine-pulse_host pulse/tests/$t.txt out/pulse
           done
       - uses: actions/upload-artifact@v4

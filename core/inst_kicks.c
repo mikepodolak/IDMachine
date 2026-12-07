@@ -12,7 +12,7 @@
 typedef struct {
     float ph, f, drop, penv, kp, env, k, click, cenv, drive, vel, thud, lp, harm;
     uint32_t noise, age;
-    uint8_t on;
+    uint8_t on, bus;
 } kicks_voice_t;
 static kicks_voice_t kicks_v[KICKS_VOICES];
 static uint32_t kicks_age;
@@ -52,17 +52,21 @@ static void kicks_hit(int32_t note, float vel, const float *p, const float *h)
     v->noise = 0x2545F491u * (++kicks_age);
     v->age = kicks_age;
     v->on = 1;
+    v->bus = dsp_bus < DSP_NBUS ? dsp_bus : 0u;
     inst_hits++;
 }
 
-static void kicks_render(float *l, float *r, uint32_t n)
+static void kicks_render(float *l0, float *r0, uint32_t n)   /* each voice into its bus (bus_l, bus_r) */
 {
+    (void)l0;
+    (void)r0;
     float kc = dsp_fall(0.0025f), level = 0.0f;
     uint32_t i, j;
     for (j = 0; j < KICKS_VOICES; j++) {
         kicks_voice_t *v = &kicks_v[j];
         if (!v->on)
             continue;
+        float *l = bus_l[v->bus], *r = bus_r[v->bus];
         for (i = 0; i < n; i++) {
             float s = fm_sin_turns(v->ph) + v->harm * fm_sin_turns(2.0f * v->ph), c, nz = dsp_noise(&v->noise);
             v->lp += (nz - v->lp) * 0.02f;               /* the thud: noise, low-passed near 140 Hz */

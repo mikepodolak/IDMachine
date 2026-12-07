@@ -22,12 +22,13 @@
  *                 SEL turns song mode on (PLAY runs the chain, from the cursor while this page shows)
  *   HOME held + a white key: that pattern (A1 .. D4) next, at the bar's end; with SEL held too: the pattern copied there
  *   PLAY the clock, SAVE keeps everything. */
+#include <stddef.h>
 #include "fastmath.h"
 #include "ui.c"
 #include "bank.c"
 
 #define IDM_ROLE "PULSE"
-#define IDM_VERSION "0.9 TRIG"
+#define IDM_VERSION "0.10 ENV"
 #define NTRACK 8
 #define MAXSTEPS 16
 #define NPAT 16                          /* patterns A1 .. D4 */
@@ -46,7 +47,14 @@ typedef struct {
     uint8_t sknob[MAXSTEPS][4];          /* a step's own knobs: KNOB_FREE (the knob as its sound has it), else 0..127 */
     uint8_t ratchet, cond, offset, trig, ramp, rsv;   /* the track's TRIG and TIME values (offset, ramp: 64 none) */
     uint8_t st[MAXSTEPS][8];             /* a step's own TRIG and TIME values (SF_*): KNOB_FREE (the track's), or its own */
+    /* --- from 0.10: every field from here on is 0 by default (a track converted from before reads as plain) --- */
+    uint8_t env_a, env_h, env_d;         /* ENV AMP: attack, hold, decay (decay 0: none, the sound's own length) */
+    int8_t env_f;                        /* how far the envelope opens the filter, -64..63 (0 none) */
+    uint8_t f_type, f_cut, f_res, f_drive;   /* FILTER: 0 off, 1 LP, 2 HP, 3 BP */
+    int8_t eq_lo, eq_mid, eq_hi, eq_freq;    /* EQ: -63..63 each (0 flat; freq: the mid's, 0 = 1 kHz) */
+    uint8_t future[204];                 /* room for what comes (LFOs, FX sends), 0 its default: no conversion then */
 } track_t;
+typedef char track_size_check[sizeof(track_t) == 448u ? 1 : -1];   /* a pattern is one store object (3,584 B) */
 #define KNOB_FREE 0xFFu
 /* a step's TRIG and TIME values (EDIT's second and third pages, K1..K4 each): pitch is 64 + semitones from the
  * track's note; offset and ramp 64 none */
@@ -58,25 +66,29 @@ static const char *const COND_NAME[NCOND] = {"ALWAYS", "1:2", "2:2", "1:3", "2:3
 static const uint8_t COND_A[NCOND] = {0, 1, 2, 1, 2, 3, 1, 2, 3, 4}, COND_B[NCOND] = {0, 2, 2, 3, 3, 3, 4, 4, 4, 4};
 typedef struct {
     uint32_t magic;
-    track_t trk[NTRACK];
     uint8_t bpm, swing, tune, volume;    /* CLOCK */
     uint8_t density, groove, mutate, cutoff;   /* ORBITS: the macros */
     uint8_t rnd_depth, rnd_what, rnd_who, drift;   /* CHANCE */
     uint8_t sel, pat, song_on, song_len; /* the pattern playing (0..15: A1 .. D4); song mode; the chain's length */
     uint8_t chain_pat[NCHAIN], chain_rep[NCHAIN];   /* the chain: each entry a pattern, played chain_rep bars */
+    uint8_t mix_level[NTRACK], mix_mute[NTRACK], mix_solo[NTRACK];   /* the mixer, the same in every pattern */
+    uint8_t future[32];
+    track_t trk[NTRACK];                 /* the live tracks (the pattern playing): not saved here (its pattern is) */
 } settings_t;
-#define SET_MAGIC 0x49444D54u            /* "IDMT": 0.9, a step's TRIG and TIME values */
-#define SET_MAGIC_V08 0x49444D53u        /* "IDMS": 0.8, converted at the first start (idm_from_v08) */
+#define SET_SAVED ((uint32_t)offsetof(settings_t, trk))   /* what OBJ_SETTINGS keeps */
+#define SET_MAGIC 0x49444D55u            /* "IDMU": 0.10, a track's ENV; the patterns one an object */
+#define SET_MAGIC_V09 0x49444D54u        /* "IDMT": 0.9, converted at the first start (idm_from_old) */
+#define SET_MAGIC_V08 0x49444D53u        /* "IDMS": 0.8, converted too */
 static settings_t set;
 static uint8_t set_dirty;
 
 /* the patterns: each the eight tracks (their mixer state, level mute solo, stays the live tracks'). The live tracks
  * (set.trk) are the playing pattern's working copy: switching stores them into their slot first. Eight store
  * objects, two patterns each (an object holds 3840 bytes at most); in the pool (big RAM the app's own doesn't count). */
-#define NBANK 8
+#define NBANK NPAT                       /* (a pattern an object) */
 static track_t pat[NPAT][NTRACK] PLAT_POOL;
-static uint32_t pat_saved[NBANK];        /* each object's checksum as last saved (saves only what changed) */
-static const uint8_t BANK_OBJ[NBANK] = {OBJ_PAT_0, OBJ_PAT_1, OBJ_PAT_2, OBJ_PAT_3, OBJ_PAT_4, OBJ_PAT_5, OBJ_PAT_6, OBJ_PAT_7};
+static uint32_t pat_saved[NBANK];        /* each pattern's checksum as last saved (saves only what changed) */
+#define BANK_OBJ(i) ((uint32_t)OBJ_PAT_0 + (uint32_t)(i))
 static volatile int8_t pat_next = -1;    /* the pattern queued for the bar's end (-1: none) */
 static volatile uint8_t song_pos, song_rep, song_started, song_from;   /* song_from: the entry PLAY starts at */
 
@@ -153,6 +165,10 @@ static void idm_settings_defaults(void)
         set.chain_pat[t] = 0;
         set.chain_rep[t] = 1;
     }
+    for (t = 0; t < NTRACK; t++) {
+        set.mix_level[t] = set.trk[t].level;
+        set.mix_mute[t] = set.mix_solo[t] = 0;
+    }
 }
 
 static int idm_track_ok(const track_t *s)
@@ -193,9 +209,9 @@ static int idm_settings_ok(void)
         if (set.chain_pat[t] >= NPAT || set.chain_rep[t] < 1u || set.chain_rep[t] > 16u)
             return 0;
     for (t = 0; t < NTRACK; t++)
-        if (!idm_track_ok(&set.trk[t]))
+        if (set.mix_level[t] > 127u || set.mix_mute[t] > 1u || set.mix_solo[t] > 1u)
             return 0;
-    return 1;
+    return 1;                            /* (the tracks: their patterns, checked as they load) */
 }
 static uint32_t idm_count(uint16_t m)
 {
@@ -285,6 +301,7 @@ typedef struct {                         /* a ratchet's repeats still to come, i
     float vel, r;
 } ratchet_t;
 static ratchet_t trk_rat[NTRACK];
+static volatile uint8_t env_trig[NTRACK];   /* a hit on the track: its envelope starts again (at the next chunk) */
 static volatile uint32_t bars_seen;      /* bars completed: the main loop mutates on each */
 static uint32_t seed = 0x2F6E2B1u;
 static uint32_t idm_rand(void)
@@ -423,7 +440,8 @@ static void idm_fire(uint32_t t, uint32_t k, float x, int32_t loop)
     trg = (uint32_t)idm_sf(s, k, SF_TRIG);
     if (trg && trg - 1u != t && idm_audible(trg - 1u)) {   /* TRIGGER: that track's sound too, as it is set */
         const track_t *o = &set.trk[trg - 1u];
-        bank_hit(o->sound, (int32_t)o->note + (int32_t)set.tune - 12, 0.78f * (float)o->level / 127.0f, o->knob);
+        bank_hit(trg - 1u, o->sound, (int32_t)o->note + (int32_t)set.tune - 12, 0.78f * (float)o->level / 127.0f, o->knob);
+        env_trig[trg - 1u] = 1;
         trk_pulse[trg - 1u] = 1.0f;
     }
     if (!idm_audible(t))
@@ -435,7 +453,8 @@ static void idm_fire(uint32_t t, uint32_t k, float x, int32_t loop)
         uint32_t snd = idm_step_knobs(s, k, r->kn);
         int32_t note = idm_step_note(s, k, snd) + (int32_t)set.tune - 12;
         r->r = ((float)idm_sf(s, k, SF_RAMP) - 64.0f) / 64.0f;
-        bank_hit(snd, note, vel * idm_ramp(r->r, 0, n), r->kn);
+        bank_hit(t, snd, note, vel * idm_ramp(r->r, 0, n), r->kn);
+        env_trig[t] = 1;
         r->left = 0;
         if (n > 1u) {                    /* RATCHET: the rest of the step's n hits, spaced through it */
             r->n = (uint8_t)n;
@@ -456,7 +475,8 @@ static void idm_ratchets(uint32_t t, float a, float z, int wrapped)   /* a ratch
         float at = r->at - fm_floorf(r->at);
         if (!(wrapped ? (at > a || at <= z) : (at > a && at <= z)))
             break;
-        bank_hit(r->snd, r->note, r->vel * idm_ramp(r->r, (uint32_t)(r->n - r->left), r->n), r->kn);
+        bank_hit(t, r->snd, r->note, r->vel * idm_ramp(r->r, (uint32_t)(r->n - r->left), r->n), r->kn);
+        env_trig[t] = 1;
         trk_pulse[t] = 1.0f;
         r->at += r->iv;
         r->left--;
@@ -554,14 +574,18 @@ static int idm_save_all(void)            /* SAVE: the settings, and each bank of
 {
     uint32_t i, sz = sizeof pat / NBANK;
     int r;
-    for (i = 0; i < NTRACK; i++)
+    for (i = 0; i < NTRACK; i++) {
         pat[set.pat][i] = set.trk[i];
-    r = plat_store_save(OBJ_SETTINGS, &set, sizeof set);
+        set.mix_level[i] = set.trk[i].level;
+        set.mix_mute[i] = set.trk[i].mute;
+        set.mix_solo[i] = set.trk[i].solo;
+    }
+    r = plat_store_save(OBJ_SETTINGS, &set, SET_SAVED);
     for (i = 0; i < NBANK && r == 0; i++) {
         const uint8_t *bank = (const uint8_t *)pat + i * sz;
         uint32_t h = idm_sum(bank, sz);
         if (h != pat_saved[i]) {
-            r = plat_store_save(BANK_OBJ[i], bank, sz);
+            r = plat_store_save(BANK_OBJ(i), bank, sz);
             if (r == 0)
                 pat_saved[i] = h;
         }
@@ -617,6 +641,117 @@ static float buf_l[APP_BLOCK], buf_r[APP_BLOCK];
 static float gain_now;
 static svf_t master_f[2];
 
+/* a track's bus, between its voices and the mix: ENV's envelope, drive, filter and EQ, each skipped while plain */
+static float tb_l[DSP_NBUS][CHUNK], tb_r[DSP_NBUS][CHUNK];
+typedef struct {
+    float env, rise, k;
+    uint32_t hold;
+    uint8_t stage;                       /* 0 off (silent), 1 attack, 2 hold, 3 decay, 4 open (no decay) */
+    svf_t f[2], lo[2], mid[2], hi[2];
+} chain_t;
+static chain_t chain[NTRACK];
+static float g_lo, g_hi;                 /* the EQ's shelves: 120 Hz, 6 kHz */
+
+static float idm_env_secs_a(uint32_t v) { float u = (float)v / 127.0f; return 0.5f * u * u; }
+static float idm_env_secs_h(uint32_t v) { float u = (float)v / 127.0f; return 2.0f * u * u; }
+static float idm_env_secs_d(uint32_t v) { return 0.005f * fm_exp2f((float)v / 127.0f * 9.6f); }
+static float idm_cut_hz(const track_t *s, float env)   /* the filter's cutoff, the envelope's opening in it */
+{
+    return fm_minf(30.0f * fm_exp2f((float)s->f_cut / 127.0f * 9.3f + (float)s->env_f / 64.0f * 6.0f * env), 16000.0f);
+}
+static float idm_eq_gain(int32_t v) { return fm_exp2f((float)v / 63.0f * 1.993f); }   /* -63..63: -12..+12 dB */
+
+static void idm_chain(uint32_t t, float *ol, float *or, uint32_t n)   /* track t's bus, through its chain, into the mix */
+{
+    const track_t *s = &set.trk[t];
+    chain_t *c = &chain[t];
+    float *l = tb_l[t], *r = tb_r[t];
+    int env_on = s->env_a || s->env_d;
+    uint32_t i, ch;
+    if (env_trig[t]) {                   /* a hit: the envelope from the start */
+        env_trig[t] = 0;
+        if (env_on) {
+            float a = idm_env_secs_a(s->env_a) * SR;
+            c->stage = a >= 1.0f ? 1u : 2u;
+            c->rise = a >= 1.0f ? 1.0f / a : 0.0f;
+            c->env = a >= 1.0f ? 0.0f : 1.0f;
+            c->hold = (uint32_t)(idm_env_secs_h(s->env_h) * SR);
+            c->k = s->env_d ? fm_expf(-6.9f / (idm_env_secs_d(s->env_d) * SR)) : 1.0f;
+        }
+    }
+    if (env_on) {
+        for (i = 0; i < n; i++) {
+            switch (c->stage) {
+            case 1:
+                c->env += c->rise;
+                if (c->env >= 1.0f) {
+                    c->env = 1.0f;
+                    c->stage = 2;
+                }
+                break;
+            case 2:
+                if (c->hold)
+                    c->hold--;
+                else
+                    c->stage = s->env_d ? 3u : 4u;
+                break;
+            case 3:
+                c->env *= c->k;
+                if (c->env < 0.00003f) {
+                    c->env = 0.0f;
+                    c->stage = 0;
+                }
+                break;
+            case 4:
+                break;
+            default:
+                c->env = 0.0f;
+                break;
+            }
+            l[i] *= c->env;
+            r[i] *= c->env;
+        }
+    }
+    if (s->f_drive) {                    /* DRIVE: into a soft clip */
+        float pre = 1.0f + (float)s->f_drive / 127.0f * 6.0f, post = 1.0f / (1.0f + (float)s->f_drive / 127.0f * 2.0f);
+        for (i = 0; i < n; i++) {
+            l[i] = fm_tanhf(l[i] * pre) * post;
+            r[i] = fm_tanhf(r[i] * pre) * post;
+        }
+    }
+    if (s->f_type) {                     /* FILTER: LP, HP or BP, the envelope opening it */
+        float g = svf_g(idm_cut_hz(s, env_on ? c->env : 0.0f)), k = 2.0f - 1.9f * (float)s->f_res / 127.0f;
+        for (ch = 0; ch < 2u; ch++) {
+            float *x = ch ? r : l;
+            for (i = 0; i < n; i++) {
+                svf_out_t o = svf_run(&c->f[ch], x[i], g, k);
+                x[i] = s->f_type == 1u ? o.lp : s->f_type == 2u ? o.hp : o.bp * k;
+            }
+        }
+    }
+    if (s->eq_lo || s->eq_mid || s->eq_hi) {   /* EQ: shelves at 120 Hz and 6 kHz, a bell between */
+        float glo = idm_eq_gain(s->eq_lo) - 1.0f, gmid = idm_eq_gain(s->eq_mid) - 1.0f, ghi = idm_eq_gain(s->eq_hi) - 1.0f;
+        float gm = svf_g(1000.0f * fm_exp2f((float)s->eq_freq / 64.0f * 2.32f));
+        for (ch = 0; ch < 2u; ch++) {
+            float *x = ch ? r : l;
+            for (i = 0; i < n; i++) {
+                float y = x[i];
+                if (s->eq_lo)
+                    y += glo * svf_run(&c->lo[ch], y, g_lo, 1.41f).lp;
+                if (s->eq_mid)
+                    y += gmid * 1.4f * svf_run(&c->mid[ch], y, gm, 1.4f).bp;
+                if (s->eq_hi)
+                    y += ghi * svf_run(&c->hi[ch], y, g_hi, 1.41f).hp;
+                x[i] = y;
+            }
+        }
+    }
+    for (i = 0; i < n; i++) {
+        ol[i] += l[i];
+        or[i] += r[i];
+    }
+}
+
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
     uint32_t i, c;
@@ -626,11 +761,27 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         n = APP_BLOCK;
     for (i = 0; i < n; i++)
         buf_l[i] = buf_r[i] = 0.0f;
+    if (g_lo == 0.0f) {
+        g_lo = svf_g(120.0f);
+        g_hi = svf_g(6000.0f);
+    }
     for (c = 0; c < n; c += CHUNK) {     /* the clock and the voices, a chunk at a time: hits land within 0.7 ms */
-        uint32_t m = n - c < CHUNK ? n - c : CHUNK;
+        uint32_t m = n - c < CHUNK ? n - c : CHUNK, b, j;
         if (playing)
             idm_clock_chunk(m);
+        for (b = 0; b < DSP_NBUS; b++) { /* each track's bus, then its chain into the mix */
+            for (j = 0; j < m; j++)
+                tb_l[b][j] = tb_r[b][j] = 0.0f;
+            bus_l[b] = tb_l[b];
+            bus_r[b] = tb_r[b];
+        }
         bank_render(buf_l + c, buf_r + c, m);
+        for (b = 0; b < NTRACK; b++)
+            idm_chain(b, buf_l + c, buf_r + c, m);
+        for (j = 0; j < m; j++) {        /* (the bus with no track) */
+            buf_l[c + j] += tb_l[NTRACK][j];
+            buf_r[c + j] += tb_r[NTRACK][j];
+        }
     }
     for (i = 0; i < NTRACK; i++)
         trk_pulse[i] *= 0.93f;
@@ -656,130 +807,172 @@ void app_panic(void)
     bank_panic();
 }
 
-/* 0.8's saved data, converted at the first start of 0.9: the same, without a step's TRIG and TIME values. 0.8
- * kept the patterns in four objects, a bank each (OBJ_V08_A..D). */
+/* Earlier saved data, converted at the first start of 0.10. 0.9: the tracks as now up to st (232 B), the live ones
+ * in its settings object, two patterns an object (OBJ_V09_0..7). 0.8: no TRIG and TIME values, a bank an object
+ * (OBJ_V08_A..D). Converted tracks get every newer value plain. */
 typedef struct {
     uint8_t sound, note, steps, warp;
     uint16_t hits;
     uint8_t speed, arot, chance, snap, level, mute, solo, rot, knob[4], lock[MAXSTEPS], sknob[MAXSTEPS][4];
 } track_v08_t;
 typedef struct {
-    uint32_t magic;
-    track_v08_t trk[NTRACK];
+    track_v08_t v08;
+    uint8_t ratchet, cond, offset, trig, ramp, rsv, st[MAXSTEPS][8];
+} track_v09_t;
+typedef struct {
     uint8_t bpm, swing, tune, volume, density, groove, mutate, cutoff, rnd_depth, rnd_what, rnd_who, drift;
     uint8_t sel, pat, song_on, song_len, chain_pat[NCHAIN], chain_rep[NCHAIN];
+} globals_old_t;
+typedef struct {
+    uint32_t magic;
+    track_v08_t trk[NTRACK];
+    globals_old_t g;
 } settings_v08_t;
+typedef struct {
+    uint32_t magic;
+    track_v09_t trk[NTRACK];
+    globals_old_t g;
+} settings_v09_t;
+static uint8_t old_obj[PLAT_STORE_MAX] __attribute__((aligned(4))) PLAT_POOL;   /* one old object at a time */
 
 static void idm_track_v08(track_t *d, const track_v08_t *o)
 {
     uint32_t k, f;
-    d->sound = o->sound;
-    d->note = o->note;
-    d->steps = o->steps;
-    d->warp = o->warp;
-    d->hits = o->hits;
-    d->speed = o->speed;
-    d->arot = o->arot;
-    d->chance = o->chance;
-    d->snap = o->snap;
-    d->level = o->level;
-    d->mute = o->mute;
-    d->solo = o->solo;
-    d->rot = o->rot;
-    for (k = 0; k < 4u; k++)
-        d->knob[k] = o->knob[k];
-    for (k = 0; k < MAXSTEPS; k++) {
-        d->lock[k] = o->lock[k];
-        for (f = 0; f < 4u; f++)
-            d->sknob[k][f] = o->sknob[k][f];
+    memset(d, 0, sizeof *d);
+    memcpy(d, o, sizeof *o);             /* (the same fields, in the same places) */
+    for (k = 0; k < MAXSTEPS; k++)
         for (f = 0; f < NSF; f++)
             d->st[k][f] = KNOB_FREE;
-    }
     d->ratchet = 1;
     d->cond = C_ALWAYS;
     d->offset = 64;
     d->trig = 0;
     d->ramp = 64;
-    d->rsv = 0;
 }
 
-static int idm_from_v08(void)            /* 1: 0.8's settings and patterns found and converted */
+static void idm_track_v09(track_t *d, const track_v09_t *o)
 {
-    static track_v08_t bank[NPAT / 4][NTRACK] PLAT_POOL;   /* (one of 0.8's objects at a time) */
-    static const uint8_t V08_OBJ[4] = {OBJ_V08_A, OBJ_V08_B, OBJ_V08_C, OBJ_V08_D};
-    settings_v08_t o;
-    uint32_t i, t, h;
-    if (plat_store_size(OBJ_SETTINGS) != (int)sizeof o || plat_store_load(OBJ_SETTINGS, &o, sizeof o) != (int)sizeof o
-        || o.magic != SET_MAGIC_V08)
+    memset(d, 0, sizeof *d);
+    memcpy(d, o, sizeof *o);             /* (the same fields, in the same places; the rest plain) */
+}
+
+static void idm_globals_old(const globals_old_t *g)
+{
+    uint32_t i;
+    set.bpm = g->bpm;
+    set.swing = g->swing;
+    set.tune = g->tune;
+    set.volume = g->volume;
+    set.density = g->density;
+    set.groove = g->groove;
+    set.mutate = g->mutate;
+    set.cutoff = g->cutoff;
+    set.rnd_depth = g->rnd_depth;
+    set.rnd_what = g->rnd_what;
+    set.rnd_who = g->rnd_who;
+    set.drift = g->drift;
+    set.sel = g->sel;
+    set.pat = g->pat;
+    set.song_on = g->song_on;
+    set.song_len = g->song_len;
+    for (i = 0; i < NCHAIN; i++) {
+        set.chain_pat[i] = g->chain_pat[i];
+        set.chain_rep[i] = g->chain_rep[i];
+    }
+}
+
+static int idm_from_old(void)            /* 1: 0.9's or 0.8's settings and patterns found and converted */
+{
+    static settings_v09_t o PLAT_POOL;   /* (the larger of the two) */
+    int n = plat_store_size(OBJ_SETTINGS), v09 = n == (int)sizeof(settings_v09_t), v08 = n == (int)sizeof(settings_v08_t);
+    uint32_t i, t, h, per = v09 ? 2u : 4u, nobj = v09 ? 8u : 4u, osz = per * NTRACK * (v09 ? sizeof(track_v09_t) : sizeof(track_v08_t));
+    const settings_v08_t *o8 = (const settings_v08_t *)(const void *)&o;
+    if ((!v09 && !v08) || plat_store_load(OBJ_SETTINGS, &o, (uint32_t)n) != n
+        || o.magic != (v09 ? SET_MAGIC_V09 : SET_MAGIC_V08))
         return 0;
     idm_settings_defaults();
     for (t = 0; t < NTRACK; t++)
-        idm_track_v08(&set.trk[t], &o.trk[t]);
-    set.bpm = o.bpm;
-    set.swing = o.swing;
-    set.tune = o.tune;
-    set.volume = o.volume;
-    set.density = o.density;
-    set.groove = o.groove;
-    set.mutate = o.mutate;
-    set.cutoff = o.cutoff;
-    set.rnd_depth = o.rnd_depth;
-    set.rnd_what = o.rnd_what;
-    set.rnd_who = o.rnd_who;
-    set.drift = o.drift;
-    set.sel = o.sel;
-    set.pat = o.pat;
-    set.song_on = o.song_on;
-    set.song_len = o.song_len;
-    for (i = 0; i < NCHAIN; i++) {
-        set.chain_pat[i] = o.chain_pat[i];
-        set.chain_rep[i] = o.chain_rep[i];
+        if (v09)
+            idm_track_v09(&set.trk[t], &o.trk[t]);
+        else
+            idm_track_v08(&set.trk[t], &o8->trk[t]);
+    idm_globals_old(v09 ? &o.g : &o8->g);
+    set.magic = SET_MAGIC;
+    for (t = 0; t < NTRACK; t++) {
+        set.mix_level[t] = set.trk[t].level;
+        set.mix_mute[t] = set.trk[t].mute;
+        set.mix_solo[t] = set.trk[t].solo;
     }
     if (!idm_settings_ok()) {
         idm_settings_defaults();
         return 0;
     }
-    for (i = 0; i < NPAT; i++)           /* the patterns: 0.8's, or the live tracks where one is missing */
+    for (i = 0; i < NPAT; i++)           /* the patterns: the old ones, or the live tracks where one is missing */
         idm_copy_pattern(i);
-    for (h = 0; h < 4u; h++)
-        if (plat_store_size(V08_OBJ[h]) == (int)sizeof bank
-            && plat_store_load(V08_OBJ[h], bank, sizeof bank) == (int)sizeof bank)
-            for (i = 0; i < NPAT / 4u; i++)
-                for (t = 0; t < NTRACK; t++)
-                    idm_track_v08(&pat[h * (NPAT / 4u) + i][t], &bank[i][t]);
+    for (h = 0; h < nobj; h++) {
+        uint32_t obj = v09 ? (uint32_t)OBJ_V09_0 + h : (uint32_t)OBJ_V08_A + h;
+        if (plat_store_size(obj) != (int)osz || plat_store_load(obj, old_obj, osz) != (int)osz)
+            continue;
+        for (i = 0; i < per; i++)
+            for (t = 0; t < NTRACK; t++) {
+                track_t *d = &pat[h * per + i][t];
+                if (v09)
+                    idm_track_v09(d, &((const track_v09_t *)(const void *)old_obj)[i * NTRACK + t]);
+                else
+                    idm_track_v08(d, &((const track_v08_t *)(const void *)old_obj)[i * NTRACK + t]);
+                if (!idm_track_ok(d))
+                    *d = set.trk[t];
+            }
+    }
     for (i = 0; i < NBANK; i++)
-        pat_saved[i] = 0;                /* (the next SAVE writes 0.9's) */
+        pat_saved[i] = 0;                /* (the next SAVE writes 0.10's) */
     set_dirty = 1;
     return 1;
+}
+
+static void idm_live_from_pattern(void)  /* the live tracks: the pattern playing, with the mixer */
+{
+    uint32_t t;
+    for (t = 0; t < NTRACK; t++) {
+        set.trk[t] = pat[set.pat][t];
+        set.trk[t].level = set.mix_level[t];
+        set.trk[t].mute = set.mix_mute[t];
+        set.trk[t].solo = set.mix_solo[t];
+    }
 }
 
 void app_init(void)
 {
     uint32_t i, t, sz = sizeof pat / NBANK, ok = 1;
-    if (plat_store_load(OBJ_SETTINGS, &set, sizeof set) != (int)sizeof set || !idm_settings_ok()) {
-        if (idm_from_v08())
+    idm_settings_defaults();             /* (the default tracks, for any pattern that's missing) */
+    for (i = 0; i < NPAT; i++)
+        idm_copy_pattern(i);
+    if (plat_store_load(OBJ_SETTINGS, &set, SET_SAVED) != (int)SET_SAVED || !idm_settings_ok()) {
+        if (idm_from_old())
             return;
         idm_settings_defaults();
-    }
-    for (i = 0; i < NBANK; i++) {        /* the patterns: every bank whole and sound, or all of them fresh */
-        uint8_t *bank = (uint8_t *)pat + i * sz;
-        if (plat_store_load(BANK_OBJ[i], bank, sz) != (int)sz)
-            ok = 0;
-        pat_saved[i] = idm_sum(bank, sz);
-    }
-    for (i = 0; i < NPAT && ok; i++)
-        for (t = 0; t < NTRACK; t++)
-            if (!idm_track_ok(&pat[i][t]))
-                ok = 0;
-    if (!ok) {
-        settings_t keep = set;           /* every slot: the first pattern (only the kick), then the live one kept */
-        idm_settings_defaults();
-        for (i = 0; i < NPAT; i++)
-            idm_copy_pattern(i);
-        set = keep;
         for (i = 0; i < NBANK; i++)
             pat_saved[i] = 0;
+        return;
     }
+    for (i = 0; i < NBANK; i++) {        /* the patterns: each whole and sound, or the default tracks */
+        uint8_t *bank = (uint8_t *)pat + i * sz;
+        if (plat_store_load(BANK_OBJ(i), bank, sz) != (int)sz)
+            ok = 0;
+        for (t = 0; t < NTRACK && ok; t++)
+            if (!idm_track_ok(&pat[i][t]))
+                ok = 0;
+        if (!ok) {
+            settings_t keep = set;
+            idm_settings_defaults();
+            for (t = 0; t < NTRACK; t++)
+                pat[i][t] = set.trk[t];
+            set = keep;
+            ok = 1;
+        }
+        pat_saved[i] = idm_sum(bank, sz);
+    }
+    idm_live_from_pattern();
 }
 
 /* ------------------------------------------------------------- chance --- */
@@ -858,15 +1051,17 @@ static void idm_each_bar(void)           /* MUTATE moves a hit to a neighbouring
 
 /* ------------------------------------------------------------------------ UI --- */
 #define SPLASH_MS 1800u
-enum { CTX_HOME, CTX_SEQ, CTX_EDIT, CTX_HELP, NCTX };
-#define NHELP 5
+enum { CTX_HOME, CTX_SEQ, CTX_EDIT, CTX_HELP, CTX_ENV, NCTX };
+#define NHELP 6
 enum { HP_ORBITS, HP_CLOCK, HP_MIXER, HP_CHANCE, HP_SONG, NHOME };
 enum { SP_PATTERN, SP_MOTION, NSEQ };
 enum { EP_SOUND, EP_TRIG, EP_TIME, NEDIT };
-static const uint8_t NPAGE[NCTX] = {NHOME, NSEQ, NEDIT, NHELP};
-static const char *const PAGE_NAME[NCTX][5] = {{"ORBITS", "CLOCK", "MIXER", "CHANCE", "SONG"}, {"PATTERN", "MOTION"},
+enum { NP_AMP, NP_FILTER, NP_EQ, NENV };
+static const uint8_t NPAGE[NCTX] = {NHOME, NSEQ, NEDIT, NHELP, NENV};
+static const char *const PAGE_NAME[NCTX][6] = {{"ORBITS", "CLOCK", "MIXER", "CHANCE", "SONG"}, {"PATTERN", "MOTION"},
                                                {"SOUND", "TRIG", "TIME"},
-                                               {"BASICS", "SOUNDS", "STEPS", "PATTERNS", "SONG"}};
+                                               {"BASICS", "SOUNDS", "STEPS", "PATTERNS", "SONG", "ENV"},
+                                               {"AMP", "FILTER", "EQ"}};
 static struct {
     uint32_t keys, btn, boot;
     uint32_t knob_at, overlay_until;
@@ -943,7 +1138,8 @@ static void idm_play(uint32_t k, uint32_t vel)   /* a key plays the track's soun
         for (i = 0; i < 4u; i++)
             kn[i] = s->knob[i];
     }
-    bank_hit(snd, note + (int32_t)set.tune - 12 - 12 + (int32_t)k, 0.35f + 0.65f * (float)vel / 127.0f, kn);
+    bank_hit(set.sel, snd, note + (int32_t)set.tune - 12 - 12 + (int32_t)k, 0.35f + 0.65f * (float)vel / 127.0f, kn);
+    env_trig[set.sel] = 1;
     trk_pulse[set.sel] = 1.0f;
 }
 
@@ -1003,12 +1199,55 @@ static void idm_tt_turn(track_t *s, uint32_t f, int32_t e)
     }
 }
 
+static int8_t stepi(int8_t v, int32_t e, int32_t mul, int32_t lo, int32_t hi) { return (int8_t)clamp((int32_t)v + e * mul, lo, hi); }
+static void idm_env_turn(track_t *s, uint32_t page, uint32_t i, int32_t e)
+{
+    if (page == NP_AMP) {
+        if (i == 0u)
+            s->env_a = stepu(s->env_a, e, 2, 0, 127);
+        else if (i == 1u)
+            s->env_h = stepu(s->env_h, e, 2, 0, 127);
+        else if (i == 2u)
+            s->env_d = stepu(s->env_d, e, 2, 0, 127);
+        else
+            s->env_f = stepi(s->env_f, e, 2, -64, 63);
+    } else if (page == NP_FILTER) {
+        if (i == 0u) {
+            s->f_type = stepu(s->f_type, e > 0 ? 1 : -1, 1, 0, 3);
+            if (s->f_type && !s->f_cut)  /* (switched on: from somewhere open) */
+                s->f_cut = s->f_type == 2u ? 40u : 100u;
+        } else if (i == 1u)
+            s->f_cut = stepu(s->f_cut, e, 2, 0, 127);
+        else if (i == 2u)
+            s->f_res = stepu(s->f_res, e, 2, 0, 127);
+        else
+            s->f_drive = stepu(s->f_drive, e, 2, 0, 127);
+    } else {
+        if (i == 0u)
+            s->eq_lo = stepi(s->eq_lo, e, 3, -63, 63);
+        else if (i == 1u)
+            s->eq_mid = stepi(s->eq_mid, e, 3, -63, 63);
+        else if (i == 2u)
+            s->eq_hi = stepi(s->eq_hi, e, 3, -63, 63);
+        else
+            s->eq_freq = stepi(s->eq_freq, e, 2, -64, 63);
+    }
+}
+
 static void idm_knob(uint32_t i, int32_t e)
 {
     track_t *s = cur();
     uint32_t k;
     if (ui.ctx == CTX_HELP)              /* (help: the knobs rest) */
         return;
+    if (ui.ctx == CTX_ENV) {             /* ENV: the track's AMP, FILTER, EQ */
+        idm_env_turn(s, ui.page[CTX_ENV], i, e);
+        set_dirty = 1;
+        ui.knob_at = plat_ms();
+        ui.knob_last = (int32_t)i;
+        ui.redraw = 1;
+        return;
+    }
     switch (ui.ctx) {
     case CTX_HOME:
         switch (ui.page[CTX_HOME]) {
@@ -1289,20 +1528,20 @@ static void idm_input(void)
                 app_say("SAVED", "");
             } else
                 app_say("SAVE", "FAILED");
-        } else if (k == B_HOME || k == B_SEQ || k == B_EDIT) {
+        } else if (k == B_HOME || k == B_SEQ || k == B_EDIT || k == B_ENV) {
             if (k == B_EDIT && ui.ctx == CTX_SEQ && ui.step_held >= 0) {   /* a step held: EDIT that step's sound */
                 ui.step_edit = ui.step_held;
                 ui.step_locked = 1;      /* (its key let go doesn't toggle it) */
             } else
                 ui.step_edit = -1;
-            ui.ctx = k == B_HOME ? CTX_HOME : k == B_SEQ ? CTX_SEQ : CTX_EDIT;
+            ui.ctx = k == B_HOME ? CTX_HOME : k == B_SEQ ? CTX_SEQ : k == B_ENV ? CTX_ENV : CTX_EDIT;
             ui.knob_last = -1;
             ui.redraw = 1;
             if (ann_on())
                 ann_say(PAGE_NAME[ui.ctx][ui.page[ui.ctx]], 0, ANN_NOW);
         } else if (k == B_SEL) {
             ui.sel_used = 0;
-        } else if (k == B_FX || k == B_LFO || k == B_ENV || k == B_ARP || k == B_REC) {
+        } else if (k == B_FX || k == B_LFO || k == B_ARP || k == B_REC) {
             static const char *const NAME[NB] = {"FX", "SEL", "ENV", "LFO", "EDIT", "GLO", "HOME", "SAVE",
                                                  "ARP", "SEQ", "PLAY", "REC", "OCT-", "OCT+"};
             app_say(NAME[k], "COMING");
@@ -1391,7 +1630,7 @@ static void idm_header(void)
 {
     char t[8];
     uint32_t i, n = NPAGE[ui.ctx];
-    static const char *const CTX[NCTX] = {"HOME", "SEQ", "EDIT", "HELP"};
+    static const char *const CTX[NCTX] = {"HOME", "SEQ", "EDIT", "HELP", "ENV"};
     ui_text(8, 7, 1, IDM_ROLE, K_CYAN);
     if (ui.ctx == CTX_HOME || ui.ctx == CTX_HELP)
         ui_text(44, 7, 1, CTX[ui.ctx], K_MID);
@@ -1547,6 +1786,16 @@ static void idm_home_clock(void)
     idm_quadrant(124, 24, 1, "SWING", b, (float)set.swing / 127.0f);
     idm_quadrant(4, 130, 2, "TUNE", c, (float)set.tune / 24.0f);
     idm_quadrant(124, 130, 3, "VOLUME", d, (float)set.volume / 127.0f);
+    {                                    /* how busy the sound is (the audio's share of the processor) */
+        char t[10] = {'C', 'P', 'U', ' ', 0, 0, 0, 0, 0, 0};
+        uint32_t pc = plat_cpu_pct();
+        ui_num(t + 4, (int32_t)pc, 1);
+        for (pc = 4; t[pc]; pc++)
+            ;
+        t[pc] = '%';
+        cv_rect(92, 124, 56, 9, K_BG);
+        ui_text_c(120, 125, 1, t, plat_cpu_pct() > 80u ? K_RED : K_DIM);
+    }
 }
 
 static void idm_home_mixer(void)
@@ -2048,13 +2297,16 @@ static const char *const HELP[NHELP][10] = {
     {"KEY|WRITES AT THE CURSOR", "SEL+KEY|INSERTS AT THE CURSOR", "K1  K2|CURSOR, PATTERN", "K3  K4|REPEATS, LENGTH",
      "SEL+K4|RIGHT COPIES, LEFT CUTS", "SEL|SONG MODE ON, OFF", "PLAY|RUNS THE CHAIN, LOOPED",
      "|ON THE SONG PAGE: FROM", "|THE CURSOR", 0},
+    {"AMP|ATTACK, HOLD, DECAY", "|DECAY OFF: THE SOUND'S OWN", "|ENV>FILT: OPENS THE FILTER", "FILTER|LP HP BP, CUTOFF, RESO",
+     "|DRIVE: INTO A SOFT CLIP", "EQ|LOW, MID, HIGH: 12 DB", "|MID FREQ: WHERE THE MID IS", "|THE TRACK'S, PER PATTERN",
+     0},
 };
 
 static void idm_help(void)
 {
     uint32_t i, p = ui.page[CTX_HELP];
     static const char *const WHERE[NHELP] = {"EVERYWHERE", "PRESET, EDIT, HOME", "IN SEQ", "FROM ANY PAGE",
-                                             "HOME, ITS LAST PAGE"};
+                                             "HOME, ITS LAST PAGE", "THE ENV BUTTON"};
     ui_text(8, 26, 1, WHERE[p], K_CYAN);
     for (i = 0; i < 10u && HELP[p][i]; i++) {
         const char *l = HELP[p][i];
@@ -2114,6 +2366,159 @@ static void idm_viz(void)
     }
 }
 
+static void idm_secs(char *t, float sec)   /* 0.120 s as 120MS, 1.5 s as 1.5S */
+{
+    int32_t ms = (int32_t)(sec * 1000.0f + 0.5f), n;
+    if (ms < 1000) {
+        ui_num(t, ms, 1);
+        for (n = 0; t[n]; n++)
+            ;
+        t[n] = 'M';
+        t[n + 1] = 'S';
+        t[n + 2] = 0;
+    } else {
+        ui_num(t, ms / 1000, 1);
+        for (n = 0; t[n]; n++)
+            ;
+        t[n] = '.';
+        t[n + 1] = (char)('0' + (ms / 100) % 10);
+        t[n + 2] = 'S';
+        t[n + 3] = 0;
+    }
+}
+
+static void idm_hz(char *t, float hz)      /* 440 as 440, 1200 as 1.2K */
+{
+    int32_t h = (int32_t)(hz + 0.5f), n;
+    if (h < 1000) {
+        ui_num(t, h, 1);
+        return;
+    }
+    ui_num(t, h / 1000, 1);
+    for (n = 0; t[n]; n++)
+        ;
+    if (h < 10000) {
+        t[n++] = '.';
+        t[n++] = (char)('0' + (h / 100) % 10);
+    }
+    t[n++] = 'K';
+    t[n] = 0;
+}
+
+static float idm_svf_mag(uint32_t type, float f, float fc, float k)   /* a 2-pole SVF's gain at f */
+{
+    float w = f / fc, d = fm_sqrtf((1.0f - w * w) * (1.0f - w * w) + k * k * w * w);
+    return type == 1u ? 1.0f / d : type == 2u ? w * w / d : k * w / d;
+}
+
+/* ENV: the track's AMP (its envelope drawn), FILTER and EQ (their curves, 20 Hz .. 20 kHz, +-24 dB) */
+static void idm_env(void)
+{
+    const track_t *s = cur();
+    uint32_t p = ui.page[CTX_ENV], i;
+    uint16_t col = trk_col(set.sel);
+    char a[4][10];
+    const char *vals[4] = {a[0], a[1], a[2], a[3]};
+    static const char *const NAMES[NENV][4] = {{"ATTACK", "HOLD", "DECAY", "ENV>FILT"}, {"TYPE", "CUTOFF", "RESO", "DRIVE"},
+                                               {"LOW", "MID", "HIGH", "MID FREQ"}};
+    static const char *const TYPE[4] = {"OFF", "LP", "HP", "BP"};
+    float v[4];
+    int32_t gx0 = 8, gx1 = 232, gy0 = 40, gy1 = 168, gm = (gy0 + gy1) / 2, x, px = 0, py = 0;
+    ui_text(8, 26, 1, SOUND[s->sound].name, col);
+    cv_rect(gx0, gy1, gx1 - gx0, 1, K_FAINT);
+    if (p == NP_AMP) {
+        float ta = idm_env_secs_a(s->env_a), th = idm_env_secs_h(s->env_h), td = s->env_d ? idm_env_secs_d(s->env_d) : 0.0f;
+        float span = fm_maxf(0.5f, (ta + th + td * 0.6f) * 1.15f), pxs = (float)(gx1 - gx0) / span;
+        if (!s->env_a && !s->env_d) {
+            cv_rect(gx0, gy0 + 8, gx1 - gx0, 2, col);
+            ui_text_c(120, gm, 1, "OFF: EACH SOUND AS IT IS", K_DIM);
+        } else
+            for (x = 0; x <= gx1 - gx0; x += 2) {   /* the shape: rise, hold, fall (or stay open) */
+                float t = (float)x / pxs, e;
+                int32_t y;
+                if (t < ta)
+                    e = t / ta;
+                else if (t < ta + th || !s->env_d)
+                    e = 1.0f;
+                else
+                    e = fm_expf(-6.9f * (t - ta - th) / td);
+                y = gy1 - 4 - (int32_t)(e * (float)(gy1 - gy0 - 12));
+                if (x) {
+                    cv_line(gx0 + px, py, gx0 + x, y, col);
+                    cv_line(gx0 + px, py + 1, gx0 + x, y + 1, col);
+                }
+                px = x;
+                py = y;
+            }
+        if (s->env_a || s->env_d)        /* where it is now */
+            cv_rect(gx1 - 4, gy1 - 4 - (int32_t)(chain[set.sel].env * (float)(gy1 - gy0 - 12)), 4, 3, K_AMBER);
+        idm_secs(a[0], ta);
+        idm_secs(a[1], th);
+        if (s->env_d)
+            idm_secs(a[2], td);
+        else {
+            a[2][0] = 'O';
+            a[2][1] = 'F';
+            a[2][2] = 'F';
+            a[2][3] = 0;
+        }
+        idm_signed(a[3], s->env_f);
+        v[0] = (float)s->env_a / 127.0f;
+        v[1] = (float)s->env_h / 127.0f;
+        v[2] = (float)s->env_d / 127.0f;
+        v[3] = ((float)s->env_f + 64.0f) / 127.0f;
+    } else {                             /* FILTER, EQ: the curve */
+        float fc = idm_cut_hz(s, 0.0f), k = 2.0f - 1.9f * (float)s->f_res / 127.0f;
+        float glo = idm_eq_gain(s->eq_lo) - 1.0f, gmid = idm_eq_gain(s->eq_mid) - 1.0f, ghi = idm_eq_gain(s->eq_hi) - 1.0f;
+        float fm = 1000.0f * fm_exp2f((float)s->eq_freq / 64.0f * 2.32f);
+        cv_rect(gx0, gm, gx1 - gx0, 1, K_FAINT);   /* 0 dB */
+        for (x = 0; x <= gx1 - gx0; x += 2) {
+            float f = 20.0f * fm_exp2f((float)x / (float)(gx1 - gx0) * 9.97f), g, db;
+            int32_t y;
+            if (p == NP_FILTER)
+                g = s->f_type ? idm_svf_mag(s->f_type, f, fc, k) : 1.0f;
+            else
+                g = (1.0f + glo * idm_svf_mag(1, f, 120.0f, 1.41f)) * (1.0f + gmid * idm_svf_mag(3, f, fm, 1.4f))
+                    * (1.0f + ghi * idm_svf_mag(2, f, 6000.0f, 1.41f));
+            db = 6.0206f * fm_log2f(fm_maxf(g, 0.001f));
+            y = gm - (int32_t)(fm_clampf(db, -24.0f, 24.0f) * (float)(gy1 - gy0) / 50.0f);
+            if (x) {
+                cv_line(gx0 + px, py, gx0 + x, y, col);
+                cv_line(gx0 + px, py + 1, gx0 + x, y + 1, col);
+            }
+            px = x;
+            py = y;
+        }
+        if (p == NP_FILTER) {
+            if (s->f_type)               /* the cutoff */
+                cv_rect(gx0 + (int32_t)(fm_log2f(fc / 20.0f) / 9.97f * (float)(gx1 - gx0)), gy0, 1, gy1 - gy0, K_AMBER);
+            else
+                ui_text_c(120, gm - 14, 1, "OFF", K_DIM);
+            for (i = 0; i < 4u; i++)
+                a[0][i] = TYPE[s->f_type][i];
+            idm_hz(a[1], fc);
+            ui_num(a[2], s->f_res, 3);
+            ui_num(a[3], s->f_drive, 3);
+            v[0] = (float)s->f_type / 3.0f;
+            v[1] = (float)s->f_cut / 127.0f;
+            v[2] = (float)s->f_res / 127.0f;
+            v[3] = (float)s->f_drive / 127.0f;
+        } else {
+            idm_signed(a[0], (int32_t)s->eq_lo * 12 / 63);
+            idm_signed(a[1], (int32_t)s->eq_mid * 12 / 63);
+            idm_signed(a[2], (int32_t)s->eq_hi * 12 / 63);
+            idm_hz(a[3], fm);
+            v[0] = ((float)s->eq_lo + 63.0f) / 126.0f;
+            v[1] = ((float)s->eq_mid + 63.0f) / 126.0f;
+            v[2] = ((float)s->eq_hi + 63.0f) / 126.0f;
+            v[3] = ((float)s->eq_freq + 64.0f) / 127.0f;
+        }
+        ui_text(gx0, gy1 + 3, 1, "20", K_DIM);
+        ui_text_r(gx1, gy1 + 3, 1, "20K", K_DIM);
+    }
+    idm_gauge4(NAMES[p], vals, v, col);
+}
+
 static void idm_screen(void)
 {
     if (ui.viz) {
@@ -2150,6 +2555,8 @@ static void idm_screen(void)
             idm_seq_motion();
     } else if (ui.ctx == CTX_HELP)
         idm_help();
+    else if (ui.ctx == CTX_ENV)
+        idm_env();
     else if (ui.page[CTX_EDIT] != EP_SOUND)
         idm_edit_tt(ui.page[CTX_EDIT]);
     else if (ui.step_edit >= 0)
@@ -2239,6 +2646,14 @@ int app_expect(const char *what, int *got)
         *got = s->note;
     else if (!strcmp(what, "level"))
         *got = s->level;
+    else if (!strcmp(what, "envd"))
+        *got = s->env_d;
+    else if (!strcmp(what, "ftype"))
+        *got = s->f_type;
+    else if (!strcmp(what, "fcut"))
+        *got = s->f_cut;
+    else if (!strcmp(what, "eqlo"))
+        *got = s->eq_lo;
     else if (!strcmp(what, "viz"))
         *got = ui.viz;
     else if (!strcmp(what, "stepedit"))

@@ -14,7 +14,7 @@ typedef struct {
     svf_t f;
     float g, k, env, kt, burst_env, vel, kb, hpm, pl, pr;
     uint32_t t, bursts, space, noise, age;
-    uint8_t on;
+    uint8_t on, bus;
 } noise_voice_t;
 static noise_voice_t noise_v[NOISE_VOICES];
 static uint32_t noise_age;
@@ -57,17 +57,21 @@ static void noise_hit(int32_t note, float vel, const float *p, const float *h)
     v->noise = 0x6C078965u * (++noise_age);
     v->age = noise_age;
     v->on = 1;
+    v->bus = dsp_bus < DSP_NBUS ? dsp_bus : 0u;
     inst_hits++;
 }
 
-static void noise_render(float *l, float *r, uint32_t n)
+static void noise_render(float *l0, float *r0, uint32_t n)   /* each voice into its bus (bus_l, bus_r) */
 {
+    (void)l0;
+    (void)r0;
     float level = 0.0f;
     uint32_t i, j;
     for (j = 0; j < NOISE_VOICES; j++) {
         noise_voice_t *v = &noise_v[j];
         if (!v->on)
             continue;
+        float *l = bus_l[v->bus], *r = bus_r[v->bus];
         for (i = 0; i < n; i++) {
             float x = dsp_noise(&v->noise), a, s;
             svf_out_t o;

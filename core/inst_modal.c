@@ -24,7 +24,7 @@ typedef struct {
     float y1[MODAL_MODES], y2[MODAL_MODES], w[MODAL_MODES], rr[MODAL_MODES], amp[MODAL_MODES], pan[MODAL_MODES];
     float f, bend, benv, kb, nenv, kn, nmix, lp, bright, vel, env;
     uint32_t noise, age, t;
-    uint8_t on;
+    uint8_t on, bus;
 } modal_voice_t;
 static modal_voice_t modal_v[MODAL_VOICES];
 static uint32_t modal_age;
@@ -81,11 +81,14 @@ static void modal_hit(int32_t note, float vel, const float *p, const float *h)
     v->noise = 0x1B873593u * (++modal_age);
     v->age = modal_age;
     v->on = 1;
+    v->bus = dsp_bus < DSP_NBUS ? dsp_bus : 0u;
     inst_hits++;
 }
 
-static void modal_render(float *l, float *r, uint32_t n)
+static void modal_render(float *l0, float *r0, uint32_t n)   /* each voice into its bus (bus_l, bus_r) */
 {
+    (void)l0;
+    (void)r0;
     float level = 0.0f;
     uint32_t i, j, m;
     for (j = 0; j < MODAL_VOICES; j++) {
@@ -93,6 +96,7 @@ static void modal_render(float *l, float *r, uint32_t n)
         float c[MODAL_MODES], g[MODAL_MODES], r2[MODAL_MODES], mx = 0.0f;
         if (!v->on)
             continue;
+        float *l = bus_l[v->bus], *r = bus_r[v->bus];
         for (m = 0; m < MODAL_MODES; m++) {      /* the coefficients, once a block (the bend moves them) */
             float w = fm_minf(v->w[m] * (1.0f + v->bend * v->benv), 0.45f);
             c[m] = 2.0f * v->rr[m] * fm_sin_turns(w + 0.25f);

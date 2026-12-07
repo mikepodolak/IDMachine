@@ -203,8 +203,8 @@ static uint32_t bank_find(const char *name)
 static const engine_t *bank_engine(uint32_t s) { return &ENGINE[SOUND[s % NSOUND].engine]; }
 static const family_t *bank_family(uint32_t s) { return &FAMILY[(s % NSOUND) / FAMSIZE]; }
 
-/* sound s plays: the note, velocity 0..1, the knobs (0..127, the track's own or the sound's), its hidden values */
-static void bank_hit(uint32_t s, int32_t note, float vel, const uint8_t *knob)
+/* sound s plays into bus: the note, velocity 0..1, the knobs (0..127, the track's own or the sound's), its hidden values */
+static void bank_hit(uint32_t bus, uint32_t s, int32_t note, float vel, const uint8_t *knob)   /* into bus (a track's) */
 {
     const sound_t *d = &SOUND[s % NSOUND];
     float p[4], h[4];
@@ -213,5 +213,6 @@ static void bank_hit(uint32_t s, int32_t note, float vel, const uint8_t *knob)
         p[i] = (float)knob[i] / 127.0f;
         h[i] = (float)d->hide[i] / 127.0f;
     }
+    dsp_bus = (uint8_t)bus;
     ENGINE[d->engine].hit(note, vel * fm_exp2f((float)d->trim * 0.16609640f), p, h);   /* dB to gain */
 }
