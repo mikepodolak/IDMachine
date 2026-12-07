@@ -13,6 +13,7 @@ typedef struct {
     float ph, ph2, wob, f, glide, genv, kg, env, k, drive, norm, vel, oct, wdepth, hold, q;
     uint32_t hn, hc, age;
     uint8_t on, bus;
+    uint32_t stamp;
 } ping_voice_t;
 static ping_voice_t ping_v[PING_VOICES];
 static uint32_t ping_age;
@@ -53,6 +54,7 @@ static void ping_hit(int32_t note, float vel, const float *p, const float *h)
     v->age = ++ping_age;
     v->on = 1;
     v->bus = dsp_bus < DSP_NBUS ? dsp_bus : 0u;
+    v->stamp = dsp_stamp;
     inst_hits++;
 }
 
@@ -71,9 +73,9 @@ static void ping_render(float *l0, float *r0, uint32_t n)   /* each voice into i
         for (i = 0; i < n; i++) {
             float s;
             if ((i & 7u) == 0u)                          /* the pitch, every 8 samples */
-                inc = fm_minf(v->f * fm_exp2f(v->glide * v->genv + v->wdepth * fm_sin_turns(v->wob)), 0.45f);
+                inc = fm_minf(v->f * fm_exp2f(v->glide * v->genv + v->wdepth * dsp_sin(v->wob)), 0.45f);
             if (v->hc == 0u) {
-                s = fm_tanhf(fm_sin_turns(v->ph) * v->drive) * v->norm + v->oct * fm_sin_turns(v->ph2);
+                s = fm_tanhf(dsp_sin(v->ph) * v->drive) * v->norm + v->oct * dsp_sin(v->ph2);
                 if (v->q > 0.0f)
                     s = fm_floorf(s * v->q + 0.5f) / v->q;
                 v->hold = s;
@@ -93,8 +95,22 @@ static void ping_render(float *l0, float *r0, uint32_t n)   /* each voice into i
             v->env *= v->k;
         }
         level += v->env * v->vel;
-        if (v->env < 0.0002f)
+        if (v->env < 0.001f)            /* -60 dB: done */
             v->on = 0;
     }
     inst_level[I_PING] = level;
+}
+
+/* a track's older voices, faded out in about 10 ms: the voices on bus started before stamp (bank_choke) */
+static void ping_choke(uint32_t bus, uint32_t before)
+{
+    uint32_t j;
+    for (j = 0; j < PING_VOICES; j++) {
+        ping_voice_t *v = &ping_v[j];
+        if (!v->on || v->bus != bus || v->stamp >= before)
+            continue;
+        {
+            v->k = fm_minf(v->k, 0.985f);
+        }
+    }
 }

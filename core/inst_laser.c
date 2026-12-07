@@ -17,6 +17,7 @@ typedef struct {
     uint32_t age, noise;
     uint8_t rise;
     uint8_t on, bus;
+    uint32_t stamp;
 } laser_voice_t;
 static laser_voice_t laser_v[LASER_VOICES];
 static uint32_t laser_age;
@@ -57,6 +58,7 @@ static void laser_hit(int32_t note, float vel, const float *p, const float *h)
     v->noise = 0x41C64E6Du * laser_age;
     v->on = 1;
     v->bus = dsp_bus < DSP_NBUS ? dsp_bus : 0u;
+    v->stamp = dsp_stamp;
     inst_hits++;
 }
 
@@ -68,7 +70,8 @@ static void laser_render(float *l0, float *r0, uint32_t n)   /* each voice into 
     uint32_t i, j;
     for (j = 0; j < LASER_VOICES; j++) {
         laser_voice_t *v = &laser_v[j];
-        float g = 0.0f, inc = 0.0f;
+        float inc = 0.0f;
+        svf_c_t fc = svf_coef(0.1f, 1.0f);
         if (!v->on)
             continue;
         float *l = bus_l[v->bus], *r = bus_r[v->bus];
@@ -76,20 +79,20 @@ static void laser_render(float *l0, float *r0, uint32_t n)   /* each voice into 
             float s;
             if ((i & 15u) == 0u) {               /* the pitch and the filter, every 16 samples */
                 float hz = v->fbase * fm_exp2f(v->dive * (v->rise ? 1.0f - v->denv : v->denv));
-                g = svf_g(fm_minf(hz * v->track, 16000.0f));
+                fc = svf_coef(svf_g(fm_minf(hz * v->track, 16000.0f)), v->res);
                 inc = fm_minf(hz, 18000.0f) / SR;
             }
             v->ph += inc;
             v->ph -= fm_floorf(v->ph);
             s = (1.0f - v->sq) * (2.0f * v->ph - 1.0f) + v->sq * (v->ph < 0.5f ? 0.8f : -0.8f) + v->nz * dsp_noise(&v->noise);
-            s = svf_run(&v->f, s, g, v->res).lp * v->env * v->vel * 0.42f;
+            s = svf_tick(&v->f, s, &fc).lp * v->env * v->vel * 0.42f;
             l[i] += s * (j & 1u ? 0.7f : 1.0f);
             r[i] += s * (j & 1u ? 1.0f : 0.7f);
             v->denv *= v->kd;
             v->env *= v->k;
         }
         level += v->env * v->vel;
-        if (v->env < 0.0002f)
+        if (v->env < 0.001f)            /* -60 dB: done */
             v->on = 0;
     }
     inst_level[I_LASER] = level;
@@ -115,4 +118,18 @@ static void laser_glyph(int32_t cx, int32_t cy, float r, const float *p, float p
         cv_line(x - s, y + s, x, y, ink);
     }
     ui_disc(x1, y1, (int32_t)(r * 0.07f) + 1, ink);
+}
+
+/* a track's older voices, faded out in about 10 ms: the voices on bus started before stamp (bank_choke) */
+static void laser_choke(uint32_t bus, uint32_t before)
+{
+    uint32_t j;
+    for (j = 0; j < LASER_VOICES; j++) {
+        laser_voice_t *v = &laser_v[j];
+        if (!v->on || v->bus != bus || v->stamp >= before)
+            continue;
+        {
+            v->k = fm_minf(v->k, 0.985f);
+        }
+    }
 }

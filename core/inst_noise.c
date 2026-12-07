@@ -12,9 +12,11 @@
 
 typedef struct {
     svf_t f;
+    svf_c_t c;
     float g, k, env, kt, burst_env, vel, kb, hpm, pl, pr;
     uint32_t t, bursts, space, noise, age;
     uint8_t on, bus;
+    uint32_t stamp;
 } noise_voice_t;
 static noise_voice_t noise_v[NOISE_VOICES];
 static uint32_t noise_age;
@@ -47,6 +49,7 @@ static void noise_hit(int32_t note, float vel, const float *p, const float *h)
         v->pr = 1.0f - (side < 0.0f ? sp : 0.0f) * 0.9f;
     }
     v->k = 2.0f - 1.9f * p[2];
+    v->c = svf_coef(v->g, v->k);         /* (worked out once: the voice's band doesn't move) */
     v->bursts = 1u + (uint32_t)(p[0] * 3.99f);
     v->space = (uint32_t)((0.004f + 0.026f * p[1]) * SR);
     v->t = 0;
@@ -58,6 +61,7 @@ static void noise_hit(int32_t note, float vel, const float *p, const float *h)
     v->age = noise_age;
     v->on = 1;
     v->bus = dsp_bus < DSP_NBUS ? dsp_bus : 0u;
+    v->stamp = dsp_stamp;
     inst_hits++;
 }
 
@@ -79,7 +83,7 @@ static void noise_render(float *l0, float *r0, uint32_t n)   /* each voice into 
             if (b < v->bursts && v->t % v->space == 0u)      /* each burst restarts its envelope */
                 v->burst_env = 1.0f;
             a = b < v->bursts - 1u ? v->burst_env : v->env;  /* bursts, then the last one's tail */
-            o = svf_run(&v->f, x, v->g, v->k);
+            o = svf_tick(&v->f, x, &v->c);
             s = (o.bp * (1.2f - 0.5f * v->k) + v->hpm * o.hp) * a * v->vel * 0.6f;
             l[i] += s * v->pl;
             r[i] += s * v->pr;
@@ -89,7 +93,7 @@ static void noise_render(float *l0, float *r0, uint32_t n)   /* each voice into 
             v->t++;
         }
         level += v->env * v->vel;
-        if (v->env < 0.0002f)
+        if (v->env < 0.001f)            /* -60 dB: done */
             v->on = 0;
     }
     inst_level[I_NOISE] = level;
@@ -113,6 +117,21 @@ static void noise_glyph(int32_t cx, int32_t cy, float r, const float *p, float p
             if (p[2] < 0.4f)                                  /* little RESO: grains scatter off the lines */
                 y += (int32_t)((hsh >> 16) % 5u) - 2;
             cv_rect(x, y, 2, 2, (hsh >> 24) & 3u ? ink : echo);
+        }
+    }
+}
+
+/* a track's older voices, faded out in about 10 ms: the voices on bus started before stamp (bank_choke) */
+static void noise_choke(uint32_t bus, uint32_t before)
+{
+    uint32_t j;
+    for (j = 0; j < NOISE_VOICES; j++) {
+        noise_voice_t *v = &noise_v[j];
+        if (!v->on || v->bus != bus || v->stamp >= before)
+            continue;
+        {
+            v->kt = fm_minf(v->kt, 0.985f);
+            v->bursts = 1u;              /* (no more bursts) */
         }
     }
 }

@@ -28,7 +28,7 @@
 #include "bank.c"
 
 #define IDM_ROLE "PULSE"
-#define IDM_VERSION "0.10 ENV"
+#define IDM_VERSION "0.10.1 ENV"
 #define NTRACK 8
 #define MAXSTEPS 16
 #define NPAT 16                          /* patterns A1 .. D4 */
@@ -600,6 +600,8 @@ static int32_t idm_loop(uint32_t t, uint32_t bar, float frac)   /* which turn of
     return turns < 0.0f ? -1 : (int32_t)turns;
 }
 
+static float step_x[NTRACK][MAXSTEPS];   /* where each step sits in its turn, worked out once a block (app_render) */
+
 static void idm_clock_chunk(uint32_t n)  /* audio interrupt: n samples on; fire every hit that crossed the gate */
 {
     float spb = SR * 240.0f / (float)set.bpm, f0 = bar_frac, f1 = bar_frac + (float)n / spb, m0, m1;
@@ -623,7 +625,7 @@ static void idm_clock_chunk(uint32_t n)  /* audio interrupt: n samples on; fire 
             float x;
             if (!(s->hits >> k & 1u))
                 continue;
-            x = idm_step_at(s, k);
+            x = step_x[t][k];
             if (wrapped ? (x > a || x <= z) : (x > a && x <= z))
                 idm_fire(t, k, x, wrapped && x > a ? loop - 1 : loop);
         }
@@ -647,10 +649,13 @@ typedef struct {
     float env, rise, k;
     uint32_t hold;
     uint8_t stage;                       /* 0 off (silent), 1 attack, 2 hold, 3 decay, 4 open (no decay) */
-    svf_t f[2], lo[2], mid[2], hi[2];
+    svf_t f[2], mid[2];
+    float lo[2], hi[2];                  /* the EQ's shelves: one-pole low-passes */
+    uint32_t idle;                       /* chunks since its bus last had sound (long enough: the chain sleeps) */
 } chain_t;
 static chain_t chain[NTRACK];
-static float g_lo, g_hi;                 /* the EQ's shelves: 120 Hz, 6 kHz */
+#define SHELF_LO 0.0169f                 /* the EQ's shelves, one-pole: 120 Hz, 6 kHz */
+#define SHELF_HI 0.575f
 
 static float idm_env_secs_a(uint32_t v) { float u = (float)v / 127.0f; return 0.5f * u * u; }
 static float idm_env_secs_h(uint32_t v) { float u = (float)v / 127.0f; return 2.0f * u * u; }
@@ -666,8 +671,24 @@ static void idm_chain(uint32_t t, float *ol, float *or, uint32_t n)   /* track t
     const track_t *s = &set.trk[t];
     chain_t *c = &chain[t];
     float *l = tb_l[t], *r = tb_r[t];
-    int env_on = s->env_a || s->env_d;
+    int env_on = s->env_a || s->env_d, quiet = 1, fx = s->f_type || s->f_drive || s->eq_lo || s->eq_mid || s->eq_hi;
     uint32_t i, ch;
+    for (i = 0; i < n && quiet; i++)     /* nothing on the bus, nothing left ringing: the chain sleeps */
+        quiet = l[i] == 0.0f && r[i] == 0.0f;
+    if (quiet && !env_trig[t]) {
+        if (!fx || c->idle > 300u) {     /* (300 chunks: 0.2 s of a filter's or a shelf's tail) */
+            if (fx && c->idle == 301u) {
+                memset(c->f, 0, sizeof c->f);
+                memset(c->mid, 0, sizeof c->mid);
+                c->lo[0] = c->lo[1] = c->hi[0] = c->hi[1] = 0.0f;
+            }
+            if (c->idle < 400u)
+                c->idle++;
+            return;
+        }
+        c->idle++;
+    } else
+        c->idle = 0;
     if (env_trig[t]) {                   /* a hit: the envelope from the start */
         env_trig[t] = 0;
         if (env_on) {
@@ -679,76 +700,97 @@ static void idm_chain(uint32_t t, float *ol, float *or, uint32_t n)   /* track t
             c->k = s->env_d ? fm_expf(-6.9f / (idm_env_secs_d(s->env_d) * SR)) : 1.0f;
         }
     }
-    if (env_on) {
-        for (i = 0; i < n; i++) {
-            switch (c->stage) {
-            case 1:
-                c->env += c->rise;
-                if (c->env >= 1.0f) {
-                    c->env = 1.0f;
-                    c->stage = 2;
-                }
-                break;
-            case 2:
-                if (c->hold)
-                    c->hold--;
-                else
-                    c->stage = s->env_d ? 3u : 4u;
-                break;
-            case 3:
-                c->env *= c->k;
-                if (c->env < 0.00003f) {
+    {                                    /* one pass: both sides together, every stage that's on, into the mix */
+        float e[CHUNK], pre = 1.0f, post = 1.0f, k = 1.0f, glo = 0.0f, gmid = 0.0f, ghi = 0.0f;
+        svf_c_t fc = svf_coef(0.1f, 1.0f), mc = fc;
+        float lo0 = c->lo[0], lo1 = c->lo[1], hi0 = c->hi[0], hi1 = c->hi[1];
+        int drive = s->f_drive != 0, filt = s->f_type != 0, elo = s->eq_lo != 0, emid = s->eq_mid != 0, ehi = s->eq_hi != 0;
+        uint32_t ft = s->f_type;
+        (void)ch;
+        if (env_on)                      /* the envelope, a sample at a time */
+            for (i = 0; i < n; i++) {
+                switch (c->stage) {
+                case 1:
+                    c->env += c->rise;
+                    if (c->env >= 1.0f) {
+                        c->env = 1.0f;
+                        c->stage = 2;
+                    }
+                    break;
+                case 2:
+                    if (c->hold)
+                        c->hold--;
+                    else
+                        c->stage = s->env_d ? 3u : 4u;
+                    break;
+                case 3:
+                    c->env *= c->k;
+                    if (c->env < 0.00003f) {
+                        c->env = 0.0f;
+                        c->stage = 0;
+                    }
+                    break;
+                case 4:
+                    break;
+                default:
                     c->env = 0.0f;
-                    c->stage = 0;
+                    break;
                 }
-                break;
-            case 4:
-                break;
-            default:
-                c->env = 0.0f;
-                break;
+                e[i] = c->env;
             }
-            l[i] *= c->env;
-            r[i] *= c->env;
+        if (drive) {
+            pre = 1.0f + (float)s->f_drive / 127.0f * 6.0f;
+            post = 1.0f / (1.0f + (float)s->f_drive / 127.0f * 2.0f);
         }
-    }
-    if (s->f_drive) {                    /* DRIVE: into a soft clip */
-        float pre = 1.0f + (float)s->f_drive / 127.0f * 6.0f, post = 1.0f / (1.0f + (float)s->f_drive / 127.0f * 2.0f);
+        if (filt) {
+            k = 2.0f - 1.9f * (float)s->f_res / 127.0f;
+            fc = svf_coef(svf_g(idm_cut_hz(s, env_on ? c->env : 0.0f)), k);
+        }
+        if (elo || emid || ehi) {
+            glo = idm_eq_gain(s->eq_lo) - 1.0f;
+            gmid = (idm_eq_gain(s->eq_mid) - 1.0f) * 1.4f;
+            ghi = idm_eq_gain(s->eq_hi) - 1.0f;
+            if (emid)
+                mc = svf_coef(svf_g(1000.0f * fm_exp2f((float)s->eq_freq / 64.0f * 2.32f)), 1.4f);
+        }
         for (i = 0; i < n; i++) {
-            l[i] = fm_tanhf(l[i] * pre) * post;
-            r[i] = fm_tanhf(r[i] * pre) * post;
-        }
-    }
-    if (s->f_type) {                     /* FILTER: LP, HP or BP, the envelope opening it */
-        float g = svf_g(idm_cut_hz(s, env_on ? c->env : 0.0f)), k = 2.0f - 1.9f * (float)s->f_res / 127.0f;
-        for (ch = 0; ch < 2u; ch++) {
-            float *x = ch ? r : l;
-            for (i = 0; i < n; i++) {
-                svf_out_t o = svf_run(&c->f[ch], x[i], g, k);
-                x[i] = s->f_type == 1u ? o.lp : s->f_type == 2u ? o.hp : o.bp * k;
+            float x0 = l[i], x1 = r[i];
+            if (env_on) {
+                x0 *= e[i];
+                x1 *= e[i];
             }
-        }
-    }
-    if (s->eq_lo || s->eq_mid || s->eq_hi) {   /* EQ: shelves at 120 Hz and 6 kHz, a bell between */
-        float glo = idm_eq_gain(s->eq_lo) - 1.0f, gmid = idm_eq_gain(s->eq_mid) - 1.0f, ghi = idm_eq_gain(s->eq_hi) - 1.0f;
-        float gm = svf_g(1000.0f * fm_exp2f((float)s->eq_freq / 64.0f * 2.32f));
-        for (ch = 0; ch < 2u; ch++) {
-            float *x = ch ? r : l;
-            for (i = 0; i < n; i++) {
-                float y = x[i];
-                if (s->eq_lo)
-                    y += glo * svf_run(&c->lo[ch], y, g_lo, 1.41f).lp;
-                if (s->eq_mid)
-                    y += gmid * 1.4f * svf_run(&c->mid[ch], y, gm, 1.4f).bp;
-                if (s->eq_hi)
-                    y += ghi * svf_run(&c->hi[ch], y, g_hi, 1.41f).hp;
-                x[i] = y;
+            if (drive) {                 /* DRIVE: into a soft clip */
+                x0 = fm_tanhf(x0 * pre) * post;
+                x1 = fm_tanhf(x1 * pre) * post;
             }
+            if (filt) {                  /* FILTER: LP, HP or BP, the envelope opening it */
+                svf_out_t o0 = svf_tick(&c->f[0], x0, &fc), o1 = svf_tick(&c->f[1], x1, &fc);
+                x0 = ft == 1u ? o0.lp : ft == 2u ? o0.hp : o0.bp * k;
+                x1 = ft == 1u ? o1.lp : ft == 2u ? o1.hp : o1.bp * k;
+            }
+            if (elo) {                   /* EQ: a low shelf (one-pole), a bell, a high shelf (one-pole) */
+                lo0 += (x0 - lo0) * SHELF_LO;
+                lo1 += (x1 - lo1) * SHELF_LO;
+                x0 += glo * lo0;
+                x1 += glo * lo1;
+            }
+            if (emid) {
+                x0 += gmid * svf_tick(&c->mid[0], x0, &mc).bp;
+                x1 += gmid * svf_tick(&c->mid[1], x1, &mc).bp;
+            }
+            if (ehi) {
+                hi0 += (x0 - hi0) * SHELF_HI;
+                hi1 += (x1 - hi1) * SHELF_HI;
+                x0 += ghi * (x0 - hi0);
+                x1 += ghi * (x1 - hi1);
+            }
+            ol[i] += x0;
+            or[i] += x1;
         }
-    }
-    for (i = 0; i < n; i++) {
-        ol[i] += l[i];
-        or[i] += r[i];
+        c->lo[0] = lo0;
+        c->lo[1] = lo1;
+        c->hi[0] = hi0;
+        c->hi[1] = hi1;
     }
 }
 
@@ -761,9 +803,12 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         n = APP_BLOCK;
     for (i = 0; i < n; i++)
         buf_l[i] = buf_r[i] = 0.0f;
-    if (g_lo == 0.0f) {
-        g_lo = svf_g(120.0f);
-        g_hi = svf_g(6000.0f);
+    if (playing) {                       /* the steps' places: the same all block */
+        uint32_t t, k;
+        for (t = 0; t < NTRACK; t++)
+            for (k = 0; k < set.trk[t].steps; k++)
+                if (set.trk[t].hits >> k & 1u)
+                    step_x[t][k] = idm_step_at(&set.trk[t], k);
     }
     for (c = 0; c < n; c += CHUNK) {     /* the clock and the voices, a chunk at a time: hits land within 0.7 ms */
         uint32_t m = n - c < CHUNK ? n - c : CHUNK, b, j;
@@ -787,17 +832,20 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         trk_pulse[i] *= 0.93f;
     if (filt)
         g = svf_g(120.0f * fm_exp2f((float)set.cutoff / 127.0f * 7.4f));
+    {                                    /* the master filter (ORBITS' FILTER), its coefficients once a block */
+    svf_c_t mf = svf_coef(g, 1.1f);
     for (i = 0; i < n; i++) {
         float l = buf_l[i], r = buf_r[i];
         if (filt) {
-            l = svf_run(&master_f[0], l, g, 1.1f).lp;
-            r = svf_run(&master_f[1], r, g, 1.1f).lp;
+            l = svf_tick(&master_f[0], l, &mf).lp;
+            r = svf_tick(&master_f[1], r, &mf).lp;
         }
         l = fm_tanhf(l * 1.6f);
         r = fm_tanhf(r * 1.6f);
         gain_now += (gain - gain_now) * 0.004f;
         lr[2 * i] = (int32_t)(l * gain_now);
         lr[2 * i + 1] = (int32_t)(r * gain_now);
+    }
     }
 }
 
@@ -2602,6 +2650,13 @@ void app_frame(void)
     uint32_t now = plat_ms(), i;
     int alive = 0;
     idm_input();
+    {                                    /* the CPU guard: near the render budget, a voice a track until it eases */
+        uint32_t pc = plat_cpu_pct();
+        if (pc > 85u)
+            bank_lean = 1;
+        else if (pc < 70u)
+            bank_lean = 0;
+    }
     if (bars_seen != ui.bars_done) {     /* a bar went by: MUTATE and DRIFT */
         ui.bars_done = bars_seen;
         idm_each_bar();

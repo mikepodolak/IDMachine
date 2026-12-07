@@ -24,6 +24,7 @@ typedef struct {
     float vel, hp;                       /* velocity; the strike's high-pass state */
     uint32_t noise, age;
     uint8_t on, bus;
+    uint32_t stamp;
 } metal_voice_t;
 
 static metal_voice_t metal_v[METAL_VOICES];
@@ -70,6 +71,7 @@ static void metal_hit(int32_t note, float vel, const float *p, const float *h)
     v->age = metal_age;
     v->on = 1;
     v->bus = dsp_bus < DSP_NBUS ? dsp_bus : 0u;
+    v->stamp = dsp_stamp;
     inst_hits++;
 }
 
@@ -90,10 +92,10 @@ static void metal_render(float *l0, float *r0, uint32_t n)   /* each voice into 
         a2 = 0.5f - 0.5f * v->spread;
         for (i = 0; i < n; i++) {
             float f = v->f * (1.0f + v->drop * v->penv), I = v->index * v->ienv, nz, s1, s2;
-            float m1 = fm_sin_turns(v->pm + v->fbk * v->fb) * I, m2 = fm_sin_turns(v->pm2) * I * 0.7f;
+            float m1 = dsp_sin(v->pm + v->fbk * v->fb) * I, m2 = dsp_sin(v->pm2) * I * 0.7f;
             v->fb = m1;
-            s1 = fm_sin_turns(v->pc + m1);
-            s2 = v->c2 * fm_sin_turns(v->pc2 + m2);
+            s1 = dsp_sin(v->pc + m1);
+            s2 = v->c2 * dsp_sin(v->pc2 + m2);
             v->noise = v->noise * 1664525u + 1013904223u;            /* the strike: high-passed noise, 4 ms */
             nz = (float)(int32_t)v->noise * (1.0f / 2147483648.0f);
             v->hp += (nz - v->hp) * 0.25f;
@@ -116,7 +118,7 @@ static void metal_render(float *l0, float *r0, uint32_t n)   /* each voice into 
             v->senv *= ks;
         }
         level += v->env * v->vel;
-        if (v->env < 0.0001f)            /* -80 dB: done */
+        if (v->env < 0.001f)            /* -60 dB: done */
             v->on = 0;
     }
     inst_level[I_METAL] = level;
@@ -144,4 +146,18 @@ static void metal_glyph(int32_t cx, int32_t cy, float r, const float *p, float p
         }
     }
     ui_disc(cx, cy, (int32_t)(r * 0.08f) + 1, ink);
+}
+
+/* a track's older voices, faded out in about 10 ms: the voices on bus started before stamp (bank_choke) */
+static void metal_choke(uint32_t bus, uint32_t before)
+{
+    uint32_t j;
+    for (j = 0; j < METAL_VOICES; j++) {
+        metal_voice_t *v = &metal_v[j];
+        if (!v->on || v->bus != bus || v->stamp >= before)
+            continue;
+        {
+            v->k = fm_minf(v->k, 0.985f);
+        }
+    }
 }

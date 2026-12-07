@@ -25,6 +25,7 @@ typedef struct {
     float f, bend, benv, kb, nenv, kn, nmix, lp, bright, vel, env;
     uint32_t noise, age, t;
     uint8_t on, bus;
+    uint32_t stamp;
 } modal_voice_t;
 static modal_voice_t modal_v[MODAL_VOICES];
 static uint32_t modal_age;
@@ -82,6 +83,7 @@ static void modal_hit(int32_t note, float vel, const float *p, const float *h)
     v->age = modal_age;
     v->on = 1;
     v->bus = dsp_bus < DSP_NBUS ? dsp_bus : 0u;
+    v->stamp = dsp_stamp;
     inst_hits++;
 }
 
@@ -127,8 +129,24 @@ static void modal_render(float *l0, float *r0, uint32_t n)   /* each voice into 
         }
         v->env = mx;
         level += fm_minf(mx * 2.0f, 1.0f) * v->vel;
-        if (v->t > 2000u && mx < 0.00005f)
+        if (v->t > 2000u && mx < 0.0003f)
             v->on = 0;
     }
     inst_level[I_MODAL] = level;
+}
+
+/* a track's older voices, faded out in about 10 ms: the voices on bus started before stamp (bank_choke) */
+static void modal_choke(uint32_t bus, uint32_t before)
+{
+    uint32_t j;
+    for (j = 0; j < MODAL_VOICES; j++) {
+        modal_voice_t *v = &modal_v[j];
+        if (!v->on || v->bus != bus || v->stamp >= before)
+            continue;
+        {
+            uint32_t m;
+            for (m = 0; m < MODAL_MODES; m++)
+                v->rr[m] = fm_minf(v->rr[m], 0.985f);
+        }
+    }
 }

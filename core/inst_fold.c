@@ -15,6 +15,7 @@ typedef struct {
     float ph, ph2, f, drop, penv, kp, env, k, fold, fenv, kf, vel, sub, nz;
     uint32_t noise, age;
     uint8_t on, rise, bus;
+    uint32_t stamp;
 } fold_voice_t;
 static fold_voice_t fold_v[FOLD_VOICES];
 static uint32_t fold_age;
@@ -55,6 +56,7 @@ static void fold_hit(int32_t note, float vel, const float *p, const float *h)
     v->age = fold_age;
     v->on = 1;
     v->bus = dsp_bus < DSP_NBUS ? dsp_bus : 0u;
+    v->stamp = dsp_stamp;
     inst_hits++;
 }
 
@@ -70,9 +72,9 @@ static void fold_render(float *l0, float *r0, uint32_t n)   /* each voice into i
             continue;
         float *l = bus_l[v->bus], *r = bus_r[v->bus];
         for (i = 0; i < n; i++) {
-            float x = fm_sin_turns(v->ph) * (1.0f + v->fold * v->fenv), s;
-            s = fm_sin_turns(x * 0.25f);                 /* the folder: a sine of the driven sine */
-            s = (s + v->sub * fm_sin_turns(v->ph2)) * v->env * v->vel * 0.30f;
+            float x = dsp_sin(v->ph) * (1.0f + v->fold * v->fenv), s;
+            s = dsp_sin(x * 0.25f);                 /* the folder: a sine of the driven sine */
+            s = (s + v->sub * dsp_sin(v->ph2)) * v->env * v->vel * 0.30f;
             l[i] += s * (j & 1u ? 0.75f : 1.0f);
             r[i] += s * (j & 1u ? 1.0f : 0.75f);
             {
@@ -90,8 +92,22 @@ static void fold_render(float *l0, float *r0, uint32_t n)   /* each voice into i
             v->env *= v->k;
         }
         level += v->env * v->vel;
-        if (v->env < 0.0002f)
+        if (v->env < 0.001f)            /* -60 dB: done */
             v->on = 0;
     }
     inst_level[I_FOLD] = level;
+}
+
+/* a track's older voices, faded out in about 10 ms: the voices on bus started before stamp (bank_choke) */
+static void fold_choke(uint32_t bus, uint32_t before)
+{
+    uint32_t j;
+    for (j = 0; j < FOLD_VOICES; j++) {
+        fold_voice_t *v = &fold_v[j];
+        if (!v->on || v->bus != bus || v->stamp >= before)
+            continue;
+        {
+            v->k = fm_minf(v->k, 0.985f);
+        }
+    }
 }

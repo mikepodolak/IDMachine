@@ -57,6 +57,25 @@ static void bank_render(float *l, float *r, uint32_t n)   /* audio interrupt: ev
     glitch_render(l, r, n);
 }
 
+/* a track plays at most two voices: a new hit fades out (in ~10 ms) every voice on its bus older than the hit before
+ * it. A drum machine's way; it caps the voices a busy pattern rings at about two a track. */
+static uint32_t bus_prev[DSP_NBUS];      /* the stamp of each bus's last hit */
+static volatile uint8_t bank_lean;       /* the audio near its budget: one voice a track (every older one out) */
+static void bank_choke(uint32_t bus)
+{
+    uint32_t before = bank_lean ? dsp_stamp : bus_prev[bus];
+    if (!before)
+        return;
+    metal_choke(bus, before);
+    kicks_choke(bus, before);
+    noise_choke(bus, before);
+    laser_choke(bus, before);
+    fold_choke(bus, before);
+    ping_choke(bus, before);
+    modal_choke(bus, before);
+    glitch_choke(bus, before);
+}
+
 static void bank_panic(void)
 {
     uint32_t i;
@@ -213,6 +232,10 @@ static void bank_hit(uint32_t bus, uint32_t s, int32_t note, float vel, const ui
         p[i] = (float)knob[i] / 127.0f;
         h[i] = (float)d->hide[i] / 127.0f;
     }
+    bus %= DSP_NBUS;
+    dsp_stamp++;
+    bank_choke(bus);                     /* (older than the hit before: out) */
+    bus_prev[bus] = dsp_stamp;
     dsp_bus = (uint8_t)bus;
     ENGINE[d->engine].hit(note, vel * fm_exp2f((float)d->trim * 0.16609640f), p, h);   /* dB to gain */
 }
