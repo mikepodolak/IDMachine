@@ -13,6 +13,7 @@ typedef struct {
     float ph, f, drop, penv, kp, env, k, click, cenv, drive, vel, thud, lp, harm;
     uint32_t noise, age;
     uint8_t on, bus;
+    uint32_t stamp;
 } kicks_voice_t;
 static kicks_voice_t kicks_v[KICKS_VOICES];
 static uint32_t kicks_age;
@@ -53,6 +54,7 @@ static void kicks_hit(int32_t note, float vel, const float *p, const float *h)
     v->age = kicks_age;
     v->on = 1;
     v->bus = dsp_bus < DSP_NBUS ? dsp_bus : 0u;
+    v->stamp = dsp_stamp;
     inst_hits++;
 }
 
@@ -68,7 +70,7 @@ static void kicks_render(float *l0, float *r0, uint32_t n)   /* each voice into 
             continue;
         float *l = bus_l[v->bus], *r = bus_r[v->bus];
         for (i = 0; i < n; i++) {
-            float s = fm_sin_turns(v->ph) + v->harm * fm_sin_turns(2.0f * v->ph), c, nz = dsp_noise(&v->noise);
+            float s = dsp_sin(v->ph) + v->harm * dsp_sin(2.0f * v->ph), c, nz = dsp_noise(&v->noise);
             v->lp += (nz - v->lp) * 0.02f;               /* the thud: noise, low-passed near 140 Hz */
             s += v->lp * v->thud * 4.0f;
             c = (nz * 0.6f + (v->ph < 0.5f ? 0.5f : -0.5f)) * v->click * v->cenv;
@@ -82,7 +84,7 @@ static void kicks_render(float *l0, float *r0, uint32_t n)   /* each voice into 
             v->cenv *= kc;
         }
         level += v->env * v->vel;
-        if (v->env < 0.0002f)
+        if (v->env < 0.001f)            /* -60 dB: done */
             v->on = 0;
     }
     inst_level[I_KICKS] = level;
@@ -102,4 +104,18 @@ static void kicks_glyph(int32_t cx, int32_t cy, float r, const float *p, float p
     ui_disc(cx, cy, (int32_t)body, ink);
     if (p[2] > 0.05f)                                         /* the click */
         cv_rect(cx - 1, cy - (int32_t)body - (int32_t)(r * 0.34f * p[2]) - 2, 3, (int32_t)(r * 0.34f * p[2]) + 1, ink);
+}
+
+/* a track's older voices, faded out in about 10 ms: the voices on bus started before stamp (bank_choke) */
+static void kicks_choke(uint32_t bus, uint32_t before)
+{
+    uint32_t j;
+    for (j = 0; j < KICKS_VOICES; j++) {
+        kicks_voice_t *v = &kicks_v[j];
+        if (!v->on || v->bus != bus || v->stamp >= before)
+            continue;
+        {
+            v->k = fm_minf(v->k, 0.985f);
+        }
+    }
 }

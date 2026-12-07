@@ -16,6 +16,7 @@ typedef struct {
     float pc, pm, f, fnow, mr, idx, env, k, range, vel, hold, q, noise_mix, gate;
     uint32_t every, cnt, hn, hc, rep, reps, replen, t, noise, age;
     uint8_t on, bus;
+    uint32_t stamp;
 } glitch_voice_t;
 static glitch_voice_t glitch_v[GLITCH_VOICES];
 static uint32_t glitch_age, glitch_seed = 0x3C6EF372u;
@@ -62,6 +63,7 @@ static void glitch_hit(int32_t note, float vel, const float *p, const float *h)
     v->age = ++glitch_age;
     v->on = 1;
     v->bus = dsp_bus < DSP_NBUS ? dsp_bus : 0u;
+    v->stamp = dsp_stamp;
     inst_hits++;
 }
 
@@ -87,8 +89,8 @@ static void glitch_render(float *l0, float *r0, uint32_t n)   /* each voice into
             if (++v->cnt >= v->every)
                 v->cnt = 0;
             if (v->hc == 0u) {
-                float m = fm_sin_turns(v->pm) * v->idx, nz = dsp_noise(&v->noise);
-                s = fm_sin_turns(v->pc + m) * (1.0f - v->noise_mix) + nz * v->noise_mix;
+                float m = dsp_sin(v->pm) * v->idx, nz = dsp_noise(&v->noise);
+                s = dsp_sin(v->pc + m) * (1.0f - v->noise_mix) + nz * v->noise_mix;
                 if (v->q > 0.0f)
                     s = fm_floorf(s * v->q + 0.5f) / v->q;
                 v->hold = s;
@@ -113,8 +115,23 @@ static void glitch_render(float *l0, float *r0, uint32_t n)   /* each voice into
             v->t++;
         }
         level += v->env * v->vel;
-        if (v->env < 0.0002f && v->rep >= v->reps)
+        if (v->env < 0.001f && v->rep >= v->reps)
             v->on = 0;
     }
     inst_level[I_GLITCH] = level;
+}
+
+/* a track's older voices, faded out in about 10 ms: the voices on bus started before stamp (bank_choke) */
+static void glitch_choke(uint32_t bus, uint32_t before)
+{
+    uint32_t j;
+    for (j = 0; j < GLITCH_VOICES; j++) {
+        glitch_voice_t *v = &glitch_v[j];
+        if (!v->on || v->bus != bus || v->stamp >= before)
+            continue;
+        {
+            v->k = fm_minf(v->k, 0.985f);
+            v->reps = v->rep;
+        }
+    }
 }
