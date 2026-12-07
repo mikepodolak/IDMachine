@@ -1,0 +1,60 @@
+# IDMachine PULSE 0.13: the FX button. SEND (the track's delay and reverb sends, CRUSH), DELAY and REVERB (the bus's).
+# T1's kick dry, then into the delay, the reverb, crushed; stopped, the tails ring out and the bus sleeps.
+wait 2400
+expect fxasleep 1
+tap FX
+wait 100
+expect ctx 6
+expect page 0
+shot fx_send_off.png
+tap SEQ
+wav fx.wav
+tap PLAY
+wait 3750
+expect fxon 0
+tap FX
+wait 30
+spin K1 40
+wait 30
+expect snddly 80
+wait 3750
+expect fxon 1
+expect fxasleep 0
+shot fx_send.png
+spin SELECT 1
+wait 100
+expect page 1
+spin K1 1
+wait 30
+expect dlytime 8
+spin K2 15
+wait 2000
+shot fx_delay.png
+spin SELECT 1
+wait 100
+expect page 2
+spin K2 10
+spin K4 30
+wait 30
+spin SELECT 1
+wait 100
+expect page 0
+spin K1 -40
+spin K2 50
+wait 30
+expect sndrev 100
+spin SELECT 2
+wait 3750
+shot fx_reverb.png
+spin SELECT 1
+wait 100
+spin K3 40
+spin K4 30
+wait 30
+expect crushb 80
+wait 3750
+shot fx_crush.png
+tap PLAY
+wait 9000
+expect fxasleep 1
+wavstop

@@ -26,9 +26,10 @@
 #include "fastmath.h"
 #include "ui.c"
 #include "bank.c"
+#include "fxbus.c"
 
 #define IDM_ROLE "PULSE"
-#define IDM_VERSION "0.12 MOTION"
+#define IDM_VERSION "0.13 FX"
 #define NTRACK 8
 #define MAXSTEPS 16
 #define NPAT 16                          /* patterns A1 .. D4 */
@@ -57,18 +58,22 @@ typedef struct {
         int8_t rate, depth;              /* RATE: 0 a bar, -4 (16 bars) .. 5 (1/32), 6.. free (0.1 .. 20 Hz); -63..63 */
     } lfo[2];
     int8_t pan, width;                   /* PAN (0.12): -64 left .. 63 right; WIDTH -64 mono .. 63 twice (0: as it is) */
-    uint8_t future[190];                 /* room for what comes (FX sends), 0 its default: no conversion then */
+    uint8_t snd_dly, snd_rev;            /* FX (0.13): its sends into the delay and the reverb, 0..127 */
+    uint8_t crush_bits, crush_rate;      /* FX: CRUSH, the track's own (0 off): fewer bits, a lower rate */
+    uint8_t future[186];                 /* room for what comes, 0 its default: no conversion then */
 } track_t;
 enum { LS_SINE, LS_TRI, LS_SAWUP, LS_SAWDN, LS_SQUARE, LS_SH, LS_DRIFT, NSHAPE };
 enum { LM_FREE, LM_RETRIG, LM_ONCE, NLMODE };
 enum { LD_OFF, LD_K1, LD_K2, LD_K3, LD_K4, LD_PITCH, LD_VOL, LD_CHANCE, LD_CUT, LD_RES, LD_DRIVE, LD_ATTACK, LD_DECAY,
-       LD_ENVF, LD_EQLO, LD_EQMID, LD_EQHI, LD_EQFREQ, LD_WARP, LD_STEPS, LD_FILL, LD_SPEED, LD_PAN, LD_WIDTH, NDEST };
+       LD_ENVF, LD_EQLO, LD_EQMID, LD_EQHI, LD_EQFREQ, LD_WARP, LD_STEPS, LD_FILL, LD_SPEED, LD_PAN, LD_WIDTH, LD_DLY, LD_REV, LD_BITS,
+       LD_RATE, NDEST };
 #define LFO_RATE_MIN (-4)
 #define LFO_RATE_MAX 15
-/* the order DEST turns through: the sound, ENV's chain, the stereo field, then the ring */
+/* the order DEST turns through: the sound, ENV's chain, the stereo field, FX, then the ring */
 static const uint8_t DEST_ORDER[NDEST] = {LD_OFF, LD_K1, LD_K2, LD_K3, LD_K4, LD_PITCH, LD_VOL, LD_CHANCE, LD_ATTACK,
                                           LD_DECAY, LD_ENVF, LD_CUT, LD_RES, LD_DRIVE, LD_EQLO, LD_EQMID, LD_EQHI,
-                                          LD_EQFREQ, LD_PAN, LD_WIDTH, LD_WARP, LD_STEPS, LD_FILL, LD_SPEED};
+                                          LD_EQFREQ, LD_PAN, LD_WIDTH, LD_DLY, LD_REV, LD_BITS, LD_RATE,
+                                          LD_WARP, LD_STEPS, LD_FILL, LD_SPEED};
 static uint32_t idm_dest_pos(uint32_t d)
 {
     uint32_t i;
@@ -106,7 +111,10 @@ typedef struct {
     uint8_t chain_pat[NCHAIN], chain_rep[NCHAIN];   /* the chain: each entry a pattern, played chain_rep bars */
     uint8_t mix_level[NTRACK], mix_mute[NTRACK], mix_solo[NTRACK];   /* the mixer, the same in every pattern */
     uint8_t clk_out, ch_in, ch_out, rsv; /* MIDI (0.11): clock out on; notes in, out: a channel 1..16 (0 none) */
-    uint8_t future[28];
+    uint8_t fx_init;                     /* FX (0.13): 1 once its defaults are in (0: settings from before it) */
+    uint8_t dly_time, dly_fb, dly_tone, dly_spread;   /* the delay: a time (FX_TIME_NAME), feedback, tone, ping-pong */
+    uint8_t rev_size, rev_decay, rev_damp, dly_rev;   /* the reverb: size, decay, damping; the delay into it */
+    uint8_t future[19];
     track_t trk[NTRACK];                 /* the live tracks (the pattern playing): not saved here (its pattern is) */
 } settings_t;
 #define SET_SAVED ((uint32_t)offsetof(settings_t, trk))   /* what OBJ_SETTINGS keeps */
@@ -146,6 +154,19 @@ static void idm_set_sound(track_t *s, uint32_t snd)   /* a track takes a sound: 
     for (k = 0; k < MAXSTEPS; k++)       /* the steps on the track's own sound: their own knobs meant the old one's */
         if (!s->lock[k])
             s->sknob[k][0] = s->sknob[k][1] = s->sknob[k][2] = s->sknob[k][3] = KNOB_FREE;
+}
+
+static void idm_fx_defaults(void)        /* (the same for settings from before FX: fx_init 0) */
+{
+    set.fx_init = 1;
+    set.dly_time = 7;                    /* 1/8D */
+    set.dly_fb = 60;
+    set.dly_tone = 80;
+    set.dly_spread = 90;
+    set.rev_size = 90;
+    set.rev_decay = 70;
+    set.rev_damp = 60;
+    set.dly_rev = 0;
 }
 
 static void idm_settings_defaults(void)
@@ -882,6 +903,7 @@ typedef struct {
     svf_t f[2], mid[2];
     float lo[2], hi[2];                  /* the EQ's shelves: one-pole low-passes */
     float pan, wid;                      /* PAN, WIDTH as the last chunk ended them, -1..1 (0: centre, as it is) */
+    float chold[2], hph;                 /* CRUSH's rate: the sample held, how far to the next */
     uint32_t idle;                       /* chunks since its bus last had sound (long enough: the chain sleeps) */
 } chain_t;
 static chain_t chain[NTRACK];
@@ -898,7 +920,7 @@ static float idm_cut_hz_v(int32_t cut, int32_t envf, float env)   /* the filter'
 static float idm_cut_hz(const track_t *s, float env) { return idm_cut_hz_v(s->f_cut, s->env_f, env); }
 
 typedef struct {                         /* a track's ENV values as the chain plays them: the LFOs on them */
-    int32_t env_a, env_h, env_d, env_f, f_type, f_cut, f_res, f_drive, eq_lo, eq_mid, eq_hi, eq_freq, pan, width;
+    int32_t env_a, env_h, env_d, env_f, f_type, f_cut, f_res, f_drive, eq_lo, eq_mid, eq_hi, eq_freq, pan, width, snd_d, snd_r, bits, rate;
 } chainv_t;
 static chainv_t idm_chainv(uint32_t t)
 {
@@ -919,11 +941,16 @@ static chainv_t idm_chainv(uint32_t t)
     v.eq_freq = clamp(s->eq_freq + (int32_t)(m[LD_EQFREQ] * 64.0f), -64, 63);
     v.pan = clamp(s->pan + (int32_t)(m[LD_PAN] * 64.0f), -64, 63);
     v.width = clamp(s->width + (int32_t)(m[LD_WIDTH] * 64.0f), -64, 63);
+    v.snd_d = idm_mod7(s->snd_dly, m[LD_DLY], 127.0f, 0, 127);
+    v.snd_r = idm_mod7(s->snd_rev, m[LD_REV], 127.0f, 0, 127);
+    v.bits = idm_mod7(s->crush_bits, m[LD_BITS], 127.0f, 0, 127);
+    v.rate = idm_mod7(s->crush_rate, m[LD_RATE], 127.0f, 0, 127);
     return v;
 }
 static float idm_eq_gain(int32_t v) { return fm_exp2f((float)v / 63.0f * 1.993f); }   /* -63..63: -12..+12 dB */
 
-static void idm_chain(uint32_t t, float *ol, float *or, uint32_t n)   /* track t's bus, through its chain, into the mix */
+static uint8_t fx_sent;                 /* a track sent into the FX bus this block */
+static void idm_chain(uint32_t t, float *ol, float *or, float *sd, float *sr, uint32_t n)   /* track t's bus, through its chain, into the mix (and the FX bus) */
 {
     const chainv_t sv = idm_chainv(t), *s = &sv;   /* (its values with the LFOs on them) */
     chain_t *c = &chain[t];
@@ -966,6 +993,17 @@ static void idm_chain(uint32_t t, float *ol, float *or, uint32_t n)   /* track t
         float p0 = c->pan, w0 = c->wid, p1 = (float)s->pan / 64.0f, w1 = (float)s->width / 64.0f;
         float dp = (p1 - p0) / (float)n, dw = (w1 - w0) / (float)n;   /* (a chunk's glide: no zipper) */
         int field = p0 != 0.0f || p1 != 0.0f || w0 != 0.0f || w1 != 0.0f;
+        int crush = s->bits || s->rate, send = s->snd_d || s->snd_r;
+        float qs = 0.0f, qi = 0.0f, hstep = 1.0f;
+        float gd = (float)s->snd_d * (float)s->snd_d / 16129.0f, gr = (float)s->snd_r * (float)s->snd_r / 16129.0f;
+        if (s->bits) {                   /* CRUSH's bits: 16 down to 3 (as a float: an LFO sweeps it smoothly) */
+            qs = fm_exp2f(15.0f - (float)s->bits / 127.0f * 13.0f);
+            qi = 1.0f / qs;
+        }
+        if (s->rate)                     /* CRUSH's rate: 44 kHz down to about 1.4 */
+            hstep = fm_exp2f(-(float)s->rate / 127.0f * 5.0f);
+        if (send)
+            fx_sent = 1;
         (void)ch;
         if (env_on)                      /* the envelope, a sample at a time */
             for (i = 0; i < n; i++) {
@@ -1044,6 +1082,22 @@ static void idm_chain(uint32_t t, float *ol, float *or, uint32_t n)   /* track t
                 x0 += ghi * (x0 - hi0);
                 x1 += ghi * (x1 - hi1);
             }
+            if (crush) {                 /* CRUSH: the rate (a sample held), then the bits */
+                if (s->rate) {
+                    c->hph += hstep;
+                    if (c->hph >= 1.0f) {
+                        c->hph -= 1.0f;
+                        c->chold[0] = x0;
+                        c->chold[1] = x1;
+                    }
+                    x0 = c->chold[0];
+                    x1 = c->chold[1];
+                }
+                if (s->bits) {
+                    x0 = fm_floorf(x0 * qs + 0.5f) * qi;
+                    x1 = fm_floorf(x1 * qs + 0.5f) * qi;
+                }
+            }
             if (field) {                 /* WIDTH (mid and side), then PAN (a balance: the centre as it was) */
                 float mid, side;
                 p0 += dp;
@@ -1052,6 +1106,11 @@ static void idm_chain(uint32_t t, float *ol, float *or, uint32_t n)   /* track t
                 side = (x0 - x1) * 0.5f * (1.0f + w0);
                 x0 = (mid + side) * (p0 > 0.0f ? 1.0f - p0 : 1.0f);
                 x1 = (mid - side) * (p0 < 0.0f ? 1.0f + p0 : 1.0f);
+            }
+            if (send) {                  /* the sends: after everything, mono */
+                float mono = (x0 + x1) * 0.5f;
+                sd[i] += mono * gd;
+                sr[i] += mono * gr;
             }
             ol[i] += x0;
             or[i] += x1;
@@ -1073,7 +1132,8 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     if (n > APP_BLOCK)
         n = APP_BLOCK;
     for (i = 0; i < n; i++)
-        buf_l[i] = buf_r[i] = 0.0f;
+        buf_l[i] = buf_r[i] = fx_snd_d[i] = fx_snd_r[i] = 0.0f;
+    fx_sent = 0;
     if (playing) {                       /* the steps' places: the same all block */
         uint32_t t, k;
         for (t = 0; t < NTRACK; t++)
@@ -1102,11 +1162,26 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         }
         bank_render(buf_l + c, buf_r + c, m);
         for (b = 0; b < NTRACK; b++)
-            idm_chain(b, buf_l + c, buf_r + c, m);
+            idm_chain(b, buf_l + c, buf_r + c, fx_snd_d + c, fx_snd_r + c, m);
         for (j = 0; j < m; j++) {        /* (the bus with no track) */
             buf_l[c + j] += tb_l[NTRACK][j];
             buf_r[c + j] += tb_r[NTRACK][j];
         }
+    }
+    {                                    /* the FX bus: its returns into the mix */
+        fx_par_t fp;
+        float fr = FX_TIME_BARS[set.dly_time] * 240.0f / (float)set.bpm * FX_SR;
+        while (fr > (float)(FX_DLY_MAX - 4u))   /* (too long at this tempo: half as long) */
+            fr *= 0.5f;
+        fp.dly_frames = fr;
+        fp.fb = (float)set.dly_fb / 127.0f * 0.98f;
+        fp.tone = 1.0f - fm_expf(-6.2832f * 400.0f * fm_exp2f((float)set.dly_tone / 127.0f * 4.8f) / FX_SR);
+        fp.spread = (float)set.dly_spread / 127.0f;
+        fp.size = 0.25f + 0.75f * (float)set.rev_size / 127.0f;
+        fp.decay = 0.3f * fm_exp2f((float)set.rev_decay / 127.0f * 5.0f);
+        fp.damp = 1.0f - fm_expf(-6.2832f * 11000.0f * fm_exp2f(-(float)set.rev_damp / 127.0f * 5.0f) / FX_SR);
+        fp.d2r = (float)set.dly_rev / 127.0f;
+        fx_render(buf_l, buf_r, n, &fp, fx_sent);
     }
     for (i = 0; i < NTRACK; i++)
         trk_pulse[i] *= 0.93f;
@@ -1275,7 +1350,14 @@ static void idm_live_from_pattern(void)  /* the live tracks: the pattern playing
     }
 }
 
+static void idm_init(void);
 void app_init(void)
+{
+    idm_init();
+    if (!set.fx_init || set.dly_time >= NFXTIME)
+        idm_fx_defaults();
+}
+static void idm_init(void)
 {
     uint32_t i, t, sz = sizeof pat / NBANK, ok = 1;
     idm_settings_defaults();             /* (the default tracks, for any pattern that's missing) */
@@ -1385,18 +1467,19 @@ static void idm_each_bar(void)           /* MUTATE moves a hit to a neighbouring
 
 /* ------------------------------------------------------------------------ UI --- */
 #define SPLASH_MS 1800u
-enum { CTX_HOME, CTX_SEQ, CTX_EDIT, CTX_HELP, CTX_ENV, CTX_LFO, NCTX };   /* CTX_HELP: GLO, Global then help */
-#define NHELP 7
+enum { CTX_HOME, CTX_SEQ, CTX_EDIT, CTX_HELP, CTX_ENV, CTX_LFO, CTX_FX, NCTX };   /* CTX_HELP: GLO, Global then help */
+#define NHELP 8
 enum { GP_MIDI, GP_AUDIO, GP_ABOUT, GP_HELP };   /* GLO's pages: these, then the help pages */
 enum { HP_ORBITS, HP_CLOCK, HP_MIXER, HP_CHANCE, HP_SONG, NHOME };
 enum { SP_PATTERN, SP_MOTION, NSEQ };
 enum { EP_SOUND, EP_TRIG, EP_TIME, NEDIT };
 enum { NP_AMP, NP_FILTER, NP_EQ, NP_PAN, NENV };
-static const uint8_t NPAGE[NCTX] = {NHOME, NSEQ, NEDIT, GP_HELP + NHELP, NENV, 2};
+enum { FP_SEND, FP_DELAY, FP_REVERB, NFX };   /* FX: the track's sends and CRUSH; the bus's delay, reverb (all tracks') */
+static const uint8_t NPAGE[NCTX] = {NHOME, NSEQ, NEDIT, GP_HELP + NHELP, NENV, 2, NFX};
 static const char *const PAGE_NAME[NCTX][GP_HELP + NHELP] = {
     {"ORBITS", "CLOCK", "MIXER", "CHANCE", "SONG"}, {"PATTERN", "MOTION"}, {"SOUND", "TRIG", "TIME"},
-    {"MIDI", "AUDIO", "ABOUT", "BASICS", "SOUNDS", "STEPS", "PATTERNS", "SONG", "ENV", "LFO"}, {"AMP", "FILTER", "EQ", "PAN"},
-    {"LFO 1", "LFO 2"}};
+    {"MIDI", "AUDIO", "ABOUT", "BASICS", "SOUNDS", "STEPS", "PATTERNS", "SONG", "ENV", "LFO", "FX"}, {"AMP", "FILTER", "EQ", "PAN"},
+    {"LFO 1", "LFO 2"}, {"SEND", "DELAY", "REVERB"}};
 static struct {
     uint32_t keys, btn, boot;
     uint32_t knob_at, overlay_until;
@@ -1607,6 +1690,28 @@ static void idm_knob(uint32_t i, int32_t e)
             s->lfo[j].depth = stepi(s->lfo[j].depth, e, 2, -63, 63);
         else
             s->lfo[j].dest = DEST_ORDER[clamp((int32_t)idm_dest_pos(s->lfo[j].dest) + (e > 0 ? 1 : -1), 0, NDEST - 1)];
+        set_dirty = 1;
+        ui.knob_at = plat_ms();
+        ui.knob_last = (int32_t)i;
+        ui.redraw = 1;
+        return;
+    }
+    if (ui.ctx == CTX_FX) {              /* FX: the track's SEND page; the bus's DELAY, REVERB */
+        uint32_t p = ui.page[CTX_FX];
+        if (p == FP_SEND) {
+            uint8_t *f[4] = {&s->snd_dly, &s->snd_rev, &s->crush_bits, &s->crush_rate};
+            *f[i] = stepu(*f[i], e, 2, 0, 127);
+        } else if (p == FP_DELAY) {
+            if (i == 0u)
+                set.dly_time = stepu(set.dly_time, e > 0 ? 1 : -1, 1, 0, NFXTIME - 1);
+            else {
+                uint8_t *f[3] = {&set.dly_fb, &set.dly_tone, &set.dly_spread};
+                *f[i - 1u] = stepu(*f[i - 1u], e, 2, 0, 127);
+            }
+        } else {
+            uint8_t *f[4] = {&set.rev_size, &set.rev_decay, &set.rev_damp, &set.dly_rev};
+            *f[i] = stepu(*f[i], e, 2, 0, 127);
+        }
         set_dirty = 1;
         ui.knob_at = plat_ms();
         ui.knob_last = (int32_t)i;
@@ -1935,20 +2040,21 @@ static void idm_input(void)
                 app_say("SAVED", "");
             } else
                 app_say("SAVE", "FAILED");
-        } else if (k == B_HOME || k == B_SEQ || k == B_EDIT || k == B_ENV || k == B_LFO) {
+        } else if (k == B_HOME || k == B_SEQ || k == B_EDIT || k == B_ENV || k == B_LFO || k == B_FX) {
             if (k == B_EDIT && ui.ctx == CTX_SEQ && ui.step_held >= 0) {   /* a step held: EDIT that step's sound */
                 ui.step_edit = ui.step_held;
                 ui.step_locked = 1;      /* (its key let go doesn't toggle it) */
             } else
                 ui.step_edit = -1;
-            ui.ctx = k == B_HOME ? CTX_HOME : k == B_SEQ ? CTX_SEQ : k == B_ENV ? CTX_ENV : k == B_LFO ? CTX_LFO : CTX_EDIT;
+            ui.ctx = k == B_HOME ? CTX_HOME : k == B_SEQ ? CTX_SEQ : k == B_ENV ? CTX_ENV : k == B_LFO ? CTX_LFO
+                   : k == B_FX ? CTX_FX : CTX_EDIT;
             ui.knob_last = -1;
             ui.redraw = 1;
             if (ann_on())
                 ann_say(PAGE_NAME[ui.ctx][ui.page[ui.ctx]], 0, ANN_NOW);
         } else if (k == B_SEL) {
             ui.sel_used = 0;
-        } else if (k == B_FX || k == B_ARP || k == B_REC) {
+        } else if (k == B_ARP || k == B_REC) {
             static const char *const NAME[NB] = {"FX", "SEL", "ENV", "LFO", "EDIT", "GLO", "HOME", "SAVE",
                                                  "ARP", "SEQ", "PLAY", "REC", "OCT-", "OCT+"};
             app_say(NAME[k], "COMING");
@@ -2037,9 +2143,11 @@ static void idm_header(void)
 {
     char t[8];
     uint32_t i, n = NPAGE[ui.ctx];
-    static const char *const CTX[NCTX] = {"HOME", "SEQ", "EDIT", "GLO", "ENV", "LFO"};
+    static const char *const CTX[NCTX] = {"HOME", "SEQ", "EDIT", "GLO", "ENV", "LFO", "FX"};
     ui_text(8, 7, 1, IDM_ROLE, K_CYAN);
-    if (ui.ctx == CTX_HOME || ui.ctx == CTX_HELP)
+    if (ui.ctx == CTX_FX && ui.page[CTX_FX] != FP_SEND)   /* (the bus: every track's) */
+        ui_text(44, 7, 1, "FX", K_MID);
+    else if (ui.ctx == CTX_HOME || ui.ctx == CTX_HELP)
         ui_text(44, 7, 1, CTX[ui.ctx], K_MID);
     else {
         char tt[3] = {'T', (char)('1' + set.sel), 0};
@@ -2719,13 +2827,17 @@ static const char *const HELP[NHELP][10] = {
     {"LFO 1, 2|TWO A TRACK (SELECT)", "SHAPE|SINE TRI SAWS SQUARE", "|S+H, DRIFT (SMOOTH RANDOM)",
      "RATE|16 BARS TO 1/32, OR HZ", "DEPTH|EITHER WAY", "DEST|SOUND, ENV, EQ, PAN,", "|THE RING: WARP STEPS",
      "|FILL SPEED (AT THE BAR)", "SEL|MODE: FREE, RETRIG, ONCE"},
+    {"SEND|THE TRACK'S: INTO THE", "|DELAY, THE REVERB", "|CRUSH: BITS, RATE", "DELAY|ALL TRACKS': TIME,",
+     "|FEEDBACK, TONE, SPREAD", "|(SPREAD: PING-PONG)", "REVERB|ALL TRACKS': SIZE,", "|DECAY, DAMP, DLY>REV",
+     "|LFOS: SENDS, BITS, RATE"},
 };
 
 static void idm_help(void)
 {
     uint32_t i, p = ui.page[CTX_HELP] - GP_HELP;
     static const char *const WHERE[NHELP] = {"EVERYWHERE", "PRESET, EDIT, HOME", "IN SEQ", "FROM ANY PAGE",
-                                             "HOME, ITS LAST PAGE", "THE ENV BUTTON", "THE LFO BUTTON"};
+                                             "HOME, ITS LAST PAGE", "THE ENV BUTTON", "THE LFO BUTTON",
+                                             "THE FX BUTTON"};
     ui_text(8, 26, 1, WHERE[p], K_CYAN);
     for (i = 0; i < 10u && HELP[p][i]; i++) {
         const char *l = HELP[p][i];
@@ -2965,10 +3077,132 @@ static void idm_env(void)
     idm_gauge4(NAMES[p], vals, v, col);
 }
 
+/* FX: SEND (the track's sends, CRUSH on a sine), DELAY (its echoes over a bar, left up and right down), REVERB (its
+ * tail, the highs falling faster as DAMP closes); each with the bus's return as a meter, right */
+static void idm_scpy(char *d, const char *s) { while ((*d++ = *s++) != 0) ; }   /* (no libc strings on the device) */
+static void idm_fx_page(void)
+{
+    const track_t *s = cur();
+    const chainv_t lv = idm_chainv(set.sel), *m = &lv;   /* (as they play: an LFO on a send shows) */
+    uint32_t p = ui.page[CTX_FX], i;
+    uint16_t col = trk_col(set.sel);
+    char a[4][10];
+    const char *vals[4] = {a[0], a[1], a[2], a[3]};
+    static const char *const NAMES[NFX][4] = {{"DELAY", "REVERB", "BITS", "RATE"}, {"TIME", "FEEDBACK", "TONE", "SPREAD"},
+                                              {"SIZE", "DECAY", "DAMP", "DLY>REV"}};
+    float v[4];
+    int32_t gx0 = 8, gx1 = 220, gy0 = 40, gy1 = 168, gm = (gy0 + gy1) / 2, x;
+    int32_t mh = (int32_t)(fm_minf(fxb.peak * 1.4f, 1.0f) * (float)(gy1 - gy0));   /* the return, right */
+    cv_rect(228, gy0, 4, gy1 - gy0, K_FAINT);
+    cv_rect(228, gy1 - mh, 4, mh, K_CYAN);
+    cv_rect(gx0, gy1, gx1 - gx0, 1, K_FAINT);
+    if (p == FP_SEND) {
+        int32_t hd = m->snd_d * 100 / 127, hr = m->snd_r * 100 / 127, py = 0;
+        float bits = 15.0f - (float)m->bits / 127.0f * 13.0f, hold = fm_exp2f((float)m->rate / 127.0f * 5.0f);
+        float q = fm_exp2f((bits - 2.0f) * 0.5f), held = 0.0f, acc = 1.0f;   /* (drawn coarser than it is: seen) */
+        ui_text(8, 26, 1, SOUND[s->sound].name, col);
+        ui_text_c(34, gy1 - 116, 1, "DLY", K_MID);
+        ui_text_c(80, gy1 - 116, 1, "REV", K_MID);
+        cv_rect(22, gy1 - 100, 24, 100, K_FAINT);
+        cv_rect(68, gy1 - 100, 24, 100, K_FAINT);
+        cv_rect(22, gy1 - hd, 24, hd, col);
+        cv_rect(68, gy1 - hr, 24, hr, col);
+        ui_text_c(170, 26, 1, m->bits || m->rate ? "CRUSH" : "CRUSH OFF", m->bits || m->rate ? K_INK : K_DIM);
+        for (x = 0; x <= 100; x++) {     /* a sine through CRUSH: the rate holds it, the bits step it */
+            float w = fm_sinf((float)x / 100.0f * 6.2832f);
+            int32_t y;
+            acc += 1.0f / (hold * 1.5f);
+            if (acc >= 1.0f || x == 0) {
+                acc = acc >= 1.0f ? acc - 1.0f : acc;
+                held = w;
+            }
+            y = gm - (int32_t)(fm_floorf(held * q + 0.5f) / q * 46.0f);
+            if (x)
+                cv_line(118 + x - 1, py, 118 + x, y, col);
+            py = y;
+        }
+        for (i = 0; i < 2u; i++)
+            if ((i ? m->snd_r : m->snd_d) == 0)
+                idm_scpy(a[i], "OFF");
+            else
+                idm_pct(a[i], (uint32_t)(i ? m->snd_r : m->snd_d));
+        if (m->bits)
+            ui_num(a[2], (int32_t)(bits + 0.5f), 1);
+        else
+            idm_scpy(a[2], "OFF");
+        if (m->rate) {
+            uint32_t z;
+            ui_num(a[3], (int32_t)(44.1f / hold + 0.5f), 1);
+            for (z = 0; a[3][z]; z++)
+                ;
+            a[3][z] = 'K';
+            a[3][z + 1] = 0;
+        } else
+            idm_scpy(a[3], "OFF");
+        v[0] = (float)m->snd_d / 127.0f;
+        v[1] = (float)m->snd_r / 127.0f;
+        v[2] = (float)m->bits / 127.0f;
+        v[3] = (float)m->rate / 127.0f;
+    } else if (p == FP_DELAY) {          /* the echoes: left up, right down, over a bar */
+        float bars = FX_TIME_BARS[set.dly_time], fb = (float)set.dly_fb / 127.0f * 0.98f, sp = (float)set.dly_spread / 127.0f;
+        float el = 1.0f, er = 1.0f - sp, pxb = (float)(gx1 - gx0);
+        uint32_t k;
+        ui_text(8, 26, 1, "ALL TRACKS", K_MID);
+        for (k = 0; k <= 4u; k++)        /* the beats */
+            cv_rect(gx0 + (int32_t)((float)k * pxb / 4.0f), gm - 2, 1, 5, K_DIM);
+        cv_rect(gx0, gm, gx1 - gx0, 1, K_FAINT);
+        cv_rect(gx0, gm - 52, 3, 52, K_INK);
+        cv_rect(gx0, gm + 1, 3, 52, K_INK);
+        for (k = 1; k < 64u; k++) {
+            int32_t ex = gx0 + (int32_t)((float)k * bars * pxb), hl = (int32_t)(el * 52.0f), hr = (int32_t)(er * 52.0f);
+            float nl, nr;
+            if (ex > gx1 - 2 || (hl < 1 && hr < 1))
+                break;
+            cv_rect(ex, gm - hl, 3, hl, K_CYAN);
+            cv_rect(ex, gm + 1, 3, hr, K_CYAN);
+            nl = fb * (sp * er + (1.0f - sp) * el);
+            nr = fb * (sp * el + (1.0f - sp) * er);
+            el = nl;
+            er = nr;
+        }
+        ui_text(gx0 + 8, gm - 54, 1, "L", K_DIM);
+        ui_text(gx0 + 8, gm + 48, 1, "R", K_DIM);
+        idm_scpy(a[0], FX_TIME_NAME[set.dly_time]);
+        idm_pct(a[1], set.dly_fb);
+        idm_pct(a[2], set.dly_tone);
+        idm_pct(a[3], set.dly_spread);
+        v[0] = (float)set.dly_time / (float)(NFXTIME - 1);
+        v[1] = (float)set.dly_fb / 127.0f;
+        v[2] = (float)set.dly_tone / 127.0f;
+        v[3] = (float)set.dly_spread / 127.0f;
+    } else {                             /* the tail: its reflections as lines, the highs (bright) falling faster */
+        float dec = 0.3f * fm_exp2f((float)set.rev_decay / 127.0f * 5.0f), span = fm_maxf(1.0f, dec * 1.1f);
+        float hi = dec * (1.0f - (float)set.rev_damp / 127.0f * 0.85f);
+        int32_t step = 2 + (int32_t)set.rev_size / 24, h = gy1 - gy0 - 8;
+        ui_text(8, 26, 1, "ALL TRACKS", K_MID);
+        for (x = 0; x <= gx1 - gx0; x += step) {
+            float t = (float)x / (float)(gx1 - gx0) * span;
+            int32_t yl = (int32_t)(fm_expf(-6.9f * t / dec) * (float)h), yh = (int32_t)(fm_expf(-6.9f * t / hi) * (float)h);
+            cv_rect(gx0 + x, gy1 - yl, 1, yl, K_CYAN_DIM);
+            cv_rect(gx0 + x, gy1 - yh, 1, yh, K_CYAN);
+        }
+        idm_pct(a[0], set.rev_size);
+        idm_secs(a[1], dec);
+        idm_pct(a[2], set.rev_damp);
+        idm_pct(a[3], set.dly_rev);
+        v[0] = (float)set.rev_size / 127.0f;
+        v[1] = (float)set.rev_decay / 127.0f;
+        v[2] = (float)set.rev_damp / 127.0f;
+        v[3] = (float)set.dly_rev / 127.0f;
+    }
+    idm_gauge4(NAMES[p], vals, v, col);
+}
+
 static const char *const LFO_SHAPE[NSHAPE] = {"SINE", "TRI", "SAW UP", "SAW DN", "SQUARE", "S+H", "DRIFT"};
 static const char *const LFO_DEST[NDEST] = {"OFF", "K1", "K2", "K3", "K4", "PITCH", "VOLUME", "CHANCE", "CUTOFF", "RESO",
                                             "DRIVE", "ATTACK", "DECAY", "ENV>F", "EQ LO", "EQ MID", "EQ HI", "EQ FRQ", "WARP",
-                                            "STEPS", "FILL", "SPEED", "PAN", "WIDTH"};
+                                            "STEPS", "FILL", "SPEED", "PAN", "WIDTH", "DLY SND",
+                                            "REV SND", "BITS", "RATE"};
 static const char *const LFO_RATE[LFO_RATE_MAX - LFO_RATE_MIN + 1] = {
     "16 BAR", "8 BAR", "4 BAR", "2 BAR", "1 BAR", "1/2", "1/4", "1/8", "1/16", "1/32",
     "0.1HZ", "0.2HZ", "0.5HZ", "1HZ", "2HZ", "3HZ", "5HZ", "8HZ", "12HZ", "20HZ"};
@@ -3192,6 +3426,8 @@ static void idm_screen(void)
             idm_help();
     } else if (ui.ctx == CTX_LFO)
         idm_lfo_page();
+    else if (ui.ctx == CTX_FX)
+        idm_fx_page();
     else if (ui.ctx == CTX_ENV)
         idm_env();
     else if (ui.page[CTX_EDIT] != EP_SOUND)
@@ -3251,6 +3487,7 @@ void app_frame(void)
         ui.bars_done = bars_seen;
         idm_each_bar();
     }
+    alive |= fxb.peak > 0.002f;          /* (the FX bus ringing: its meter falls) */
     for (i = 0; i < NTRACK; i++)         /* (a hit fading, or an LFO moving something the screen shows) */
         alive |= trk_pulse[i] > 0.02f || (set.trk[i].lfo[0].depth && set.trk[i].lfo[0].dest)
                  || (set.trk[i].lfo[1].depth && set.trk[i].lfo[1].dest);
@@ -3333,6 +3570,18 @@ int app_expect(const char *what, int *got)
         *got = s->sound / FAMSIZE;
     else if (!strncmp(what, "lock", 4))
         *got = s->lock[atoi(what + 4) & 15];
+    else if (!strcmp(what, "snddly"))   /* FX (0.13): the track's sends, CRUSH; the bus's delay time; it ringing, asleep */
+        *got = s->snd_dly;
+    else if (!strcmp(what, "sndrev"))
+        *got = s->snd_rev;
+    else if (!strcmp(what, "crushb"))
+        *got = s->crush_bits;
+    else if (!strcmp(what, "dlytime"))
+        *got = set.dly_time;
+    else if (!strcmp(what, "fxon"))
+        *got = fxb.peak > 0.01f;
+    else if (!strcmp(what, "fxasleep"))
+        *got = fxb.quiet >= FX_SLEEP;
     else if (!strcmp(what, "hitsnow"))  /* the ring as it plays (0.12: the LFOs on STEPS, FILL, SPEED) */
         *got = (int)idm_count(trk_hitsnow[set.sel]);
     else if (!strcmp(what, "stepsnow"))
