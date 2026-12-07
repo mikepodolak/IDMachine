@@ -11,8 +11,9 @@
 #define APP_CANVAS_PX (240u * 96u)       /* the screen drawn in bands of 96 rows (core/ui.c UI_BAND) */
 #define APP_TOUCH                        /* velocity from the keys (lib/touch.h) */
 
-enum { OBJ_SETTINGS, OBJ_PANEL, OBJ_PAT_AB, OBJ_PAT_CD, OBJ_NOBJ };   /* keep the numbering from release to release */
-#define APP_STORE_MAP {0xFC000u, 0xDC000u, 0xD0000u, 0xD2000u}   /* the patterns: two sector pairs in the data area */
+enum { OBJ_SETTINGS, OBJ_PANEL, OBJ_PAT_A, OBJ_PAT_B, OBJ_PAT_C, OBJ_PAT_D, OBJ_NOBJ };   /* keep the numbering */
+/* the patterns, a bank an object (0.7 kept A1..B4 and C1..D4 in OBJ_PAT_A's and OBJ_PAT_B's places) */
+#define APP_STORE_MAP {0xFC000u, 0xDC000u, 0xD0000u, 0xD2000u, 0xD4000u, 0xD6000u}
 
 void app_init(void);
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12);

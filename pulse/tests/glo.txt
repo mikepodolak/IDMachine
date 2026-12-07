@@ -1,0 +1,69 @@
+# IDMachine PULSE: GLO. A tap opens the help pages (SELECT turns them, GLO goes back); held a second, the visualizer,
+# which any button leaves (and that button does nothing else).
+wait 2400
+tap GLO
+wait 30
+expect ctx 3
+expect page 0
+wait 100
+shot help_basics.png
+spin SELECT 1
+wait 100
+shot help_sounds.png
+spin SELECT 1
+wait 100
+shot help_steps.png
+spin SELECT 1
+wait 100
+shot help_patterns.png
+spin SELECT 1
+wait 100
+shot help_song.png
+spin K1 5
+expect dirty 0
+tap GLO
+wait 30
+expect ctx 0
+tap SEQ
+spin K2 4
+spin ALGO 1
+spin K2 3
+spin ALGO 1
+spin K2 5
+spin ALGO 1
+spin K2 2
+spin ALGO 2
+spin K2 1
+spin ALGO 1
+spin K2 3
+wav viz.wav
+tap PLAY
+wait 1500
+press GLO
+wait 1000
+release GLO
+wait 30
+expect viz 1
+expect ctx 1
+wait 400
+shot viz1.png
+wait 333
+shot viz2.png
+wait 377
+shot viz3.png
+tap SEL
+wait 30
+expect viz 0
+expect ctx 1
+expect playing 1
+press GLO
+wait 1000
+release GLO
+wait 30
+expect viz 1
+tap GLO
+wait 30
+expect viz 0
+expect ctx 1
+tap PLAY
+wavstop

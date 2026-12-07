@@ -1,0 +1,73 @@
+# IDMachine PULSE: editing one step's sound. In SEQ hold a step and tap EDIT: the knobs are that step's own (a free
+# knob as its sound has it), PRESET locks the step to another sound (its own knobs then cleared), SEL clears them, SEQ
+# goes back. The step's knobs turn with the pattern and are kept across a reboot.
+wait 2400
+tap SEQ
+expect mask 4369
+key w4 down 100
+wait 60
+tap EDIT
+wait 30
+key w4 up
+wait 30
+expect stepedit 4
+expect mask 4369
+spin K1 10
+wait 30
+expect sknob40 90
+expect sknob41 255
+wait 300
+shot step_edit.png
+spin PRESET 1
+wait 30
+expect lock4 3
+expect sknob40 255
+spin K2 -5
+wait 30
+expect sknob41 50
+tap SEL
+wait 30
+expect sknob41 255
+spin K2 3
+wait 30
+expect sknob41 66
+key 12 down 100
+wait 60
+key 12 up
+wait 300
+shot step_edit_locked.png
+tap SEQ
+wait 30
+expect stepedit -1
+wait 300
+shot seq_step_knobs.png
+spin K3 1
+wait 30
+expect sknob51 66
+expect lock5 3
+expect sknob41 255
+key w9 down 100
+wait 60
+tap EDIT
+wait 30
+key w9 up
+wait 30
+expect stepedit 9
+expect mask 8738
+spin K4 4
+wait 30
+tap EDIT
+wait 30
+expect stepedit -1
+wav steps.wav
+tap PLAY
+wait 3800
+tap PLAY
+wavstop
+tap SAVE
+wait 50
+reboot
+wait 2400
+expect sknob51 66
+expect lock5 3
+expect stepedit -1
