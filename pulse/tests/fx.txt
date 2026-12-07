@@ -36,7 +36,7 @@ expect page 2
 spin K2 10
 spin K4 30
 wait 30
-spin SELECT 1
+spin SELECT 2
 wait 100
 expect page 0
 spin K1 -40
@@ -46,8 +46,9 @@ expect sndrev 100
 spin SELECT 2
 wait 3750
 shot fx_reverb.png
-spin SELECT 1
+spin SELECT 2
 wait 100
+expect page 0
 spin K3 40
 spin K4 30
 wait 30
