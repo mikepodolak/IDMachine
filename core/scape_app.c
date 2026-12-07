@@ -1006,9 +1006,8 @@ static void idm_splash(uint32_t t)
     ui_brackets(20, 20, 200, 200, 14, K_CYAN_DIM);
     for (i = 0; i < 4u; i++)
         INSTR[i].glyph(60 + 40 * (int32_t)i, 100, 16.0f, p, 0.0f, INSTR[i].colour, K_DIM);
-    ui_text_c(120, 150, 3, "IDMACHINE", K_INK);
-    ui_text_c(120, 180, 2, IDM_ROLE, K_CYAN);
-    ui_text_c(120, 202, 1, IDM_VERSION, K_DIM);
+    ui_title(120, 156, 2, IDM_ROLE, 1);
+    ui_text_c(120, 186, 1, IDM_VERSION, K_DIM);
 }
 
 static void idm_screen(void)

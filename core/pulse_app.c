@@ -2566,9 +2566,8 @@ static void idm_splash(uint32_t t)
         FAMILY[i].form(48 + 48 * (int32_t)(i & 3u), 66 + 44 * (int32_t)(i >> 2), 15.0f, FAMILY[i].look, 0.0f, K_INK, K_BG);
         fx_ramp = 0;
     }
-    ui_text_c(120, 150, 3, "IDMACHINE", K_INK);
-    ui_text_c(120, 180, 2, IDM_ROLE, K_CYAN);
-    ui_text_c(120, 202, 1, IDM_VERSION, K_DIM);
+    ui_title(120, 156, 2, IDM_ROLE, 1);
+    ui_text_c(120, 186, 1, IDM_VERSION, K_DIM);
 }
 
 /* HELP: the controls, a page a subject; each line a control (white) and what it does (grey) */
@@ -2976,8 +2975,8 @@ static void idm_glo_about(void)
 {
     char cpu[12] = {'C', 'P', 'U', ' ', ' ', 0}, vo[16] = {'V', 'O', 'I', 'C', 'E', 'S', ' ', 0};
     uint32_t n;
-    ui_text(8, 30, 3, "IDMACHINE", K_INK);
-    ui_text(8, 58, 1, IDM_ROLE " " IDM_VERSION, K_CYAN);
+    ui_title(8, 34, 2, IDM_ROLE, 0);
+    ui_text(8, 58, 1, "VERSION " IDM_VERSION, K_CYAN);
     ui_text(8, 76, 1, "BY MIKE PODOLAK", K_MID);
     ui_text(8, 90, 1, "MIT LICENCE", K_MID);
     ui_text(8, 104, 1, "BUILT ON FM1-BASE (MPL-2.0)", K_DIM);

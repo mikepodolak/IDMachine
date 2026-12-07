@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Mike Podolak
-"""IDMachine's pixel type, IDM-5: a squared 5 x 7 face, capitals, digits and the few signs the screens use.
+"""IDMachine's pixel type, IDM-5: a squared 5 x 7 face, capitals, lower case (for the title), digits and the few signs the screens use.
 Drawn here as text (# lit, . dark), one glyph per entry; writes core/type5x7.h (one byte per column, bit 0 the top
 row) and, with --png FILE, a sheet of every glyph to look at.
 
@@ -68,8 +68,34 @@ G = {
     "'": "..#..|..#..|.....|.....|.....|.....|.....",
     '[': ".###.|.#...|.#...|.#...|.#...|.#...|.###.",
     ']': ".###.|...#.|...#.|...#.|...#.|...#.|.###.",
+    'a': ".....|.....|#####|....#|#####|#...#|#####",
+    'b': "#....|#....|#####|#...#|#...#|#...#|#####",
+    'c': ".....|.....|#####|#....|#....|#....|#####",
+    'd': "....#|....#|#####|#...#|#...#|#...#|#####",
+    'e': ".....|.....|#####|#...#|#####|#....|#####",
+    'f': "..###|..#..|#####|..#..|..#..|..#..|..#..",
+    'g': ".....|#####|#...#|#...#|#####|....#|#####",
+    'h': "#....|#....|#####|#...#|#...#|#...#|#...#",
+    'i': "..#..|.....|.##..|..#..|..#..|..#..|.###.",
+    'j': "...#.|.....|..##.|...#.|...#.|#..#.|####.",
+    'k': "#....|#....|#..#.|#.#..|###..|#..#.|#...#",
+    'l': ".##..|..#..|..#..|..#..|..#..|..#..|.###.",
+    'm': ".....|.....|####.|#.#.#|#.#.#|#.#.#|#.#.#",
+    'n': ".....|.....|#####|#...#|#...#|#...#|#...#",
+    'o': ".....|.....|#####|#...#|#...#|#...#|#####",
+    'p': ".....|#####|#...#|#...#|#####|#....|#....",
+    'q': ".....|#####|#...#|#...#|#####|....#|....#",
+    'r': ".....|.....|#.###|##...|#....|#....|#....",
+    's': ".....|.....|#####|#....|#####|....#|#####",
+    't': "..#..|..#..|#####|..#..|..#..|..#..|..###",
+    'u': ".....|.....|#...#|#...#|#...#|#...#|#####",
+    'v': ".....|.....|#...#|#...#|#...#|.#.#.|..#..",
+    'w': ".....|.....|#...#|#...#|#.#.#|#.#.#|.#.#.",
+    'x': ".....|.....|#...#|.#.#.|..#..|.#.#.|#...#",
+    'y': ".....|#...#|#...#|#...#|#####|....#|#####",
+    'z': ".....|.....|#####|...#.|..#..|.#...|#####",
 }
-FIRST, LAST = 32, 95          # ' ' .. '_'; lower case is drawn as capitals
+FIRST, LAST = 32, 122         # ' ' .. 'z'; ui_text draws lower case as capitals, ui_textm as drawn
 
 
 def columns(rows):
@@ -87,7 +113,7 @@ def main():
     out = sys.argv[1]
     lines = ["/* SPDX-License-Identifier: MIT */",
              "/* IDM-5, IDMachine's pixel type: written by tools/gen_type.py, do not edit. 5 x 7, a byte per column,",
-             " * bit 0 the top row; ' ' (32) .. '_' (95), lower case drawn as capitals, anything else as '?'. */",
+             " * bit 0 the top row; ' ' (32) .. 'z' (122); ui_text draws lower case as capitals, anything else as '?'. */",
              "#pragma once",
              "#define TYPE_FIRST %d" % FIRST,
              "#define TYPE_LAST %d" % LAST,

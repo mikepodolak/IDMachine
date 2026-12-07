@@ -58,12 +58,13 @@ static void ui_clip_off(void)
 }
 static void ui_band_end(void) { cv_blit(0, (uint32_t)ui_band_y); }
 
-/* IDM-5: a glyph 5 x 7 at scale s (each dot s x s), advance 6 s; returns the pen after the text */
-static int32_t ui_text(int32_t x, int32_t y, int32_t s, const char *t, uint16_t c)
+/* IDM-5: a glyph 5 x 7 at scale s (each dot s x s), advance 6 s; returns the pen after the text. ui_text draws
+ * lower case as capitals (the screens' voice); ui_textm keeps it (the title) */
+static int32_t ui_text_any(int32_t x, int32_t y, int32_t s, const char *t, uint16_t c, int caps)
 {
     for (; *t; t++, x += 6 * s) {
         uint32_t ch = (uint8_t)*t, col, row;
-        if (ch >= 'a' && ch <= 'z')
+        if (caps && ch >= 'a' && ch <= 'z')
             ch -= 32u;
         if (ch < TYPE_FIRST || ch > TYPE_LAST)
             ch = '?';
@@ -80,6 +81,8 @@ static int32_t ui_text(int32_t x, int32_t y, int32_t s, const char *t, uint16_t 
     }
     return x;
 }
+static int32_t ui_text(int32_t x, int32_t y, int32_t s, const char *t, uint16_t c) { return ui_text_any(x, y, s, t, c, 1); }
+static int32_t ui_textm(int32_t x, int32_t y, int32_t s, const char *t, uint16_t c) { return ui_text_any(x, y, s, t, c, 0); }
 static int32_t ui_text_w(const char *t, int32_t s)
 {
     int32_t n = 0;
@@ -89,6 +92,20 @@ static int32_t ui_text_w(const char *t, int32_t s)
 }
 static void ui_text_r(int32_t x, int32_t y, int32_t s, const char *t, uint16_t c) { ui_text(x - ui_text_w(t, s), y, s, t, c); }
 static void ui_text_c(int32_t x, int32_t y, int32_t s, const char *t, uint16_t c) { ui_text(x - ui_text_w(t, s) / 2, y, s, t, c); }
+
+/* the title, IDMachine_ROLE: IDM bright, achine quiet, _ROLE in cyan; x the left edge, or the centre if centre */
+static void ui_title(int32_t x, int32_t y, int32_t s, const char *role, int centre)
+{
+    int32_t n = 0;
+    while (role[n])
+        n++;
+    if (centre)
+        x -= ((10 + n) * 6 * s - s) / 2;
+    x = ui_textm(x, y, s, "IDM", K_INK);
+    x = ui_textm(x, y, s, "achine", K_MID);
+    x = ui_textm(x, y, s, "_", K_CYAN);
+    ui_text(x, y, s, role, K_CYAN);
+}
 
 /* v as digits, zero-padded to w (DEC 038: columns never jump) */
 static void ui_num(char *b, int32_t v, int32_t w)
