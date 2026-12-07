@@ -28,7 +28,7 @@
 #include "bank.c"
 
 #define IDM_ROLE "PULSE"
-#define IDM_VERSION "0.11 LFO"
+#define IDM_VERSION "0.12 MOTION"
 #define NTRACK 8
 #define MAXSTEPS 16
 #define NPAT 16                          /* patterns A1 .. D4 */
@@ -56,15 +56,32 @@ typedef struct {
         uint8_t shape, dest, mode, rsv;  /* SHAPE (LS_*), its destination (LD_*: 0 none), MODE (LM_*) */
         int8_t rate, depth;              /* RATE: 0 a bar, -4 (16 bars) .. 5 (1/32), 6.. free (0.1 .. 20 Hz); -63..63 */
     } lfo[2];
-    uint8_t future[192];                 /* room for what comes (FX sends), 0 its default: no conversion then */
+    int8_t pan, width;                   /* PAN (0.12): -64 left .. 63 right; WIDTH -64 mono .. 63 twice (0: as it is) */
+    uint8_t future[190];                 /* room for what comes (FX sends), 0 its default: no conversion then */
 } track_t;
 enum { LS_SINE, LS_TRI, LS_SAWUP, LS_SAWDN, LS_SQUARE, LS_SH, LS_DRIFT, NSHAPE };
 enum { LM_FREE, LM_RETRIG, LM_ONCE, NLMODE };
 enum { LD_OFF, LD_K1, LD_K2, LD_K3, LD_K4, LD_PITCH, LD_VOL, LD_CHANCE, LD_CUT, LD_RES, LD_DRIVE, LD_ATTACK, LD_DECAY,
-       LD_ENVF, LD_EQLO, LD_EQMID, LD_EQHI, LD_EQFREQ, LD_WARP, NDEST };
+       LD_ENVF, LD_EQLO, LD_EQMID, LD_EQHI, LD_EQFREQ, LD_WARP, LD_STEPS, LD_FILL, LD_SPEED, LD_PAN, LD_WIDTH, NDEST };
 #define LFO_RATE_MIN (-4)
 #define LFO_RATE_MAX 15
+/* the order DEST turns through: the sound, ENV's chain, the stereo field, then the ring */
+static const uint8_t DEST_ORDER[NDEST] = {LD_OFF, LD_K1, LD_K2, LD_K3, LD_K4, LD_PITCH, LD_VOL, LD_CHANCE, LD_ATTACK,
+                                          LD_DECAY, LD_ENVF, LD_CUT, LD_RES, LD_DRIVE, LD_EQLO, LD_EQMID, LD_EQHI,
+                                          LD_EQFREQ, LD_PAN, LD_WIDTH, LD_WARP, LD_STEPS, LD_FILL, LD_SPEED};
+static uint32_t idm_dest_pos(uint32_t d)
+{
+    uint32_t i;
+    for (i = 0; i < NDEST; i++)
+        if (DEST_ORDER[i] == d)
+            return i;
+    return 0;
+}
 static volatile float lfo_mod[NTRACK][NDEST];   /* what the LFOs send each destination now, -1..1 (the LFOs, below) */
+/* each ring as it plays: its STEPS, SPEED and hits with the LFOs on them (the track's own, with none); SPEED changes
+ * at a bar line where its new turn starts, STEPS at the end of a turn, FILL at once (the clock, below) */
+static volatile uint8_t trk_steps[NTRACK], trk_speed[NTRACK];
+static volatile uint16_t trk_hitsnow[NTRACK];
 static uint8_t idm_mod7(int32_t v, float m, float span, int32_t lo, int32_t hi)   /* v moved by m (-1..1) of span */
 {
     return (uint8_t)clamp(v + (int32_t)(m * span + (m >= 0.0f ? 0.5f : -0.5f)), lo, hi);
@@ -281,23 +298,24 @@ static uint16_t idm_euclid(uint32_t fill, uint32_t steps)          /* fill hits 
 }
 
 /* where step k sits on its ring, 0..1 of a turn: even spacing bent by WARP (and the GROOVE macro), maybe snapped */
-static float idm_step_at(const track_t *s, uint32_t k)
+static float idm_step_at(uint32_t ti, uint32_t k)   /* (a live track: its ring as it plays) */
 {
-    float x = (float)k / (float)s->steps;
+    const track_t *s = &set.trk[ti];
+    uint32_t n = trk_steps[ti] ? trk_steps[ti] : s->steps, sp = trk_speed[ti];
+    float x = (float)k / (float)n;
     uint32_t off = s->st[k % MAXSTEPS][SF_OFFSET] != KNOB_FREE ? s->st[k % MAXSTEPS][SF_OFFSET] : s->offset;
-    uint32_t ti = (uint32_t)(s - set.trk);
-    float w = ((float)(ti < NTRACK ? idm_mod7(s->warp, lfo_mod[ti][LD_WARP], 64.0f, 0, 127) : s->warp) - 64.0f) / 64.0f * 0.85f
+    float w = ((float)idm_mod7(s->warp, lfo_mod[ti][LD_WARP], 64.0f, 0, 127) - 64.0f) / 64.0f * 0.85f
               + ((float)set.groove - 64.0f) / 64.0f * 0.5f;
     w = fm_clampf(w, -0.92f, 0.92f);
     x += w * fm_sin_turns(x) * 0.15915494f;                  /* x + w sin(2 pi x) / (2 pi): still in order */
     if (s->snap) {                                            /* to the 32nds this ring's turn spans */
-        float g = fm_floorf(32.0f * (float)SPEED_Q[s->speed] / (float)SPEED_P[s->speed] + 0.5f);
+        float g = fm_floorf(32.0f * (float)SPEED_Q[sp] / (float)SPEED_P[sp] + 0.5f);
         x = fm_floorf(x * g + 0.5f) / g;
         if (x >= 1.0f)
             x -= 1.0f;
     }
     if (off != 64u) {                    /* OFFSET: early or late, up to half a step (after the snap) */
-        x += ((float)off - 64.0f) / 64.0f * 0.5f / (float)s->steps;
+        x += ((float)off - 64.0f) / 64.0f * 0.5f / (float)n;
         x -= fm_floorf(x);
     }
     return x;
@@ -340,10 +358,60 @@ static float idm_swung(float b)          /* real time in the bar to musical time
 
 static float idm_ring_phase(uint32_t t, uint32_t bar, float frac)   /* its turn: P/Q turns a bar, exact */
 {
-    const track_t *s = &set.trk[t];
-    uint32_t p = SPEED_P[s->speed], q = SPEED_Q[s->speed];
+    uint32_t p = SPEED_P[trk_speed[t]], q = SPEED_Q[trk_speed[t]];
     float ph = ((float)(p * (bar % q)) + (float)p * frac) / (float)q;
     return ph - fm_floorf(ph);
+}
+
+static int idm_lfo_on(uint32_t t, uint32_t d)   /* an LFO of track t's reaches d */
+{
+    const track_t *s = &set.trk[t];
+    return (s->lfo[0].dest == d && s->lfo[0].depth) || (s->lfo[1].dest == d && s->lfo[1].depth);
+}
+static int32_t idm_round(float x) { return (int32_t)(x + (x >= 0.0f ? 0.5f : -0.5f)); }
+static uint32_t idm_speed_to(uint32_t t)  { return (uint32_t)clamp((int32_t)set.trk[t].speed + idm_round(lfo_mod[t][LD_SPEED] * 5.0f), 0, NSPEED - 1); }
+static uint32_t idm_steps_to(uint32_t t)  { return (uint32_t)clamp((int32_t)set.trk[t].steps + idm_round(lfo_mod[t][LD_STEPS] * 8.0f), 1, MAXSTEPS); }
+
+/* FILL under an LFO: the pattern with hits added among its rests, or taken from its hits, evenly either way (the
+ * first kept), so the pattern you wrote is what it swings around */
+static uint16_t idm_fill_to(uint16_t h, uint32_t n, uint32_t want)
+{
+    uint32_t have = idm_count(h), i, m = 0;
+    uint8_t pos[MAXSTEPS];
+    uint16_t sel, out;
+    if (want == have)
+        return h;
+    for (i = 0; i < n; i++)
+        if ((h >> i & 1u) == (want < have ? 1u : 0u))
+            pos[m++] = (uint8_t)i;
+    if (want > have) {
+        sel = idm_euclid(want - have, m);
+        out = h;
+    } else {
+        sel = idm_euclid(want, m);
+        out = 0;
+    }
+    for (i = 0; i < m; i++)
+        if (sel >> i & 1u)
+            out |= (uint16_t)(1u << pos[i]);
+    return out;
+}
+static void idm_hits_live(uint32_t t)
+{
+    const track_t *s = &set.trk[t];
+    uint32_t n = trk_steps[t];
+    uint16_t h = (uint16_t)(s->hits & idm_mask(n));
+    if (idm_lfo_on(t, LD_FILL)) {
+        uint32_t have = idm_count(h);
+        h = idm_fill_to(h, n, (uint32_t)clamp((int32_t)have + idm_round(lfo_mod[t][LD_FILL] * (float)n), 0, (int32_t)n));
+    }
+    trk_hitsnow[t] = h;
+}
+static void idm_seq_idle(uint32_t t)     /* stopped: the rings as the LFOs have them now */
+{
+    trk_speed[t] = (uint8_t)idm_speed_to(t);
+    trk_steps[t] = (uint8_t)idm_steps_to(t);
+    idm_hits_live(t);
 }
 
 static int idm_audible(uint32_t t)
@@ -496,7 +564,8 @@ static void idm_lfo_step(uint32_t t, uint32_t j, uint32_t n)
     float ph = lfo_ph[t][j], was = ph;
     if (rate <= 5 && s->lfo[j].mode == LM_FREE) {   /* synced, free-running: locked to the bar */
         float bars = fm_exp2f((float)-rate);
-        ph = playing ? ((float)bar_n - 1.0f + bar_frac) / bars : ph;
+        ph = playing ? ((float)bar_n - 1.0f + bar_frac + (float)n * (float)set.bpm / (SR * 240.0f)) / bars : ph;
+        /* (where the bar will be at the chunk's end: a hit on the downbeat hears the new half of a square) */
         ph -= fm_floorf(ph);
     } else if (n) {
         float hz = rate <= 5 ? (float)set.bpm / 240.0f / fm_exp2f((float)-rate) : LFO_HZ[clamp(rate - 6, 0, 9)];
@@ -585,7 +654,7 @@ static void idm_fire(uint32_t t, uint32_t k, float x, int32_t loop)
         if (n > 1u) {                    /* RATCHET: the rest of the step's n hits, spaced through it */
             r->n = (uint8_t)n;
             r->left = (uint8_t)(n - 1u);
-            r->iv = 1.0f / (float)(s->steps * n);
+            r->iv = 1.0f / (float)(trk_steps[t] * n);
             r->at = x + r->iv;
             r->snd = (uint16_t)snd;
             r->note = (int16_t)note;
@@ -721,8 +790,7 @@ static int idm_save_all(void)            /* SAVE: the settings, and each bank of
 
 static int32_t idm_loop(uint32_t t, uint32_t bar, float frac)   /* which turn of its ring, since PLAY (from 0) */
 {
-    const track_t *s = &set.trk[t];
-    float turns = ((float)SPEED_P[s->speed] * ((float)bar - 1.0f + frac)) / (float)SPEED_Q[s->speed];
+    float turns = ((float)SPEED_P[trk_speed[t]] * ((float)bar - 1.0f + frac)) / (float)SPEED_Q[trk_speed[t]];
     return turns < 0.0f ? -1 : (int32_t)turns;
 }
 
@@ -751,19 +819,44 @@ static void idm_clock_chunk(uint32_t n)  /* audio interrupt: n samples on; fire 
     m1 = idm_swung(f1);
     for (t = 0; t < NTRACK; t++) {
         track_t *s = &set.trk[t];
-        float a = idm_ring_phase(t, b0, m0), z = idm_ring_phase(t, b1, m1);
-        int wrapped = z < a;
-        int32_t loop = idm_loop(t, b1, m1);  /* the turn z is in (bar 1 starts the first) */
+        float a = idm_ring_phase(t, b0, m0), z;
+        int wrapped;
+        int32_t loop;
+        if (!idm_lfo_on(t, LD_SPEED))
+            trk_speed[t] = s->speed;
+        else if (b1 != b0) {             /* SPEED under an LFO: at a bar line where the new speed's turn starts */
+            uint32_t sp = idm_speed_to(t);
+            if (b1 % SPEED_Q[sp] == 0u)
+                trk_speed[t] = (uint8_t)sp;
+        }
+        if (!idm_lfo_on(t, LD_STEPS))
+            trk_steps[t] = s->steps;
+        z = idm_ring_phase(t, b1, m1);
+        wrapped = z < a;
+        loop = idm_loop(t, b1, m1);      /* the turn z is in (bar 1 starts the first) */
         idm_ratchets(t, a, z, wrapped);
-        if (wrapped && s->arot != 4u && s->hits)   /* a full turn: AUTO-ROTATE turns the pattern */
-            idm_turn_trk(s, (int32_t)s->arot - 4);
-        for (k = 0; k < s->steps; k++) {
+        idm_hits_live(t);
+        if (wrapped) {                   /* the old turn's last hits, then the new turn */
+            for (k = 0; k < trk_steps[t]; k++)
+                if ((trk_hitsnow[t] >> k & 1u) && step_x[t][k] > a)
+                    idm_fire(t, k, step_x[t][k], loop - 1);
+            if (s->arot != 4u && s->hits)   /* a full turn: AUTO-ROTATE turns the pattern */
+                idm_turn_trk(s, (int32_t)s->arot - 4);
+            if (idm_lfo_on(t, LD_STEPS) && trk_steps[t] != idm_steps_to(t))
+                trk_steps[t] = (uint8_t)idm_steps_to(t);   /* STEPS under an LFO: at the end of a turn */
+            idm_hits_live(t);
+            for (k = 0; k < trk_steps[t]; k++)
+                if (trk_hitsnow[t] >> k & 1u)
+                    step_x[t][k] = idm_step_at(t, k);
+            a = -1.0f;
+        }
+        for (k = 0; k < trk_steps[t]; k++) {
             float x;
-            if (!(s->hits >> k & 1u))
+            if (!(trk_hitsnow[t] >> k & 1u))
                 continue;
             x = step_x[t][k];
-            if (wrapped ? (x > a || x <= z) : (x > a && x <= z))
-                idm_fire(t, k, x, wrapped && x > a ? loop - 1 : loop);
+            if (x > a && x <= z)
+                idm_fire(t, k, x, loop);
         }
         trk_phase[t] = z;
     }
@@ -788,6 +881,7 @@ typedef struct {
     uint8_t stage;                       /* 0 off (silent), 1 attack, 2 hold, 3 decay, 4 open (no decay) */
     svf_t f[2], mid[2];
     float lo[2], hi[2];                  /* the EQ's shelves: one-pole low-passes */
+    float pan, wid;                      /* PAN, WIDTH as the last chunk ended them, -1..1 (0: centre, as it is) */
     uint32_t idle;                       /* chunks since its bus last had sound (long enough: the chain sleeps) */
 } chain_t;
 static chain_t chain[NTRACK];
@@ -804,7 +898,7 @@ static float idm_cut_hz_v(int32_t cut, int32_t envf, float env)   /* the filter'
 static float idm_cut_hz(const track_t *s, float env) { return idm_cut_hz_v(s->f_cut, s->env_f, env); }
 
 typedef struct {                         /* a track's ENV values as the chain plays them: the LFOs on them */
-    int32_t env_a, env_h, env_d, env_f, f_type, f_cut, f_res, f_drive, eq_lo, eq_mid, eq_hi, eq_freq;
+    int32_t env_a, env_h, env_d, env_f, f_type, f_cut, f_res, f_drive, eq_lo, eq_mid, eq_hi, eq_freq, pan, width;
 } chainv_t;
 static chainv_t idm_chainv(uint32_t t)
 {
@@ -823,6 +917,8 @@ static chainv_t idm_chainv(uint32_t t)
     v.eq_mid = clamp(s->eq_mid + (int32_t)(m[LD_EQMID] * 63.0f), -63, 63);
     v.eq_hi = clamp(s->eq_hi + (int32_t)(m[LD_EQHI] * 63.0f), -63, 63);
     v.eq_freq = clamp(s->eq_freq + (int32_t)(m[LD_EQFREQ] * 64.0f), -64, 63);
+    v.pan = clamp(s->pan + (int32_t)(m[LD_PAN] * 64.0f), -64, 63);
+    v.width = clamp(s->width + (int32_t)(m[LD_WIDTH] * 64.0f), -64, 63);
     return v;
 }
 static float idm_eq_gain(int32_t v) { return fm_exp2f((float)v / 63.0f * 1.993f); }   /* -63..63: -12..+12 dB */
@@ -867,6 +963,9 @@ static void idm_chain(uint32_t t, float *ol, float *or, uint32_t n)   /* track t
         float lo0 = c->lo[0], lo1 = c->lo[1], hi0 = c->hi[0], hi1 = c->hi[1];
         int drive = s->f_drive != 0, filt = s->f_type != 0, elo = s->eq_lo != 0, emid = s->eq_mid != 0, ehi = s->eq_hi != 0;
         uint32_t ft = s->f_type;
+        float p0 = c->pan, w0 = c->wid, p1 = (float)s->pan / 64.0f, w1 = (float)s->width / 64.0f;
+        float dp = (p1 - p0) / (float)n, dw = (w1 - w0) / (float)n;   /* (a chunk's glide: no zipper) */
+        int field = p0 != 0.0f || p1 != 0.0f || w0 != 0.0f || w1 != 0.0f;
         (void)ch;
         if (env_on)                      /* the envelope, a sample at a time */
             for (i = 0; i < n; i++) {
@@ -945,6 +1044,15 @@ static void idm_chain(uint32_t t, float *ol, float *or, uint32_t n)   /* track t
                 x0 += ghi * (x0 - hi0);
                 x1 += ghi * (x1 - hi1);
             }
+            if (field) {                 /* WIDTH (mid and side), then PAN (a balance: the centre as it was) */
+                float mid, side;
+                p0 += dp;
+                w0 += dw;
+                mid = (x0 + x1) * 0.5f;
+                side = (x0 - x1) * 0.5f * (1.0f + w0);
+                x0 = (mid + side) * (p0 > 0.0f ? 1.0f - p0 : 1.0f);
+                x1 = (mid - side) * (p0 < 0.0f ? 1.0f + p0 : 1.0f);
+            }
             ol[i] += x0;
             or[i] += x1;
         }
@@ -952,6 +1060,8 @@ static void idm_chain(uint32_t t, float *ol, float *or, uint32_t n)   /* track t
         c->lo[1] = lo1;
         c->hi[0] = hi0;
         c->hi[1] = hi1;
+        c->pan = p1;
+        c->wid = w1;
     }
 }
 
@@ -967,9 +1077,9 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     if (playing) {                       /* the steps' places: the same all block */
         uint32_t t, k;
         for (t = 0; t < NTRACK; t++)
-            for (k = 0; k < set.trk[t].steps; k++)
-                if (set.trk[t].hits >> k & 1u)
-                    step_x[t][k] = idm_step_at(&set.trk[t], k);
+            for (k = 0; k < trk_steps[t]; k++)
+                if (trk_hitsnow[t] >> k & 1u)
+                    step_x[t][k] = idm_step_at(t, k);
     }
     for (c = 0; c < n; c += CHUNK) {     /* the clock and the voices, a chunk at a time: hits land within 0.7 ms */
         uint32_t m = n - c < CHUNK ? n - c : CHUNK, b, j;
@@ -979,6 +1089,8 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
                 idm_lfo_step(b, 1, m);
             }
             idm_lfo_sum(b);
+            if (!playing)
+                idm_seq_idle(b);
         }
         if (playing)
             idm_clock_chunk(m);
@@ -1279,11 +1391,11 @@ enum { GP_MIDI, GP_AUDIO, GP_ABOUT, GP_HELP };   /* GLO's pages: these, then the
 enum { HP_ORBITS, HP_CLOCK, HP_MIXER, HP_CHANCE, HP_SONG, NHOME };
 enum { SP_PATTERN, SP_MOTION, NSEQ };
 enum { EP_SOUND, EP_TRIG, EP_TIME, NEDIT };
-enum { NP_AMP, NP_FILTER, NP_EQ, NENV };
+enum { NP_AMP, NP_FILTER, NP_EQ, NP_PAN, NENV };
 static const uint8_t NPAGE[NCTX] = {NHOME, NSEQ, NEDIT, GP_HELP + NHELP, NENV, 2};
 static const char *const PAGE_NAME[NCTX][GP_HELP + NHELP] = {
     {"ORBITS", "CLOCK", "MIXER", "CHANCE", "SONG"}, {"PATTERN", "MOTION"}, {"SOUND", "TRIG", "TIME"},
-    {"MIDI", "AUDIO", "ABOUT", "BASICS", "SOUNDS", "STEPS", "PATTERNS", "SONG", "ENV", "LFO"}, {"AMP", "FILTER", "EQ"},
+    {"MIDI", "AUDIO", "ABOUT", "BASICS", "SOUNDS", "STEPS", "PATTERNS", "SONG", "ENV", "LFO"}, {"AMP", "FILTER", "EQ", "PAN"},
     {"LFO 1", "LFO 2"}};
 static struct {
     uint32_t keys, btn, boot;
@@ -1445,6 +1557,11 @@ static void idm_env_turn(track_t *s, uint32_t page, uint32_t i, int32_t e)
             s->f_res = stepu(s->f_res, e, 2, 0, 127);
         else
             s->f_drive = stepu(s->f_drive, e, 2, 0, 127);
+    } else if (page == NP_PAN) {
+        if (i == 0u)
+            s->pan = stepi(s->pan, e, 2, -64, 63);
+        else if (i == 1u)
+            s->width = stepi(s->width, e, 2, -64, 63);
     } else {
         if (i == 0u)
             s->eq_lo = stepi(s->eq_lo, e, 3, -63, 63);
@@ -1489,7 +1606,7 @@ static void idm_knob(uint32_t i, int32_t e)
         else if (i == 2u)
             s->lfo[j].depth = stepi(s->lfo[j].depth, e, 2, -63, 63);
         else
-            s->lfo[j].dest = stepu(s->lfo[j].dest, e > 0 ? 1 : -1, 1, 0, NDEST - 1);
+            s->lfo[j].dest = DEST_ORDER[clamp((int32_t)idm_dest_pos(s->lfo[j].dest) + (e > 0 ? 1 : -1), 0, NDEST - 1)];
         set_dirty = 1;
         ui.knob_at = plat_ms();
         ui.knob_last = (int32_t)i;
@@ -1987,15 +2104,14 @@ static void idm_orbits(int32_t cx, int32_t cy, float scale, int32_t focus)
     cv_line(cx, cy, cx, cy + (int32_t)(100.0f * scale), K_DIM);        /* the gate */
     ui_disc(cx, cy + (int32_t)(100.0f * scale), (int32_t)(3.0f * scale) + 1, K_INK);
     for (t = 0; t < NTRACK; t++) {
-        const track_t *s = &set.trk[t];
         float r = (float)R[t] * scale, ph = trk_phase[t];
         int dim = focus >= 0 && t != focus, sel = t == (int32_t)set.sel && focus < 0;
         uint16_t col = idm_audible((uint32_t)t) ? trk_col((uint32_t)t) : K_DIM;
         ui_circle(cx, cy, (int32_t)r, sel ? K_CYAN : K_CYAN_DIM);
-        for (k = 0; k < s->steps; k++) {
+        for (k = 0; k < trk_steps[t]; k++) {   /* (the ring as it plays: the LFOs on STEPS and FILL) */
             int32_t x, y;
-            float a = idm_step_at(s, k) - ph + 0.5f;  /* 0.5: the gate is at the bottom */
-            int hit = s->hits >> k & 1u, flash = hit && trk_last[t] == (int8_t)k && trk_pulse[t] > 0.4f;
+            float a = idm_step_at((uint32_t)t, k) - ph + 0.5f;  /* 0.5: the gate is at the bottom */
+            int hit = trk_hitsnow[t] >> k & 1u, flash = hit && trk_last[t] == (int8_t)k && trk_pulse[t] > 0.4f;
             ui_polar(cx, cy, r, a, &x, &y);
             if (hit)
                 ui_disc(x, y, flash ? (int32_t)(4.0f * scale) + 1 : (int32_t)((sel || focus == t ? 3.0f : 2.0f) * scale),
@@ -2240,10 +2356,10 @@ static void idm_big_ring(int32_t cx, int32_t cy, int32_t r)
     cv_line(cx, cy, cx, cy + r + 10, K_DIM);
     ui_disc(cx, cy + r + 10, 3, K_INK);
     ui_circle(cx, cy, r, K_CYAN_DIM);
-    for (k = 0; k < s->steps; k++) {
+    for (k = 0; k < trk_steps[set.sel]; k++) {
         int32_t x, y, nx, ny;
-        float a = idm_step_at(s, k) - ph + 0.5f;
-        int hit = s->hits >> k & 1u, flash = hit && trk_last[set.sel] == (int8_t)k && trk_pulse[set.sel] > 0.4f;
+        float a = idm_step_at(set.sel, k) - ph + 0.5f;
+        int hit = trk_hitsnow[set.sel] >> k & 1u, flash = hit && trk_last[set.sel] == (int8_t)k && trk_pulse[set.sel] > 0.4f;
         char n[4];
         ui_polar(cx, cy, (float)r, a, &x, &y);
         ui_polar(cx, cy, (float)r + 11.0f, a, &nx, &ny);
@@ -2270,6 +2386,8 @@ static void idm_gauge4(const char *const *names, const char *const *vals, const 
     for (i = 0; i < 4u; i++) {
         int32_t gx = 32 + 58 * (int32_t)i;
         int l = lit(i);
+        if (!names[i][0])                /* (a knob the page doesn't use) */
+            continue;
         ui_gauge(gx, 200, 18, v[i], l ? K_INK : col, K_DIM);
         ui_text_c(gx, 197, 1, vals[i], l ? K_AMBER : K_INK);
         ui_text_c(gx, 225, 1, names[i], l ? K_INK : K_MID);
@@ -2282,15 +2400,17 @@ static void idm_seq_pattern(void)
     char a[8], b[8], c[8], d[8];
     const char *names[4] = {"STEPS", "FILL", "ROTATE", "WARP"}, *vals[4] = {a, b, c, d};
     float v[4];
+    uint32_t n = trk_steps[set.sel] ? trk_steps[set.sel] : s->steps, hn = idm_count(trk_hitsnow[set.sel]);
+    uint32_t wp = idm_mod7(s->warp, lfo_mod[set.sel][LD_WARP], 64.0f, 0, 127);   /* (as they play: the LFOs on them) */
     idm_big_ring(120, 96, 60);
-    ui_num(a, s->steps, 2);
-    ui_num(b, (int32_t)idm_count(s->hits), 2);
+    ui_num(a, (int32_t)n, 2);
+    ui_num(b, (int32_t)hn, 2);
     ui_num(c, s->rot, 2);
-    idm_signed(d, ((int32_t)s->warp - 64) * 100 / 64);
-    v[0] = (float)s->steps / 16.0f;
-    v[1] = (float)idm_count(s->hits) / (float)s->steps;
+    idm_signed(d, ((int32_t)wp - 64) * 100 / 64);
+    v[0] = (float)n / 16.0f;
+    v[1] = (float)hn / (float)n;
     v[2] = s->steps > 1u ? (float)s->rot / (float)(s->steps - 1u) : 0.0f;
-    v[3] = (float)s->warp / 127.0f;
+    v[3] = (float)wp / 127.0f;
     if (ui.step_held >= 0) {             /* a step held: what it plays, and how to change it */
         uint32_t w = (uint32_t)ui.step_held, lk = s->lock[w];
         char st[8] = {'S', 'T', 'E', 'P', ' ', 0, 0, 0};
@@ -2311,15 +2431,15 @@ static void idm_seq_motion(void)
     char b[8], c[8], line[28];
     const char *names[4] = {"SPEED", "TURN", "CHANCE", "SNAP"}, *vals[4];
     float v[4];
-    uint32_t q = SPEED_Q[s->speed], p = SPEED_P[s->speed], n;
+    uint32_t sp = trk_speed[set.sel], q = SPEED_Q[sp], p = SPEED_P[sp], n;   /* (SPEED as it plays) */
     idm_big_ring(120, 96, 60);
     idm_signed(b, (int32_t)s->arot - 4);
     idm_pct(c, s->chance);
-    vals[0] = SPEED_NAME[s->speed];
+    vals[0] = SPEED_NAME[sp];
     vals[1] = b;
     vals[2] = c;
     vals[3] = s->snap ? "ON" : "OFF";
-    v[0] = (float)s->speed / (float)(NSPEED - 1);
+    v[0] = (float)sp / (float)(NSPEED - 1);
     v[1] = (float)s->arot / 8.0f;
     v[2] = (float)s->chance / 127.0f;
     v[3] = s->snap ? 1.0f : 0.0f;
@@ -2412,9 +2532,13 @@ static void idm_edit_tt(uint32_t page)
     uint32_t snd = step ? (s->lock[w] ? s->lock[w] - 1u : s->sound) : s->sound;
     for (i = 0; i < 4u; i++)
         sv[i] = idm_sf(s, w, f0 + i);
-    if (!step && page == EP_TRIG)
+    if (!step && page == EP_TRIG) {      /* the track's: as they play, an LFO's sweep showing */
+        const volatile float *lm = lfo_mod[set.sel];
         sv[0] = 0;
-    note = step ? idm_step_note(s, w, snd) : (int32_t)s->note;
+        sv[1] = clamp((int32_t)((float)sv[1] * fm_clampf(1.0f + lm[LD_VOL], 0.0f, 2.0f) + 0.5f), 0, 127);
+        sv[2] = idm_mod7(sv[2], lm[LD_CHANCE], 127.0f, 0, 127);
+    }
+    note = step ? idm_step_note(s, w, snd) : (int32_t)s->note + idm_round(lfo_mod[set.sel][LD_PITCH] * 12.0f);
     if (step) {                          /* the left: the step on its ring, or the track's place on the map */
         char st[12] = {'S', 'T', 'E', 'P', ' ', 0, 0, 0, 0, 0, 0, 0};
         idm_big_ring(58, 90, 36);
@@ -2496,6 +2620,7 @@ static void idm_edit_sound(void)
     const char *vals[4] = {a[0], a[1], a[2], a[3]};
     float v[4];
     uint32_t i, n;
+    uint8_t kn[4];
     idm_orbits(58, 82, 0.5f, (int32_t)set.sel);
     ui_num(line, s->steps, 1);
     for (n = 0; line[n]; n++)
@@ -2515,14 +2640,16 @@ static void idm_edit_sound(void)
     ui_text(8, 146, 1, line, K_MID);
     ui_brackets(120, 28, 112, 112, 8, K_CYAN_DIM);
     fx_ramp = &bank_family(s->sound)->ramp;   /* EDIT: the form in its family's own gradient */
-    idm_sound_form(s->sound, s->knob, 176, 84, 42.0f, trk_pulse[set.sel], K_INK, K_BG);
+    for (i = 0; i < 4u; i++)             /* the knobs as they play: an LFO's sweep shows */
+        kn[i] = idm_mod7(s->knob[i], lfo_mod[set.sel][LD_K1 + i], 64.0f, 0, 127);
+    idm_sound_form(s->sound, kn, 176, 84, 42.0f, trk_pulse[set.sel], K_INK, K_BG);
     fx_ramp = 0;
     ui_text(126, 146, 1, SOUND[s->sound].name, col);
     ui_text_r(232, 146, 1, en->name, K_MID);
     ui_text(126, 158, 1, bank_family(s->sound)->name, K_DIM);
     for (i = 0; i < 4u; i++) {
-        ui_num(a[i], s->knob[i], 3);
-        v[i] = (float)s->knob[i] / 127.0f;
+        ui_num(a[i], kn[i], 3);
+        v[i] = (float)kn[i] / 127.0f;
     }
     idm_gauge4(en->knob, vals, v, col);
 }
@@ -2587,11 +2714,11 @@ static const char *const HELP[NHELP][10] = {
      "SEL+K4|RIGHT COPIES, LEFT CUTS", "SEL|SONG MODE ON, OFF", "PLAY|RUNS THE CHAIN, LOOPED",
      "|ON THE SONG PAGE: FROM", "|THE CURSOR", 0},
     {"AMP|ATTACK, HOLD, DECAY", "|DECAY OFF: THE SOUND'S OWN", "|ENV>FILT: OPENS THE FILTER", "FILTER|LP HP BP, CUTOFF, RESO",
-     "|DRIVE: INTO A SOFT CLIP", "EQ|LOW, MID, HIGH: 12 DB", "|MID FREQ: WHERE THE MID IS", "|THE TRACK'S, PER PATTERN",
-     0},
+     "|DRIVE: INTO A SOFT CLIP", "EQ|LOW, MID, HIGH: 12 DB", "|MID FREQ: WHERE THE MID IS", "PAN|PAN, WIDTH (0%: MONO)",
+     "|THE TRACK'S, PER PATTERN"},
     {"LFO 1, 2|TWO A TRACK (SELECT)", "SHAPE|SINE TRI SAWS SQUARE", "|S+H, DRIFT (SMOOTH RANDOM)",
-     "RATE|16 BARS TO 1/32, OR HZ", "DEPTH|EITHER WAY", "DEST|KNOBS, PITCH, VOLUME,", "|CHANCE, FILTER, ENV, EQ,", "|WARP",
-     "SEL|MODE: FREE, RETRIG, ONCE", 0},
+     "RATE|16 BARS TO 1/32, OR HZ", "DEPTH|EITHER WAY", "DEST|SOUND, ENV, EQ, PAN,", "|THE RING: WARP STEPS",
+     "|FILL SPEED (AT THE BAR)", "SEL|MODE: FREE, RETRIG, ONCE"},
 };
 
 static void idm_help(void)
@@ -2707,21 +2834,22 @@ static float idm_svf_mag(uint32_t type, float f, float fc, float k)   /* a 2-pol
 static void idm_env(void)
 {
     const track_t *s = cur();
+    const chainv_t lv = idm_chainv(set.sel), *m = &lv;   /* the values as they play: an LFO's sweep shows */
     uint32_t p = ui.page[CTX_ENV], i;
     uint16_t col = trk_col(set.sel);
     char a[4][10];
     const char *vals[4] = {a[0], a[1], a[2], a[3]};
     static const char *const NAMES[NENV][4] = {{"ATTACK", "HOLD", "DECAY", "ENV>FILT"}, {"TYPE", "CUTOFF", "RESO", "DRIVE"},
-                                               {"LOW", "MID", "HIGH", "MID FREQ"}};
+                                               {"LOW", "MID", "HIGH", "MID FREQ"}, {"PAN", "WIDTH", "", ""}};
     static const char *const TYPE[4] = {"OFF", "LP", "HP", "BP"};
     float v[4];
     int32_t gx0 = 8, gx1 = 232, gy0 = 40, gy1 = 168, gm = (gy0 + gy1) / 2, x, px = 0, py = 0;
     ui_text(8, 26, 1, SOUND[s->sound].name, col);
     cv_rect(gx0, gy1, gx1 - gx0, 1, K_FAINT);
     if (p == NP_AMP) {
-        float ta = idm_env_secs_a(s->env_a), th = idm_env_secs_h(s->env_h), td = s->env_d ? idm_env_secs_d(s->env_d) : 0.0f;
+        float ta = idm_env_secs_a(m->env_a), th = idm_env_secs_h(m->env_h), td = m->env_d ? idm_env_secs_d(m->env_d) : 0.0f;
         float span = fm_maxf(0.5f, (ta + th + td * 0.6f) * 1.15f), pxs = (float)(gx1 - gx0) / span;
-        if (!s->env_a && !s->env_d) {
+        if (!m->env_a && !m->env_d) {
             cv_rect(gx0, gy0 + 8, gx1 - gx0, 2, col);
             ui_text_c(120, gm, 1, "OFF: EACH SOUND AS IT IS", K_DIM);
         } else
@@ -2730,7 +2858,7 @@ static void idm_env(void)
                 int32_t y;
                 if (t < ta)
                     e = t / ta;
-                else if (t < ta + th || !s->env_d)
+                else if (t < ta + th || !m->env_d)
                     e = 1.0f;
                 else
                     e = fm_expf(-6.9f * (t - ta - th) / td);
@@ -2742,11 +2870,11 @@ static void idm_env(void)
                 px = x;
                 py = y;
             }
-        if (s->env_a || s->env_d)        /* where it is now */
+        if (m->env_a || m->env_d)        /* where it is now */
             cv_rect(gx1 - 4, gy1 - 4 - (int32_t)(chain[set.sel].env * (float)(gy1 - gy0 - 12)), 4, 3, K_AMBER);
         idm_secs(a[0], ta);
         idm_secs(a[1], th);
-        if (s->env_d)
+        if (m->env_d)
             idm_secs(a[2], td);
         else {
             a[2][0] = 'O';
@@ -2754,21 +2882,47 @@ static void idm_env(void)
             a[2][2] = 'F';
             a[2][3] = 0;
         }
-        idm_signed(a[3], s->env_f);
-        v[0] = (float)s->env_a / 127.0f;
-        v[1] = (float)s->env_h / 127.0f;
-        v[2] = (float)s->env_d / 127.0f;
-        v[3] = ((float)s->env_f + 64.0f) / 127.0f;
+        idm_signed(a[3], m->env_f);
+        v[0] = (float)m->env_a / 127.0f;
+        v[1] = (float)m->env_h / 127.0f;
+        v[2] = (float)m->env_d / 127.0f;
+        v[3] = ((float)m->env_f + 64.0f) / 127.0f;
+    } else if (p == NP_PAN) {            /* the stereo field: where the track sits, how wide, its hits as height */
+        int32_t cx = 120 + m->pan * 100 / 64, hw = 3 + (int32_t)(18.0f * (1.0f + (float)m->width / 64.0f));
+        int32_t x0 = cx - hw < 20 ? 20 : cx - hw, x1 = cx + hw > 220 ? 220 : cx + hw;
+        int32_t h = 6 + (int32_t)(trk_pulse[set.sel] * 40.0f);
+        ui_text(8, gm - 3, 1, "L", K_MID);
+        ui_text_r(232, gm - 3, 1, "R", K_MID);
+        cv_rect(20, gm, 200, 1, K_FAINT);
+        cv_rect(120, gm - 30, 1, 61, K_DIM);
+        cv_rect(x0, gm - h, x1 - x0 + 1, 2 * h + 1, col);
+        cv_rect(cx, gm - 52, 1, 105, K_AMBER);
+        if (m->pan == 0) {
+            a[0][0] = 'C';
+            a[0][1] = 0;
+        } else {
+            a[0][0] = m->pan < 0 ? 'L' : 'R';
+            ui_num(a[0] + 1, (m->pan < 0 ? -m->pan : m->pan) * 100 / 64, 1);
+        }
+        ui_num(a[1], 100 + m->width * 100 / 64, 1);
+        for (i = 0; a[1][i]; i++)
+            ;
+        a[1][i] = '%';
+        a[1][i + 1] = 0;
+        a[2][0] = a[3][0] = 0;
+        v[0] = ((float)m->pan + 64.0f) / 127.0f;
+        v[1] = ((float)m->width + 64.0f) / 127.0f;
+        v[2] = v[3] = 0.0f;
     } else {                             /* FILTER, EQ: the curve */
-        float fc = idm_cut_hz(s, 0.0f), k = 2.0f - 1.9f * (float)s->f_res / 127.0f;
-        float glo = idm_eq_gain(s->eq_lo) - 1.0f, gmid = idm_eq_gain(s->eq_mid) - 1.0f, ghi = idm_eq_gain(s->eq_hi) - 1.0f;
-        float fm = 1000.0f * fm_exp2f((float)s->eq_freq / 64.0f * 2.32f);
+        float fc = idm_cut_hz_v(m->f_cut, m->env_f, 0.0f), k = 2.0f - 1.9f * (float)m->f_res / 127.0f;
+        float glo = idm_eq_gain(m->eq_lo) - 1.0f, gmid = idm_eq_gain(m->eq_mid) - 1.0f, ghi = idm_eq_gain(m->eq_hi) - 1.0f;
+        float fm = 1000.0f * fm_exp2f((float)m->eq_freq / 64.0f * 2.32f);
         cv_rect(gx0, gm, gx1 - gx0, 1, K_FAINT);   /* 0 dB */
         for (x = 0; x <= gx1 - gx0; x += 2) {
             float f = 20.0f * fm_exp2f((float)x / (float)(gx1 - gx0) * 9.97f), g, db;
             int32_t y;
             if (p == NP_FILTER)
-                g = s->f_type ? idm_svf_mag(s->f_type, f, fc, k) : 1.0f;
+                g = m->f_type ? idm_svf_mag(m->f_type, f, fc, k) : 1.0f;
             else
                 g = (1.0f + glo * idm_svf_mag(1, f, 120.0f, 1.41f)) * (1.0f + gmid * idm_svf_mag(3, f, fm, 1.4f))
                     * (1.0f + ghi * idm_svf_mag(2, f, 6000.0f, 1.41f));
@@ -2782,28 +2936,28 @@ static void idm_env(void)
             py = y;
         }
         if (p == NP_FILTER) {
-            if (s->f_type)               /* the cutoff */
+            if (m->f_type)               /* the cutoff */
                 cv_rect(gx0 + (int32_t)(fm_log2f(fc / 20.0f) / 9.97f * (float)(gx1 - gx0)), gy0, 1, gy1 - gy0, K_AMBER);
             else
                 ui_text_c(120, gm - 14, 1, "OFF", K_DIM);
             for (i = 0; i < 4u; i++)
-                a[0][i] = TYPE[s->f_type][i];
+                a[0][i] = TYPE[m->f_type][i];
             idm_hz(a[1], fc);
-            ui_num(a[2], s->f_res, 3);
-            ui_num(a[3], s->f_drive, 3);
-            v[0] = (float)s->f_type / 3.0f;
-            v[1] = (float)s->f_cut / 127.0f;
-            v[2] = (float)s->f_res / 127.0f;
-            v[3] = (float)s->f_drive / 127.0f;
+            ui_num(a[2], m->f_res, 3);
+            ui_num(a[3], m->f_drive, 3);
+            v[0] = (float)m->f_type / 3.0f;
+            v[1] = (float)m->f_cut / 127.0f;
+            v[2] = (float)m->f_res / 127.0f;
+            v[3] = (float)m->f_drive / 127.0f;
         } else {
-            idm_signed(a[0], (int32_t)s->eq_lo * 12 / 63);
-            idm_signed(a[1], (int32_t)s->eq_mid * 12 / 63);
-            idm_signed(a[2], (int32_t)s->eq_hi * 12 / 63);
+            idm_signed(a[0], (int32_t)m->eq_lo * 12 / 63);
+            idm_signed(a[1], (int32_t)m->eq_mid * 12 / 63);
+            idm_signed(a[2], (int32_t)m->eq_hi * 12 / 63);
             idm_hz(a[3], fm);
-            v[0] = ((float)s->eq_lo + 63.0f) / 126.0f;
-            v[1] = ((float)s->eq_mid + 63.0f) / 126.0f;
-            v[2] = ((float)s->eq_hi + 63.0f) / 126.0f;
-            v[3] = ((float)s->eq_freq + 64.0f) / 127.0f;
+            v[0] = ((float)m->eq_lo + 63.0f) / 126.0f;
+            v[1] = ((float)m->eq_mid + 63.0f) / 126.0f;
+            v[2] = ((float)m->eq_hi + 63.0f) / 126.0f;
+            v[3] = ((float)m->eq_freq + 64.0f) / 127.0f;
         }
         ui_text(gx0, gy1 + 3, 1, "20", K_DIM);
         ui_text_r(gx1, gy1 + 3, 1, "20K", K_DIM);
@@ -2813,7 +2967,8 @@ static void idm_env(void)
 
 static const char *const LFO_SHAPE[NSHAPE] = {"SINE", "TRI", "SAW UP", "SAW DN", "SQUARE", "S+H", "DRIFT"};
 static const char *const LFO_DEST[NDEST] = {"OFF", "K1", "K2", "K3", "K4", "PITCH", "VOLUME", "CHANCE", "CUTOFF", "RESO",
-                                            "DRIVE", "ATTACK", "DECAY", "ENV>F", "EQ LO", "EQ MID", "EQ HI", "EQ FRQ", "WARP"};
+                                            "DRIVE", "ATTACK", "DECAY", "ENV>F", "EQ LO", "EQ MID", "EQ HI", "EQ FRQ", "WARP",
+                                            "STEPS", "FILL", "SPEED", "PAN", "WIDTH"};
 static const char *const LFO_RATE[LFO_RATE_MAX - LFO_RATE_MIN + 1] = {
     "16 BAR", "8 BAR", "4 BAR", "2 BAR", "1 BAR", "1/2", "1/4", "1/8", "1/16", "1/32",
     "0.1HZ", "0.2HZ", "0.5HZ", "1HZ", "2HZ", "3HZ", "5HZ", "8HZ", "12HZ", "20HZ"};
@@ -2887,7 +3042,7 @@ static void idm_lfo_page(void)
     v[0] = (float)sh / (float)(NSHAPE - 1);
     v[1] = (float)(s->lfo[j].rate - LFO_RATE_MIN) / (float)(LFO_RATE_MAX - LFO_RATE_MIN);
     v[2] = ((float)s->lfo[j].depth + 63.0f) / 126.0f;
-    v[3] = (float)s->lfo[j].dest / (float)(NDEST - 1);
+    v[3] = (float)idm_dest_pos(s->lfo[j].dest) / (float)(NDEST - 1);
     idm_gauge4(NAMES, vals, v, col);
 }
 
@@ -3096,8 +3251,9 @@ void app_frame(void)
         ui.bars_done = bars_seen;
         idm_each_bar();
     }
-    for (i = 0; i < NTRACK; i++)
-        alive |= trk_pulse[i] > 0.02f;
+    for (i = 0; i < NTRACK; i++)         /* (a hit fading, or an LFO moving something the screen shows) */
+        alive |= trk_pulse[i] > 0.02f || (set.trk[i].lfo[0].depth && set.trk[i].lfo[0].dest)
+                 || (set.trk[i].lfo[1].depth && set.trk[i].lfo[1].dest);
     if (now - ui.boot < SPLASH_MS + 100u || playing || alive || (ui.msg_until && now >= ui.msg_until)
         || (ui.overlay_until && now >= ui.overlay_until))
         ui.redraw = 1;
@@ -3144,12 +3300,12 @@ int app_expect(const char *what, int *got)
         *got = s->f_cut;
     else if (!strcmp(what, "eqlo"))
         *got = s->eq_lo;
+    else if (!strcmp(what, "lfomod"))  /* what LFO 1 sends its destination now, x100 */
+        *got = (int)(lfo_mod[set.sel][s->lfo[0].dest < NDEST ? s->lfo[0].dest : 0] * 100.0f);
     else if (!strncmp(what, "lfo", 3)) {   /* lfoJF: LFO J's field F (0 shape, 1 rate, 2 depth, 3 dest, 4 mode) */
         uint32_t j = (uint32_t)atoi(what + 3) / 10u & 1u, f = (uint32_t)atoi(what + 3) % 10u;
         *got = f == 0u ? s->lfo[j].shape : f == 1u ? s->lfo[j].rate : f == 2u ? s->lfo[j].depth : f == 3u ? s->lfo[j].dest : s->lfo[j].mode;
-    } else if (!strcmp(what, "lfomod"))  /* what LFO 1 sends its destination now, x100 */
-        *got = (int)(lfo_mod[set.sel][s->lfo[0].dest < NDEST ? s->lfo[0].dest : 0] * 100.0f);
-    else if (!strcmp(what, "voices"))
+    } else if (!strcmp(what, "voices"))
         *got = (int)bank_voices();
     else if (!strcmp(what, "chin"))
         *got = set.ch_in;
@@ -3177,6 +3333,16 @@ int app_expect(const char *what, int *got)
         *got = s->sound / FAMSIZE;
     else if (!strncmp(what, "lock", 4))
         *got = s->lock[atoi(what + 4) & 15];
+    else if (!strcmp(what, "hitsnow"))  /* the ring as it plays (0.12: the LFOs on STEPS, FILL, SPEED) */
+        *got = (int)idm_count(trk_hitsnow[set.sel]);
+    else if (!strcmp(what, "stepsnow"))
+        *got = trk_steps[set.sel];
+    else if (!strcmp(what, "speednow"))
+        *got = trk_speed[set.sel];
+    else if (!strcmp(what, "pan"))
+        *got = s->pan;
+    else if (!strcmp(what, "width"))
+        *got = s->width;
     else if (!strcmp(what, "steps"))
         *got = s->steps;
     else if (!strcmp(what, "hits"))
