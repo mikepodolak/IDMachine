@@ -1,4 +1,4 @@
-# IDMachine PULSE: GLO. A tap opens Global (MIDI, AUDIO, ABOUT, then the help pages; SELECT turns them, GLO goes
+# IDMachine PULSE: GLO. A tap opens Global (SONGS, MIDI, AUDIO, ABOUT, then the help pages; SELECT turns them, GLO goes
 # back); held a second, the visualizer, which any button leaves (and that button does nothing else).
 wait 2400
 tap GLO
@@ -6,6 +6,10 @@ wait 30
 expect ctx 3
 expect page 0
 wait 100
+shot glo_songs.png
+spin SELECT 1
+wait 100
+expect page 1
 shot glo_midi.png
 spin K2 1
 expect chin 1

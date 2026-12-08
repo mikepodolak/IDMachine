@@ -33,15 +33,18 @@ jobs:
           python3 -m pip install Pillow
           sudo apt-get install -y -qq libfribidi0
       - name: Both roles in the host simulator
+        env:
+          IDM_NO_DEMO: "1"               # (the tests start from the plain tracks; firstboot.txt, below, without it)
         run: |
           for r in pulse scape; do
             ./build.sh $r --host
             mkdir -p out/$r
             $r/build/host/idmachine-${r}_host $r/tests/basic.txt out/$r
           done
-          for t in song steps glo trig env lfo motion fx punch; do   # PULSE: patterns and the song, a step's own sound, GLO, TRIG and TIME, the LFOs on the ring and PAN, the FX bus, a step's FX and PUNCH
+          for t in song steps glo trig env lfo motion fx punch songs; do   # PULSE: patterns and the song, a step's own sound, GLO, TRIG and TIME, the LFOs on the ring and PAN, the FX bus, a step's FX and PUNCH, the song slots
             pulse/build/host/idmachine-pulse_host pulse/tests/$t.txt out/pulse
           done
+          IDM_NO_DEMO= pulse/build/host/idmachine-pulse_host pulse/tests/firstboot.txt out/pulse   # a first start: the demo song
       - uses: actions/upload-artifact@v4
         with:
           name: host-screens-and-audio
@@ -143,7 +146,7 @@ jobs:
             $r/build/host/idmachine-${r}_host $r/tests/basic.txt _site/shots/$r
           done
           # the landing page's thumbnails: one named shot a role (fail here, not with a broken page)
-          pulse/build/host/idmachine-pulse_host pulse/tests/demo.txt _site/shots/pulse
+          IDM_NO_DEMO=1 pulse/build/host/idmachine-pulse_host pulse/tests/demo.txt _site/shots/pulse
           cp _site/shots/pulse/demo_orbits.png _site/shots/pulse/cover.png
           cp _site/shots/scape/overview.png _site/shots/scape/cover.png
           rm -f _site/shots/*/*.wav
