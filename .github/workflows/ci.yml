@@ -143,7 +143,7 @@ jobs:
             cp -r $r/build/emu _site/$r
             ./build.sh $r --host
             mkdir -p _site/shots/$r
-            $r/build/host/idmachine-${r}_host $r/tests/basic.txt _site/shots/$r
+            IDM_NO_DEMO=1 $r/build/host/idmachine-${r}_host $r/tests/basic.txt _site/shots/$r
           done
           # the landing page's thumbnails: one named shot a role (fail here, not with a broken page)
           IDM_NO_DEMO=1 pulse/build/host/idmachine-pulse_host pulse/tests/demo.txt _site/shots/pulse
