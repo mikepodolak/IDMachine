@@ -83,3 +83,42 @@ expect songsize 0
 spin K1 1
 wait 30
 shot songs_list.png
+spin K2 3
+wait 30
+shot songs_named.png
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+wait 30
+key w0 down 100
+wait 50
+key w0 up
+wait 50
+key w0 down 100
+wait 50
+key w0 up
+wait 100
+expect songslot 12
+expect steps 16
+expect bpm 128
+spin K1 1
+wait 30
+key w0 down 100
+wait 50
+key w0 up
+wait 50
+key w0 down 100
+wait 50
+key w0 up
+wait 100
+expect songslot 9
+expect bpm 100
+key w1 down 100
+wait 50
+key w1 up
+wait 60
+expect songslot 9
+shot songs_full.png
