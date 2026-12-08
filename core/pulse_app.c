@@ -29,7 +29,7 @@
 #include "fxbus.c"
 
 #define IDM_ROLE "PULSE"
-#define IDM_VERSION "0.14 PUNCH"
+#define IDM_VERSION "0.15 PUNCH16"
 #define NTRACK 8
 #define MAXSTEPS 16
 #define NPAT 16                          /* patterns A1 .. D4 */
@@ -1212,6 +1212,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         {
             pk_par_t pp;
             pp.bar_frames = 240.0f / (float)set.bpm * SR;
+            pp.bar_pos = playing ? bar_frac : -1.0f;
             pp.sweep = pp.bar_frames / SR * 0.25f * (float)(1u << (set.pk_sweep >> 5));   /* 1/4, 1/2, 1, 2 bars */
             pp.reso = 1.4f - (float)set.pk_reso / 127.0f * 1.25f;
             pp.crush = (float)set.pk_crush / 127.0f;
@@ -2980,9 +2981,9 @@ static const char *const HELP[NHELP][10] = {
     {"LFO 1, 2|TWO A TRACK (SELECT)", "SHAPE|SINE TRI SAWS SQUARE", "|S+H, DRIFT (SMOOTH RANDOM)",
      "RATE|16 BARS TO 1/32, OR HZ", "DEPTH|EITHER WAY", "DEST|SOUND, ENV, EQ, PAN,", "|THE RING: WARP STEPS",
      "|FILL SPEED (AT THE BAR)", "SEL|MODE: FREE, RETRIG, ONCE"},
-    {"SEND|THE TRACK'S: INTO THE", "|DELAY, THE REVERB; CRUSH", "DELAY|TIME, FEEDBACK, TONE,", "|SPREAD (PING-PONG)",
-     "REVERB|SIZE, DECAY, DAMP, DLY>REV", "PUNCH|HOLD WHITE KEYS: REPEATS,", "|STOP, LP HP, CRUSH, THROW,",
-     "|WASH, FX ONLY", "EDIT FX|A STEP'S OWN SENDS, PAN"},
+    {"SEND|THE TRACK'S: INTO THE", "|DELAY, THE REVERB, CRUSH", "DELAY|TIME, FEEDBACK, TONE,", "|SPREAD (PING-PONG)",
+     "REVERB|SIZE, DECAY, DAMP, DLY>REV", "PUNCH|HOLD WHITE KEYS: REPEATS,", "|STOP LP HP CRUSH THROW WASH",
+     "|REVRS GATE OCTS WOBBL ROLL", "EDIT FX|A STEP'S OWN SENDS, PAN"},
 };
 
 static void idm_help(void)
@@ -3329,16 +3330,16 @@ static void idm_fx_page(void)
         v[3] = (float)set.dly_spread / 127.0f;
     } else if (p == FP_PUNCH) {          /* the keys: each its FX, lit while held */
         uint32_t h = punch_held;
-        static const char *const SW[4] = {"1/4 BAR", "1/2 BAR", "1 BAR", "2 BARS"};
+        static const char *const SW[4] = {"1/4", "1/2", "1BAR", "2BAR"};
         ui_text(8, 26, 1, "HOLD A WHITE KEY", K_MID);
-        for (i = 0; i < NPK; i++) {
-            int32_t cx = gx0 + 2 + (int32_t)(i % 4u) * 53, cy = gy0 + 6 + (int32_t)(i / 4u) * 40;
+        for (i = 0; i < NPK; i++) {      /* (the sixteen white keys, four by four, left to right) */
+            int32_t cx = gx0 + 2 + (int32_t)(i % 4u) * 53, cy = gy0 + 2 + (int32_t)(i / 4u) * 31;
             int on = (int)(h >> i & 1u);
-            char kn[4] = {'W', 0, 0, 0};
-            cv_rect(cx, cy, 49, 34, on ? col : K_FAINT);
-            ui_text_c(cx + 24, cy + 9, 1, PK_NAME[i], on ? K_BG : K_INK);
-            ui_num(kn + 1, (int32_t)i + 1, 1);
-            ui_text_c(cx + 24, cy + 22, 1, kn, on ? K_BG : K_DIM);
+            char kn[3] = {0, 0, 0};
+            cv_rect(cx, cy, 49, 28, on ? col : K_FAINT);
+            ui_text_c(cx + 24, cy + 6, 1, PK_NAME[i], on ? K_BG : K_INK);
+            ui_num(kn, (int32_t)i + 1, 1);
+            ui_text_c(cx + 24, cy + 17, 1, kn, on ? K_BG : K_DIM);
         }
         idm_scpy(a[0], SW[set.pk_sweep >> 5]);
         idm_pct(a[1], set.pk_reso);
