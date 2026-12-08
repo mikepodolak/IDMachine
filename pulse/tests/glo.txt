@@ -38,6 +38,9 @@ shot help_env.png
 spin SELECT 1
 wait 100
 shot help_lfo.png
+spin SELECT 1
+wait 100
+shot help_fx.png
 tap GLO
 wait 30
 expect ctx 0

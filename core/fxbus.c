@@ -183,27 +183,31 @@ static void fx_render(float *l, float *r, uint32_t n, const fx_par_t *p, int sen
 }
 
 /* ------------------------------------------------------------------------------------------------------- PUNCH --- *
- * PUNCH (0.14): FX played by hand over the whole mix, each on while its key is held (FX's last page, the white keys):
- * repeats of 1/8 .. 1/64 (the moment pressed, looped; another length while held re-cuts the same slice), a tape stop,
- * low- and high-pass sweeps, a crush, a delay throw and a reverb wash (the dry mix sent in, its tail left to ring when
- * let go), and FX ONLY (the dry mix out: the returns alone). Each comes in and goes out without a click. */
-enum { PK_R8, PK_R16, PK_R32, PK_R64, PK_STOP, PK_LP, PK_HP, PK_CRUSH, PK_THROW, PK_WASH, PK_FXONLY, NPK };
-static const char *const PK_NAME[NPK] = {"1/8", "1/16", "1/32", "1/64", "STOP", "LP", "HP", "CRUSH", "THROW", "WASH",
-                                         "FX ONLY"};
+ * PUNCH (0.14, all sixteen white keys 0.15): FX played by hand over the whole mix, each on while its key is held:
+ * repeats of 1/8 .. 1/64 (the moment pressed, looped; a shorter one while held re-cuts the same slice), a tape stop,
+ * low- and high-pass sweeps, a crush, a delay throw and a reverb wash (the dry mix sent in, its tail left to ring),
+ * REVERSE (the last 1/8 backwards), a 1/16 GATE, OCT DN and OCT UP (the last 1/8 at half and twice the speed), a
+ * WOBBLE (a low-pass swept each 1/8) and a ROLL (a repeat getting faster, 1/8 to 1/64). In and out without a click. */
+enum { PK_R8, PK_R16, PK_R32, PK_R64, PK_STOP, PK_LP, PK_HP, PK_CRUSH, PK_THROW, PK_WASH, PK_REV, PK_GATE, PK_OCTDN,
+       PK_OCTUP, PK_WOBBLE, PK_ROLL, NPK };
+static const char *const PK_NAME[NPK] = {"1/8",   "1/16", "1/32",  "1/64",   "STOP",   "LP",     "HP",  "CRUSH",
+                                         "THROW", "WASH", "REVRS", "GATE",   "OCT DN", "OCT UP", "WOBBL", "ROLL"};
 #define PUNCH_MAX 13230u                 /* 0.3 s each side at 44.1 kHz: 1/8 at 100 BPM (slower: half as long) */
 static int16_t pk_buf[2][PUNCH_MAX] PLAT_POOL;
 static volatile uint32_t punch_held;     /* the PUNCH keys held (bit PK_*): from the UI */
 
 typedef struct {                         /* what PUNCH is set to (the settings), once a block */
-    float bar_frames, sweep, reso, crush, throw_fb;
+    float bar_frames, bar_pos, sweep, reso, crush, throw_fb;   /* bar_pos: where in the bar (0..1), playing; else -1 */
 } pk_par_t;
 
+/* the modes of the buffer: the live mix (recorded), a slice looped (a repeat, ROLL, REVERSE, OCT DN, OCT UP), a stop */
+enum { PM_LIVE, PM_RPT, PM_STOP, PM_REV, PM_OCTDN, PM_OCTUP, PM_ROLL };
 static struct {
-    uint32_t w, mode, start, pos, len, capt, xf;   /* xf: samples left of a crossfade back to the live mix */
-    float r, sp, dec, lp, hp, dry, held_l, held_r, hph, xl, xr, ol, or;
+    uint32_t w, mode, start, len, capt, xf, laps;   /* xf: samples left of a crossfade from what was playing */
+    float pos, speed;                    /* in the slice: where (frames), how fast (1, -1, 0.5, 2) */
+    float r, sp, dec, lp, hp, gph, gate, held_l, held_r, hph, xl, xr, ol, or;
     svf_t f[2][2];
 } pk;
-enum { PM_LIVE, PM_RPT, PM_STOP };
 
 static float pk_rd(uint32_t ch, float p)  /* the buffer at p (frames, wrapping), linear */
 {
@@ -219,11 +223,10 @@ static float pk_rd(uint32_t ch, float p)  /* the buffer at p (frames, wrapping),
            * (1.0f / FX_DLY_Q);
 }
 
-/* before the FX bus: THROW and WASH send the dry mix in, FX ONLY takes it out (a 10 ms fade either way) */
+/* before the FX bus: THROW and WASH send the dry mix in */
 static void punch_pre(float *l, float *r, uint32_t n)
 {
     uint32_t h = punch_held, i;
-    float tgt = h >> PK_FXONLY & 1u ? 0.0f : 1.0f;
     int thr = (int)(h >> PK_THROW & 1u), wash = (int)(h >> PK_WASH & 1u);
     if (thr || wash) {
         for (i = 0; i < n; i++) {
@@ -235,62 +238,92 @@ static void punch_pre(float *l, float *r, uint32_t n)
         }
         fx_sent = 1;
     }
-    if (tgt != 1.0f || pk.dry != 1.0f)
-        for (i = 0; i < n; i++) {
-            pk.dry += (tgt - pk.dry) * 0.0023f;
-            if (tgt == 1.0f && pk.dry > 0.9995f)
-                pk.dry = 1.0f;
-            l[i] *= pk.dry;
-            r[i] *= pk.dry;
-        }
 }
 
-/* after it: the repeats or the tape stop (the buffer), then the sweeps, then the crush */
+static uint32_t pk_frames(float bar_frames, uint32_t div)   /* 1/div of a bar, in frames (halved till it fits) */
+{
+    float f = bar_frames / (float)div;
+    while (f > (float)(PUNCH_MAX - 4u))
+        f *= 0.5f;
+    return (uint32_t)f;
+}
+
+/* after it: the buffer (repeats, the slices, the stop), the gate, the sweeps and the wobble, then the crush */
 static void punch_post(float *l, float *r, uint32_t n, const pk_par_t *p)
 {
-    uint32_t h = punch_held, i, len = 0, mode;
-    float dt = (float)n / SR;
+    uint32_t h = punch_held, i, len = 0, mode = PM_LIVE;
+    float dt = (float)n / SR, g16 = 16.0f / p->bar_frames;
     int lp = (int)(h >> PK_LP & 1u), hp = (int)(h >> PK_HP & 1u), cr = (int)(h >> PK_CRUSH & 1u);
+    int gate = (int)(h >> PK_GATE & 1u), wob = (int)(h >> PK_WOBBLE & 1u);
     for (i = PK_R64 + 1u; i-- > PK_R8;)   /* the shortest repeat held wins */
         if (h >> i & 1u) {
-            float f = p->bar_frames / (float)(8u << (i - PK_R8));
-            while (f > (float)(PUNCH_MAX - 2u))
-                f *= 0.5f;
-            len = (uint32_t)f;
+            len = pk_frames(p->bar_frames, 8u << (i - PK_R8));
+            mode = PM_RPT;
             break;
         }
-    mode = h >> PK_STOP & 1u ? PM_STOP : len ? PM_RPT : PM_LIVE;
-    if (mode != pk.mode) {               /* a change: a repeat from now, a stop from now; to the live mix, a fade */
-        if (mode == PM_RPT) {
+    if (h >> PK_ROLL & 1u)
+        mode = PM_ROLL;
+    if (h >> PK_OCTUP & 1u)
+        mode = PM_OCTUP;
+    if (h >> PK_OCTDN & 1u)
+        mode = PM_OCTDN;
+    if (h >> PK_REV & 1u)
+        mode = PM_REV;
+    if (h >> PK_STOP & 1u)
+        mode = PM_STOP;
+    if (mode != pk.mode) {               /* a change: from now (a repeat, the roll), from the last 1/8 (the slices) */
+        uint32_t e = pk_frames(p->bar_frames, 8u);
+        pk.pos = 0.0f;
+        pk.speed = 1.0f;
+        pk.laps = 0;
+        if (mode == PM_RPT || mode == PM_ROLL) {
             pk.start = pk.w;
-            pk.pos = pk.capt = 0;
+            pk.capt = 0;
+            pk.len = mode == PM_ROLL ? e : len;
+        } else if (mode == PM_REV || mode == PM_OCTDN || mode == PM_OCTUP) {
+            pk.start = (pk.w + PUNCH_MAX - e) % PUNCH_MAX;
+            pk.capt = pk.len = e;
+            pk.speed = mode == PM_REV ? -1.0f : mode == PM_OCTDN ? 0.5f : 2.0f;
+            pk.pos = mode == PM_REV ? (float)e - 1.0f : 0.0f;
         } else if (mode == PM_STOP) {
             pk.r = (float)pk.w;
             pk.sp = 1.0f;
             pk.dec = 1.0f / (fm_minf(p->bar_frames * 0.5f, 0.55f * SR));
         }
-        if (mode == PM_LIVE || pk.mode != PM_LIVE)
-            pk.xf = 256u;
+        pk.xf = 256u;
         pk.mode = mode;
     }
     if (mode == PM_RPT)
         pk.len = len;
+    if (p->bar_pos >= 0.0f)              /* (the gate and the wobble on the beat, playing) */
+        pk.gph = p->bar_pos * 16.0f;
     for (i = 0; i < n; i++) {
         float x0 = l[i], x1 = r[i], y0 = x0, y1 = x1;
-        if (pk.mode == PM_RPT && pk.capt >= pk.len) {   /* looping the slice, its edges faded (a gate) */
-            uint32_t li = pk.pos % pk.len, at = (pk.start + li) % PUNCH_MAX;
-            float g = fm_minf(1.0f, fm_minf((float)li, (float)(pk.len - li)) * (1.0f / 48.0f));
-            y0 = (float)pk_buf[0][at] * (1.0f / FX_DLY_Q) * g;
-            y1 = (float)pk_buf[1][at] * (1.0f / FX_DLY_Q) * g;
-            pk.pos++;
-        } else {                         /* recording: always, but while a repeat loops */
+        int looping = pk.mode != PM_LIVE && pk.mode != PM_STOP && pk.capt >= pk.len;
+        if (looping) {                   /* a slice looped, at its speed, its edges faded (a gate) */
+            float e = fm_minf(pk.pos, (float)pk.len - pk.pos) * (1.0f / (48.0f * fm_fabsf(pk.speed)));
+            float g = fm_minf(1.0f, fm_maxf(0.0f, e));
+            y0 = pk_rd(0, (float)pk.start + pk.pos) * g;
+            y1 = pk_rd(1, (float)pk.start + pk.pos) * g;
+            pk.pos += pk.speed;
+            if (pk.pos >= (float)pk.len) {
+                pk.pos -= (float)pk.len;
+                if (pk.mode == PM_ROLL && ++pk.laps >= 2u && pk.len > (uint32_t)(p->bar_frames / 64.0f)) {
+                    pk.len /= 2u;        /* ROLL: every two, half as long */
+                    pk.laps = 0;
+                }
+            } else if (pk.pos < 0.0f)
+                pk.pos += (float)pk.len;
+        } else {                         /* recording: always, but while a slice loops */
             pk_buf[0][pk.w] = fx_q16(x0);
             pk_buf[1][pk.w] = fx_q16(x1);
             if (++pk.w >= PUNCH_MAX)
                 pk.w = 0;
-            if (pk.mode == PM_RPT) {
+            if (pk.mode == PM_RPT || pk.mode == PM_ROLL) {
                 pk.capt++;
-                pk.pos++;
+                pk.pos = (float)pk.capt;
+                if (pk.capt >= pk.len)
+                    pk.pos = 0.0f;
             } else if (pk.mode == PM_STOP) {   /* the tape slowing: read behind the writing, slower and slower */
                 float g = pk.sp < 0.25f ? pk.sp * 4.0f : 1.0f, lag = (float)pk.w - pk.r;
                 if (lag < 0.0f)
@@ -305,7 +338,16 @@ static void punch_post(float *l, float *r, uint32_t n, const pk_par_t *p)
                 pk.sp = pk.sp > pk.dec ? pk.sp - pk.dec : 0.0f;
             }
         }
-        if (pk.xf) {                     /* (a crossfade from what it was playing: held_* ) */
+        if (gate || pk.gate < 1.0f) {    /* GATE: open the first half of each 1/16 (2 ms edges) */
+            float ph = pk.gph - fm_floorf(pk.gph), tg = !gate || ph < 0.5f ? 1.0f : 0.0f;
+            pk.gate += (tg - pk.gate) * 0.012f;
+            if (!gate && pk.gate > 0.999f)
+                pk.gate = 1.0f;
+            y0 *= pk.gate;
+            y1 *= pk.gate;
+        }
+        pk.gph += g16;
+        if (pk.xf) {                     /* (a crossfade from what it was playing) */
             float a = (float)pk.xf / 256.0f;
             if (pk.xf == 256u) {
                 pk.xl = pk.ol;
@@ -320,15 +362,24 @@ static void punch_post(float *l, float *r, uint32_t n, const pk_par_t *p)
         l[i] = pk.ol = y0;
         r[i] = pk.or = y1;
     }
-    /* the sweeps: closing while held (SWEEP's time), opening in 80 ms when let go */
+    if (pk.gph > 4096.0f)
+        pk.gph -= 4096.0f;
+    /* the sweeps: closing while held (SWEEP's time), opening in 80 ms when let go; WOBBLE: a triangle each 1/8 */
     pk.lp = lp ? fm_minf(1.0f, pk.lp + dt / p->sweep) : fm_maxf(0.0f, pk.lp - dt / 0.08f);
     pk.hp = hp ? fm_minf(1.0f, pk.hp + dt / p->sweep) : fm_maxf(0.0f, pk.hp - dt / 0.08f);
-    if (pk.lp > 0.0f || pk.hp > 0.0f) {
-        svf_c_t cl = svf_coef(svf_g(18000.0f * fm_exp2f(-pk.lp * 6.9f)), p->reso);
-        svf_c_t ch = svf_coef(svf_g(20.0f * fm_exp2f(pk.hp * 8.3f)), p->reso);
+    if (pk.lp > 0.0f || pk.hp > 0.0f || wob) {
+        float closed = pk.lp, hz;
+        svf_c_t cl, ch;
+        if (wob) {
+            float t = pk.gph * 0.5f - fm_floorf(pk.gph * 0.5f);   /* (each 1/8: two 1/16s) */
+            closed = fm_maxf(closed, 0.25f + 0.6f * (t < 0.5f ? t * 2.0f : 2.0f - t * 2.0f));
+        }
+        hz = 18000.0f * fm_exp2f(-closed * 6.9f);
+        cl = svf_coef(svf_g(hz), p->reso);
+        ch = svf_coef(svf_g(20.0f * fm_exp2f(pk.hp * 8.3f)), p->reso);
         for (i = 0; i < n; i++) {
             float a = l[i], b = r[i];
-            if (pk.lp > 0.0f) {
+            if (closed > 0.0f) {
                 a = svf_tick(&pk.f[0][0], a, &cl).lp;
                 b = svf_tick(&pk.f[0][1], b, &cl).lp;
             }
