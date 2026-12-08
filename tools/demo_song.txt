@@ -1,0 +1,629 @@
+wait 2400
+tap HOME
+wait 60
+spin SELECT 1
+wait 30
+spin K1 -28
+wait 30
+wait 100
+tap EDIT
+wait 60
+spin SELECT 1
+wait 30
+wait 60
+tap SEQ
+wait 60
+spin PRESET -1
+wait 30
+wait 400
+spin K2 -8
+wait 30
+spin ALGO 1
+wait 30
+spin PRESET 1
+wait 30
+wait 400
+spin ALGO 1
+wait 30
+spin PRESET 34
+wait 30
+wait 400
+spin ALGO 1
+wait 30
+spin PRESET 38
+wait 30
+wait 400
+spin ALGO 1
+wait 30
+spin PRESET 14
+wait 30
+wait 400
+spin ALGO 1
+wait 30
+wait 400
+spin ALGO 1
+wait 30
+spin PRESET 2
+wait 30
+wait 400
+spin ALGO 1
+wait 30
+spin PRESET 7
+wait 30
+wait 400
+spin ALGO -1
+wait 30
+spin K1 -1
+wait 30
+spin K2 3
+wait 30
+spin K4 6
+wait 30
+spin ALGO -3
+wait 30
+spin K1 -15
+wait 30
+key w0 down 100
+wait 50
+key w0 up
+wait 30
+spin SELECT 1
+wait 30
+spin K1 -1
+spin K1 -1
+wait 30
+spin SELECT -1
+wait 30
+spin ALGO 1
+wait 30
+spin K1 11
+wait 30
+key w0 down 100
+wait 50
+key w0 up
+wait 30
+key w3 down 100
+wait 50
+key w3 up
+wait 30
+key w6 down 100
+wait 50
+key w6 up
+wait 30
+key w8 down 100
+wait 50
+key w8 up
+wait 30
+key w11 down 100
+wait 50
+key w11 up
+wait 30
+key w14 down 100
+wait 50
+key w14 up
+wait 30
+key w0 down 100
+wait 60
+tap EDIT
+wait 40
+key w0 up
+wait 40
+key 12 down 100
+wait 50
+key 12 up
+wait 40
+tap SEQ
+wait 60
+key w3 down 100
+wait 60
+tap EDIT
+wait 40
+key w3 up
+wait 40
+key 19 down 100
+wait 50
+key 19 up
+wait 40
+tap SEQ
+wait 60
+key w6 down 100
+wait 60
+tap EDIT
+wait 40
+key w6 up
+wait 40
+key 22 down 100
+wait 50
+key 22 up
+wait 40
+tap SEQ
+wait 60
+key w8 down 100
+wait 60
+tap EDIT
+wait 40
+key w8 up
+wait 40
+key 15 down 100
+wait 50
+key 15 up
+wait 40
+tap SEQ
+wait 60
+key w11 down 100
+wait 60
+tap EDIT
+wait 40
+key w11 up
+wait 40
+key 24 down 100
+wait 50
+key 24 up
+wait 40
+tap SEQ
+wait 60
+key w14 down 100
+wait 60
+tap EDIT
+wait 40
+key w14 up
+wait 40
+key 19 down 100
+wait 50
+key 19 up
+wait 40
+tap SEQ
+wait 60
+tap FX
+wait 60
+spin ALGO 2
+wait 30
+spin K1 30
+wait 30
+spin K2 10
+wait 30
+spin ALGO -2
+wait 30
+spin K1 14
+wait 30
+spin K2 22
+wait 30
+spin ALGO -1
+wait 30
+spin K2 40
+wait 30
+spin ALGO -2
+wait 30
+spin K2 24
+wait 30
+spin ALGO 4
+wait 30
+spin K1 8
+wait 30
+spin ALGO -3
+wait 30
+spin K1 20
+wait 30
+spin K3 44
+wait 30
+spin K4 30
+wait 30
+spin ALGO 5
+wait 30
+spin K2 30
+wait 30
+spin K3 30
+wait 30
+spin SELECT 1
+wait 30
+wait 60
+spin K3 -10
+wait 30
+spin K2 -5
+wait 30
+spin SELECT 1
+wait 30
+wait 60
+spin K1 10
+wait 30
+spin K2 6
+wait 30
+spin K4 14
+wait 30
+spin SELECT 1
+wait 30
+wait 60
+spin ALGO -1
+wait 30
+tap LFO
+wait 60
+spin K1 1
+wait 30
+spin K2 -1
+wait 30
+spin K3 20
+wait 30
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+wait 30
+tap ENV
+wait 60
+spin SELECT 3
+wait 30
+wait 60
+spin ALGO -1
+wait 30
+spin K1 10
+wait 30
+spin ALGO -3
+wait 30
+spin K1 -16
+wait 30
+tap EDIT
+wait 60
+spin ALGO 3
+wait 30
+spin K2 -12
+wait 30
+spin ALGO 1
+wait 30
+spin K2 -8
+wait 30
+spin ALGO -4
+wait 30
+spin K2 -14
+wait 30
+spin ALGO 1
+wait 30
+spin K2 -6
+wait 30
+tap SEQ
+wait 60
+spin ALGO -3
+wait 30
+tap HOME
+wait 60
+spin SELECT -1
+wait 30
+wait 60
+tap SEQ
+wait 60
+tap SEQ
+wait 60
+press SEL
+wait 30
+press HOME
+wait 30
+key w1 down 100
+wait 60
+key w1 up
+wait 30
+release HOME
+wait 30
+release SEL
+wait 60
+tap SEQ
+wait 60
+press HOME
+wait 30
+key w1 down 100
+wait 60
+key w1 up
+wait 30
+release HOME
+wait 60
+tap SEQ
+wait 60
+expect ctx 1
+expect pat 1
+key w0 down 100
+wait 50
+key w0 up
+wait 30
+key w7 down 100
+wait 50
+key w7 up
+wait 30
+key w10 down 100
+wait 50
+key w10 up
+wait 30
+key w13 down 100
+wait 50
+key w13 up
+wait 30
+spin ALGO 1
+wait 30
+key w4 down 100
+wait 50
+key w4 up
+wait 30
+key w12 down 100
+wait 50
+key w12 up
+wait 30
+spin ALGO 4
+wait 30
+spin K2 12
+wait 30
+spin K4 8
+wait 30
+spin SELECT 1
+wait 30
+spin K3 -18
+wait 30
+spin SELECT -1
+wait 30
+key w15 down 100
+wait 60
+tap EDIT
+wait 40
+key w15 up
+wait 40
+spin K4 1
+spin K4 1
+wait 30
+tap SEQ
+wait 60
+press SEL
+wait 30
+press HOME
+wait 30
+key w2 down 100
+wait 60
+key w2 up
+wait 30
+release HOME
+wait 30
+release SEL
+wait 60
+tap SEQ
+wait 60
+press HOME
+wait 30
+key w2 down 100
+wait 60
+key w2 up
+wait 30
+release HOME
+wait 60
+tap SEQ
+wait 60
+expect ctx 1
+expect pat 2
+spin ALGO -3
+wait 30
+spin K1 -9
+wait 30
+spin K2 2
+wait 30
+spin SELECT 1
+wait 30
+spin K1 1
+wait 30
+spin SELECT -1
+wait 30
+spin ALGO 5
+wait 30
+spin K1 9
+wait 30
+key w15 down 100
+wait 50
+key w15 up
+wait 30
+spin SELECT 1
+wait 30
+spin K3 -32
+wait 30
+spin SELECT -1
+wait 30
+spin ALGO -2
+wait 30
+key w7 down 100
+wait 60
+tap EDIT
+wait 40
+key w7 up
+wait 40
+spin K4 1
+spin K4 1
+spin K4 1
+wait 30
+tap SEQ
+wait 60
+press HOME
+wait 30
+key w0 down 100
+wait 60
+key w0 up
+wait 30
+release HOME
+wait 60
+tap SEQ
+wait 60
+expect ctx 1
+expect pat 0
+press SEL
+wait 30
+press HOME
+wait 30
+key w3 down 100
+wait 60
+key w3 up
+wait 30
+release HOME
+wait 30
+release SEL
+wait 60
+tap SEQ
+wait 60
+press HOME
+wait 30
+key w3 down 100
+wait 60
+key w3 up
+wait 30
+release HOME
+wait 60
+tap SEQ
+wait 60
+expect ctx 1
+expect pat 3
+spin ALGO -5
+wait 30
+key w0 down 100
+wait 50
+key w0 up
+wait 30
+spin ALGO 1
+wait 30
+key w12 down 100
+wait 50
+key w12 up
+wait 30
+tap FX
+wait 60
+spin SELECT -3
+wait 30
+wait 60
+expect page 0
+spin K2 30
+wait 30
+spin ALGO 3
+wait 30
+spin K2 14
+wait 30
+spin ALGO 2
+wait 30
+spin K2 20
+wait 30
+tap SEQ
+wait 60
+press HOME
+wait 30
+key w0 down 100
+wait 60
+key w0 up
+wait 30
+release HOME
+wait 60
+tap SEQ
+wait 60
+expect ctx 1
+expect pat 0
+spin ALGO -6
+wait 30
+tap HOME
+wait 60
+spin SELECT 4
+wait 30
+wait 60
+expect page 4
+key w0 down 100
+wait 60
+key w0 up
+wait 40
+key w1 down 100
+wait 60
+key w1 up
+wait 40
+key w2 down 100
+wait 60
+key w2 up
+wait 40
+key w3 down 100
+wait 60
+key w3 up
+wait 40
+key w1 down 100
+wait 60
+key w1 up
+wait 40
+key w2 down 100
+wait 60
+key w2 up
+wait 40
+key w0 down 100
+wait 60
+key w0 up
+wait 40
+expect songlen 7
+spin K1 -20
+wait 30
+spin K3 1
+wait 30
+spin K1 -20
+wait 30
+spin K1 1
+wait 30
+spin K3 3
+wait 30
+spin K1 -20
+wait 30
+spin K1 2
+wait 30
+spin K3 3
+wait 30
+spin K1 -20
+wait 30
+spin K1 3
+wait 30
+spin K3 1
+wait 30
+spin K1 -20
+wait 30
+spin K1 4
+wait 30
+spin K3 1
+wait 30
+spin K1 -20
+wait 30
+spin K1 5
+wait 30
+spin K3 1
+wait 30
+spin K1 -20
+wait 30
+spin K1 6
+wait 30
+tap SEL
+wait 60
+expect songon 1
+spin K1 -20
+wait 30
+spin SELECT -4
+wait 30
+wait 60
+tap GLO
+wait 80
+expect page 0
+key w1 down 100
+wait 50
+key w1 up
+wait 120
+expect songslot 1
+expect songdump 0
+tap GLO
+wait 60
+wav demo_song.wav
+tap PLAY
+wait 41500
+tap PLAY
+wait 4000
+wavstop

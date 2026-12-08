@@ -61,6 +61,9 @@ wait 1800
 tap PLAY
 wavstop
 tap GLO
+wait 30
+spin SELECT 1
+wait 30
 spin K1 1
 spin K3 1
 tap PLAY
@@ -76,6 +79,9 @@ expect lfo02 40
 expect lfo04 1
 expect lfo13 5
 tap GLO
+wait 30
+spin SELECT 1
+wait 30
 spin K2 1
 wait 2000
 expect voices 0

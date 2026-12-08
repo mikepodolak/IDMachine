@@ -1,0 +1,20 @@
+# IDMachine PULSE 0.16: a first start (nothing saved) loads the built-in demo song: four patterns, a chain of seven,
+# song mode on, 100 BPM; PLAY plays it. The SONGS page lists it as loaded. (Run without IDM_NO_DEMO.)
+wait 2400
+expect songslot 9
+expect songon 1
+expect songlen 7
+expect bpm 100
+expect pat 0
+shot firstboot.png
+wav firstboot.wav
+tap PLAY
+wait 6000
+expect pat 1
+shot firstboot_playing.png
+tap PLAY
+wavstop
+tap GLO
+wait 60
+expect page 0
+shot songs_demo.png
