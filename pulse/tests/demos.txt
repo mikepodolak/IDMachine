@@ -1,0 +1,96 @@
+# IDMachine PULSE 0.17: the built-in songs from GLO's SONGS page: each demo loads (its tempo, its chain), and INIT
+# the plain song after them. Recorded from the firmware's own data (demo_*.wav).
+wait 2400
+tap GLO
+wait 80
+expect page 0
+spin K1 -1
+spin K1 -1
+spin K1 -1
+wait 30
+key w0 down 100
+wait 50
+key w0 up
+wait 50
+key w0 down 100
+wait 50
+key w0 up
+wait 150
+expect songslot 9
+expect bpm 100
+expect songlen 7
+expect songon 1
+tap GLO
+wait 60
+wav demo_glasshouse.wav
+tap PLAY
+wait 40800
+tap PLAY
+wait 3500
+wavstop
+tap GLO
+wait 60
+spin K1 1
+wait 30
+key w0 down 100
+wait 50
+key w0 up
+wait 50
+key w0 down 100
+wait 50
+key w0 up
+wait 150
+expect songslot 10
+expect bpm 96
+expect songlen 5
+expect songon 1
+tap GLO
+wait 60
+wav demo_rhomboid.wav
+tap PLAY
+wait 40000
+tap PLAY
+wait 3500
+wavstop
+tap GLO
+wait 60
+spin K1 1
+wait 30
+key w0 down 100
+wait 50
+key w0 up
+wait 50
+key w0 down 100
+wait 50
+key w0 up
+wait 150
+expect songslot 11
+expect bpm 172
+expect songlen 6
+expect songon 1
+tap GLO
+wait 60
+wav demo_drillhex.wav
+tap PLAY
+wait 30697
+tap PLAY
+wait 3500
+wavstop
+tap GLO
+wait 60
+spin K1 -1
+spin K1 -1
+spin K1 -1
+wait 30
+key w0 down 100
+wait 50
+key w0 up
+wait 50
+key w0 down 100
+wait 50
+key w0 up
+wait 150
+expect songslot 12
+expect bpm 128
+expect songon 0
+shot songs_init.png
