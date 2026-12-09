@@ -34,7 +34,7 @@
 #endif
 
 #define IDM_ROLE "PULSE"
-#define IDM_VERSION "0.17 DEMOS"
+#define IDM_VERSION "0.18 MASTER"
 #define NTRACK 8
 #define MAXSTEPS 16
 #define NPAT 16                          /* patterns A1 .. D4 */
@@ -1154,6 +1154,16 @@ static void idm_chain(uint32_t t, float *ol, float *or, float *sd, float *sr, ui
     }
 }
 
+static float lim_g = 1.0f;               /* the master limiter's gain now */
+static float idm_soft(float x)           /* straight to 0.8, then bending to 0.98 (only a limiter's slip gets there) */
+{
+    float a = fm_fabsf(x), y;
+    if (a <= 0.8f)
+        return x;
+    y = 0.8f + 0.18f * fm_tanhf((a - 0.8f) / 0.18f);
+    return x < 0.0f ? -y : y;
+}
+
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
     uint32_t i, c;
@@ -1240,8 +1250,30 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
             l = svf_tick(&master_f[0], l, &mf).lp;
             r = svf_tick(&master_f[1], r, &mf).lp;
         }
-        l = fm_tanhf(l * 1.6f);
-        r = fm_tanhf(r * 1.6f);
+#ifdef PLAT_HOST
+        {                                /* (the simulator: how hard the mix drives the master, for the tests) */
+            extern float host_pre_pk, host_pre_over, host_post_over;
+            float a = fm_fabsf(l) > fm_fabsf(r) ? fm_fabsf(l) : fm_fabsf(r);
+            host_pre_pk = a > host_pre_pk ? a : host_pre_pk;
+            host_pre_over += a * 1.6f > 0.9f ? 1.0f : 0.0f;
+        }
+#endif
+        {                                /* the master (0.18): a little drive, a limiter, a soft clip for its slip */
+            float a, k;
+            l *= 1.25f;
+            r *= 1.25f;
+            a = fm_fabsf(l) > fm_fabsf(r) ? fm_fabsf(l) : fm_fabsf(r);
+            k = a > 0.72f ? 0.72f / a : 1.0f;   /* (the gain that would keep it at 0.72) */
+            lim_g += (k - lim_g) * (k < lim_g ? 0.35f : 0.00025f);   /* (down at once, back in ~90 ms) */
+            l = idm_soft(l * lim_g);
+            r = idm_soft(r * lim_g);
+#ifdef PLAT_HOST
+            {
+                extern float host_post_over;
+                host_post_over += fm_fabsf(l) > 0.8f || fm_fabsf(r) > 0.8f ? 1.0f : 0.0f;
+            }
+#endif
+        }
         if (fm_fabsf(l) > out_peak[0])
             out_peak[0] = fm_fabsf(l);
         if (fm_fabsf(r) > out_peak[1])
@@ -4054,6 +4086,7 @@ void app_frame(void)
 }
 
 #ifdef PLAT_HOST
+float host_pre_pk, host_pre_over, host_post_over;
 int app_expect(const char *what, int *got)
 {
     const track_t *s = cur();
@@ -4142,6 +4175,15 @@ int app_expect(const char *what, int *got)
         if (f)
             fclose(f);
         *got = (int)n;
+    } else if (!strcmp(what, "prepk")) {   /* the mix into the master since the last: its peak x100 (resets) */
+        *got = (int)(host_pre_pk * 100.0f);
+        host_pre_pk = 0.0f;
+    } else if (!strcmp(what, "preover")) {   /* samples it drove the master past 0.9 (of 1), since the last (resets) */
+        *got = (int)host_pre_over;
+        host_pre_over = 0.0f;
+    } else if (!strcmp(what, "postover")) {  /* samples past the limiter into the soft clip, since the last (resets) */
+        *got = (int)host_post_over;
+        host_post_over = 0.0f;
     } else if (!strcmp(what, "punch"))    /* PUNCH (0.14): the keys held (bits), its mode (0 live, 1 repeat, 2 stop) */
         *got = (int)punch_held;
     else if (!strcmp(what, "pkmode"))
