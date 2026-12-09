@@ -9,6 +9,7 @@
 #define APP_SPLASH_RGB RGB(5, 6, 7)
 #define APP_BLOCK 256u                   /* frames per audio block: 5.8 ms at 44.1 kHz */
 #define APP_CANVAS_PX (240u * 96u)       /* the screen drawn in bands of 96 rows (core/ui.c UI_BAND) */
+#define APP_USB_HOST_NAME                /* PADS (0.20): the controller named on GLO MIDI */
 #define APP_TOUCH                        /* velocity from the keys (lib/touch.h) */
 
 #define NSONG 8                          /* the song slots (0.16), each up to SONG_PARTS objects */

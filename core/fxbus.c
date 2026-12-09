@@ -194,7 +194,9 @@ static const char *const PK_NAME[NPK] = {"1/8",   "1/16", "1/32",  "1/64",   "ST
                                          "THROW", "WASH", "REVRS", "GATE",   "OCT DN", "OCT UP", "WOBBL", "ROLL"};
 #define PUNCH_MAX 13230u                 /* 0.3 s each side at 44.1 kHz: 1/8 at 100 BPM (slower: half as long) */
 static int16_t pk_buf[2][PUNCH_MAX] PLAT_POOL;
-static volatile uint32_t punch_held;     /* the PUNCH keys held (bit PK_*): from the UI */
+static volatile uint32_t punch_held;     /* the PUNCH keys held (bit PK_*): from the UI, the keys' and the pads' */
+static uint32_t punch_ui, punch_midi;    /* (the keys', the pads') */
+static volatile uint8_t pk_pr[NPK];      /* a pad's pressure, 1 + 0..127 (0: none came: the sweep in its own time) */
 
 typedef struct {                         /* what PUNCH is set to (the settings), once a block */
     float bar_frames, bar_pos, sweep, reso, crush, throw_fb;   /* bar_pos: where in the bar (0..1), playing; else -1 */
@@ -365,8 +367,14 @@ static void punch_post(float *l, float *r, uint32_t n, const pk_par_t *p)
     if (pk.gph > 4096.0f)
         pk.gph -= 4096.0f;
     /* the sweeps: closing while held (SWEEP's time), opening in 80 ms when let go; WOBBLE: a triangle each 1/8 */
-    pk.lp = lp ? fm_minf(1.0f, pk.lp + dt / p->sweep) : fm_maxf(0.0f, pk.lp - dt / 0.08f);
-    pk.hp = hp ? fm_minf(1.0f, pk.hp + dt / p->sweep) : fm_maxf(0.0f, pk.hp - dt / 0.08f);
+    if (lp && pk_pr[PK_LP])              /* pressed: as far closed as the pad is pressed (30 ms behind it) */
+        pk.lp += ((float)(pk_pr[PK_LP] - 1u) / 127.0f - pk.lp) * fm_minf(1.0f, dt / 0.03f);
+    else
+        pk.lp = lp ? fm_minf(1.0f, pk.lp + dt / p->sweep) : fm_maxf(0.0f, pk.lp - dt / 0.08f);
+    if (hp && pk_pr[PK_HP])
+        pk.hp += ((float)(pk_pr[PK_HP] - 1u) / 127.0f - pk.hp) * fm_minf(1.0f, dt / 0.03f);
+    else
+        pk.hp = hp ? fm_minf(1.0f, pk.hp + dt / p->sweep) : fm_maxf(0.0f, pk.hp - dt / 0.08f);
     if (pk.lp > 0.0f || pk.hp > 0.0f || wob) {
         float closed = pk.lp, hz;
         svf_c_t cl, ch;
@@ -393,7 +401,8 @@ static void punch_post(float *l, float *r, uint32_t n, const pk_par_t *p)
     } else
         memset(pk.f, 0, sizeof pk.f);
     if (cr) {                            /* the crush: the rate held, the bits stepped */
-        float qs = fm_exp2f(12.0f - p->crush * 9.0f), qi = 1.0f / qs, step = fm_exp2f(-p->crush * 4.0f);
+        float c = pk_pr[PK_CRUSH] ? (float)(pk_pr[PK_CRUSH] - 1u) / 127.0f : p->crush;   /* (pressed: as deep) */
+        float qs = fm_exp2f(12.0f - c * 9.0f), qi = 1.0f / qs, step = fm_exp2f(-c * 4.0f);
         for (i = 0; i < n; i++) {
             pk.hph += step;
             if (pk.hph >= 1.0f) {

@@ -34,7 +34,7 @@
 #endif
 
 #define IDM_ROLE "PULSE"
-#define IDM_VERSION "0.19 FM LAB"
+#define IDM_VERSION "0.20 PADS"
 #define NTRACK 8
 #define MAXSTEPS 16
 #define NPAT 16                          /* patterns A1 .. D4 */
@@ -117,7 +117,8 @@ typedef struct {
     uint8_t sel, pat, song_on, song_len; /* the pattern playing (0..15: A1 .. D4); song mode; the chain's length */
     uint8_t chain_pat[NCHAIN], chain_rep[NCHAIN];   /* the chain: each entry a pattern, played chain_rep bars */
     uint8_t mix_level[NTRACK], mix_mute[NTRACK], mix_solo[NTRACK];   /* the mixer, the same in every pattern */
-    uint8_t clk_out, ch_in, ch_out, rsv; /* MIDI (0.11): clock out on; notes in, out: a channel 1..16 (0 none) */
+    uint8_t clk_out, ch_in, ch_out, pk_ch; /* MIDI (0.11): clock out on; notes in, out: a channel 1..16 (0 none);
+                                          * PADS (0.20): PUNCH played from a pad controller, its channel */
     uint8_t fx_init;                     /* FX (0.13): 1 once its defaults are in (0: settings from before it) */
     uint8_t dly_time, dly_fb, dly_tone, dly_spread;   /* the delay: a time (FX_TIME_NAME), feedback, tone, ping-pong */
     uint8_t rev_size, rev_decay, rev_damp, dly_rev;   /* the reverb: size, decay, damping; the delay into it */
@@ -125,7 +126,9 @@ typedef struct {
     uint8_t pk_sweep, pk_reso, pk_crush, pk_throw;   /* its sweeps' time, their resonance, its crush, THROW's feedback */
     uint8_t song_slot;                   /* SONGS (0.16): the song last loaded or saved: 1..8 a slot, 9.. a demo
                                           * (SONG_DEMO0 + d), SONG_INIT (0.17) the plain one; 0 none */
-    uint8_t future[13];
+    uint8_t pk_base;                     /* PADS (0.20): the note of pad 1 (PUNCH's first key; 0: C2, 36) */
+    uint8_t usb_host;                    /* PADS (0.20): the USB port a host to a controller (not a computer) */
+    uint8_t future[11];
     track_t trk[NTRACK];                 /* the live tracks (the pattern playing): not saved here (its pattern is) */
 } settings_t;
 #define SET_SAVED ((uint32_t)offsetof(settings_t, trk))   /* what OBJ_SETTINGS keeps */
@@ -1324,6 +1327,10 @@ void app_init(void)
     idm_init();
     if (!set.fx_init || set.dly_time >= NFXTIME)
         idm_fx_defaults();
+    if (set.pk_ch > 16u || set.usb_host > 1u) {   /* (settings from before PADS: zeros, but in case) */
+        set.pk_ch = 0;
+        set.usb_host = 0;
+    }
     if (!set.punch_init) {               /* (settings from before PUNCH) */
         set.punch_init = 1;
         set.pk_sweep = 48;               /* 1/2 bar */
@@ -1614,7 +1621,8 @@ static int idm_song_info(int slot, song_hdr_t *h)
 static int idm_song_load(int slot)
 {
     song_hdr_t h;
-    uint8_t clk = set.clk_out, ci = set.ch_in, co = set.ch_out, vol = set.volume;
+    uint8_t clk = set.clk_out, ci = set.ch_in, co = set.ch_out, vol = set.volume, pc = set.pk_ch, pb = set.pk_base,
+            uh = set.usb_host;
     uint32_t i;
     if (playing)
         return 3;
@@ -1634,6 +1642,9 @@ static int idm_song_load(int slot)
     set.ch_in = ci;
     set.ch_out = co;
     set.volume = vol;
+    set.pk_ch = pc;
+    set.pk_base = pb;
+    set.usb_host = uh;
     set.song_slot = (uint8_t)(slot == SONG_LOAD_INIT ? SONG_INIT : slot < 0 ? SONG_DEMO0 + (uint32_t)(-1 - slot)
                                                                             : (uint32_t)slot + 1u);
     if (!idm_settings_ok())
@@ -1992,6 +2003,11 @@ static void idm_knob(uint32_t i, int32_t e)
                 set.ch_in = stepu(set.ch_in, e > 0 ? 1 : -1, 1, 0, 16);
             else if (i == 2u)
                 set.ch_out = stepu(set.ch_out, e > 0 ? 1 : -1, 1, 0, 16);
+            else {
+                set.pk_ch = stepu(set.pk_ch, e > 0 ? 1 : -1, 1, 0, 16);
+                punch_midi = 0;          /* (a new channel: nothing held from the old one) */
+                punch_held = punch_ui;
+            }
         } else if (gp == GP_AUDIO && i == 0u)
             set.volume = stepu(set.volume, e, 4, 0, 127);
         else
@@ -2191,12 +2207,58 @@ static void idm_knob(uint32_t i, int32_t e)
     ui.redraw = 1;
 }
 
+/* PADS (0.20): PUNCH from a pad controller, on its own channel (PUNCH IN): pad 1 (the note learnt, C2 if none) and the
+ * fifteen notes above are PUNCH's sixteen, each on while held, the keys' and the pads' together. SEL held, a pad: that
+ * note is pad 1. Pressure (aftertouch, a pad's own or the channel's) plays LP, HP and CRUSH by hand while it comes:
+ * the filter as far closed, the crush as deep, as the pad is pressed. */
+static void idm_pads_in(uint32_t st, uint32_t n, uint32_t v)
+{
+    uint32_t base = set.pk_base ? set.pk_base : 36u, ty = st & 0xF0u, k = (n - base) & 0x7Fu, i;
+    if (ty == 0x90u && v) {
+        if (plat_buttons() >> B_SEL & 1u) {   /* SEL held: this pad is pad 1 */
+            char b[12] = {'N', 'O', 'T', 'E', ' ', 0};
+            set.pk_base = (uint8_t)n;
+            ui.sel_used = 1;     /* (SEL let go after: not its own press) */
+            set_dirty = 1;
+            ui_num(b + 5, (int32_t)n, 1);
+            app_say("PAD 1 LEARNT", b);
+            return;
+        }
+        if (k < NPK) {
+            punch_midi |= 1u << k;
+            pk_pr[k] = 0;
+        }
+    } else if (ty == 0x80u || ty == 0x90u) {
+        if (k < NPK) {
+            punch_midi &= ~(1u << k);
+            pk_pr[k] = 0;
+        }
+    } else if (ty == 0xA0u) {            /* a pad's own pressure */
+        if (k < NPK && (punch_midi >> k & 1u))
+            pk_pr[k] = (uint8_t)(v + 1u);
+    } else if (ty == 0xD0u) {            /* the channel's: every pad held */
+        for (i = 0; i < NPK; i++)
+            if (punch_midi >> i & 1u)
+                pk_pr[i] = (uint8_t)(n + 1u);
+    }
+    punch_held = punch_ui | punch_midi;
+    ui.redraw = 1;
+}
+
 static void idm_midi_in(void)            /* MIDI notes in on the channel: C2 .. G2 play T1 .. T8, the rest the track */
 {
     uint32_t pkt;
     int port;
+    if (plat_usb_lost() && punch_midi) { /* (the controller gone: what its pads held, let go) */
+        punch_midi = 0;
+        punch_held = punch_ui;
+    }
     while (plat_midi_in(&pkt, &port)) {
         uint32_t st = pkt >> 8 & 0xFFu, n = pkt >> 16 & 0x7Fu, v = pkt >> 24 & 0x7Fu;
+        if (set.pk_ch && st >= 0x80u && st < 0xF0u && (st & 15u) == set.pk_ch - 1u) {
+            idm_pads_in(st, n, v);
+            continue;
+        }
         if (!set.ch_in || (st & 0xF0u) != 0x90u || !v || (st & 15u) != set.ch_in - 1u)
             continue;
         if (n >= 36u && n < 36u + NTRACK) {
@@ -2239,11 +2301,12 @@ static void idm_input(void)
             if ((keys >> k & 1u) && w >= 0 && w < (int)NPK)
                 h |= 1u << w;
         }
-        punch_held = h;
+        punch_ui = h;
         if (h != was)                    /* (none of them plays a note: the loop below is skipped) */
             ui.redraw = 1;
     } else
-        punch_held = 0;
+        punch_ui = 0;
+    punch_held = punch_ui | punch_midi;  /* (the keys' and the pads') */
     for (k = 0; k < NKEYS && !(ui.ctx == CTX_FX && ui.page[CTX_FX] == FP_PUNCH && !homeh); k++) {
         uint32_t bit = 1u << k;
         int w;
@@ -2253,6 +2316,13 @@ static void idm_input(void)
         if (ui.ctx == CTX_HELP && ui.page[CTX_HELP] == GP_SONGS && !homeh) {   /* SONGS: keys 1..3 LOAD, SAVE, CLEAR */
             if (w >= 0 && w < 3)
                 idm_songs_key((uint32_t)w);
+        } else if (ui.ctx == CTX_HELP && ui.page[CTX_HELP] == GP_MIDI && !homeh) {   /* MIDI: key 1, the USB port */
+            if (w == 0) {
+                set.usb_host = (uint8_t)!set.usb_host;
+                plat_usb_host(set.usb_host);
+                set_dirty = 1;
+                ui.redraw = 1;
+            }
         } else if (homeh && w >= 0) {           /* HOME held: a pattern (SEL held too: the live one copied there) */
             char nm[3] = {(char)('A' + w / 4), (char)('1' + w % 4), 0};
             if (selh) {
@@ -3745,12 +3815,36 @@ static void idm_glo_midi(void)
 {
     char a[4][10];
     const char *vals[4] = {a[0], a[1], a[2], a[3]};
-    static const char *const NAMES[4] = {"CLK OUT", "NOTE IN", "NOTE OUT", "CLK IN"};
-    static const char *const L[] = {"OVER USB", "CLOCK OUT: 24 A BEAT, START, STOP", "NOTES IN: C2-G2 PLAY T1-T8,",
-                                    "  THE REST PLAY THE TRACK", "NOTES OUT: T1-T8 SEND C2-G2",
-                                    "CLOCK IN: WITH THE SYNC (LATER)"};
+    static const char *const NAMES[4] = {"CLK OUT", "NOTE IN", "NOTE OUT", "PUNCH IN"};
+    const char *L[6] = {0, "CLOCK OUT: 24 A BEAT, START, STOP", "NOTES IN: C2-G2 PLAY T1-T8,", "  THE REST PLAY THE TRACK",
+                        "NOTES OUT: T1-T8 SEND C2-G2", 0};
+    char usb[40], pads[40];
     float v[4];
     int in = plat_midi_ago(PORT_USB, 0) < 150u || plat_midi_ago(PORT_TRS, 0) < 150u, out = plat_midi_ago(PORT_USB, 1) < 150u;
+    if (!set.usb_host)                   /* the first line: the USB port, a computer's or a controller's (key 1) */
+        idm_scpy(usb, "USB: A COMPUTER  KEY 1: A CONTROLLER");
+    else if (plat_usb_host_state() == USBH_CONNECTED) {
+        const char *nm = plat_usb_host_name();
+        uint32_t i, j;
+        idm_scpy(usb, "USB: ");
+        for (i = 5, j = 0; nm[j] && i < 31u; j++)
+            usb[i++] = nm[j] >= 'a' && nm[j] <= 'z' ? (char)(nm[j] - 32) : nm[j];
+        if (i == 5u)
+            idm_scpy(usb + 5, "A CONTROLLER");
+        else
+            usb[i] = 0;
+    } else
+        idm_scpy(usb, "USB: CONTROLLER? PLUG ONE IN");
+    L[0] = usb;
+    if (set.pk_ch) {                     /* the last: PUNCH from the pads */
+        char nb[6];
+        idm_scpy(pads, "PADS: PUNCH, PAD 1 NOTE ");
+        ui_num(nb, set.pk_base ? set.pk_base : 36, 1);
+        idm_scpy(pads + 24, nb);
+        idm_scpy(pads + 24 + (nb[1] ? (nb[2] ? 3 : 2) : 1), " SEL+PAD");
+    } else
+        idm_scpy(pads, "PUNCH IN: 16 PADS PLAY PUNCH");
+    L[5] = pads;
     idm_lines(30, L, 6);
     ui_text(8, 124, 1, "IN", K_DIM);
     ui_disc(26, 127, 3, in ? K_AMBER : K_FAINT);
@@ -3784,13 +3878,16 @@ static void idm_glo_midi(void)
         a[2][2] = 'F';
         a[2][3] = 0;
     }
-    a[3][0] = '-';
-    a[3][1] = '-';
-    a[3][2] = 0;
+    if (set.pk_ch) {
+        a[3][0] = 'C';
+        a[3][1] = 'H';
+        ui_num(a[3] + 2, set.pk_ch, 2);
+    } else
+        idm_scpy(a[3], "OFF");
     v[0] = set.clk_out ? 1.0f : 0.0f;
     v[1] = (float)set.ch_in / 16.0f;
     v[2] = (float)set.ch_out / 16.0f;
-    v[3] = 0.0f;
+    v[3] = (float)set.pk_ch / 16.0f;
     idm_gauge4(NAMES, vals, v, K_CYAN);
 }
 
@@ -4060,12 +4157,35 @@ void app_ui_init(void)
     seed ^= plat_ms() * 2246822519u + 1u;
 }
 
+static void idm_usb_host(void)          /* PADS (0.20): the port a host as set (after a start too), and what it says */
+{
+    static uint8_t asked;
+    int m;
+    if (!asked) {
+        asked = 1;
+        if (set.usb_host)
+            plat_usb_host(1);
+    }
+    m = plat_usb_host_msg();
+    if (m == USBH_MSG_MIDI)
+        app_say("USB CONTROLLER", "CONNECTED");
+    else if (m == USBH_MSG_NOMIDI)
+        app_say("USB DEVICE", "NOT MIDI");
+    else if (m == USBH_MSG_LOW)
+        app_say("USB CONTROLLER", "NEEDS POWER");
+    else if (m == USBH_MSG_LOST || m == USBH_MSG_OFF)
+        app_say("USB CONTROLLER", "GONE");
+    if (m != USBH_MSG_NONE)
+        ui.redraw = 1;
+}
+
 void app_frame(void)
 {
     static uint32_t last_draw;
     uint32_t now = plat_ms(), i;
     int alive = 0;
     idm_input();
+    idm_usb_host();
     idm_midi_in();
     {                                    /* the CPU guard: near the render budget, a voice a track until it eases */
         uint32_t pc = plat_cpu_pct();
@@ -4195,7 +4315,15 @@ int app_expect(const char *what, int *got)
     } else if (!strcmp(what, "postover")) {  /* samples past the limiter into the soft clip, since the last (resets) */
         *got = (int)host_post_over;
         host_post_over = 0.0f;
-    } else if (!strcmp(what, "punch"))    /* PUNCH (0.14): the keys held (bits), its mode (0 live, 1 repeat, 2 stop) */
+    } else if (!strcmp(what, "pkch"))    /* PADS (0.20): PUNCH IN's channel, pad 1's note (0: 36), the USB port a host */
+        *got = set.pk_ch;
+    else if (!strcmp(what, "pkbase"))
+        *got = set.pk_base;
+    else if (!strcmp(what, "usbhost"))
+        *got = set.usb_host;
+    else if (!strcmp(what, "pkpress"))   /* LP's pressure (0 none, else 1 + 0..127) */
+        *got = pk_pr[PK_LP];
+    else if (!strcmp(what, "punch"))    /* PUNCH (0.14): the keys held (bits), its mode (0 live, 1 repeat, 2 stop) */
         *got = (int)punch_held;
     else if (!strcmp(what, "pkmode"))
         *got = (int)pk.mode;
