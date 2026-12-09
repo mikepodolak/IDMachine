@@ -1,0 +1,43 @@
+# STEPS under a bar-long LFO (0.18 fix): the ring's length follows it at once, not only at a turn's end, where a
+# one-bar LFO on a one-bar ring is always at the same place (a sine: 0, so the length never moved). T2, no hits.
+wait 2400
+spin ALGO 1
+tap LFO
+wait 30
+spin K3 16
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+wait 30
+expect lfo03 19
+expect stepsnow 16
+tap PLAY
+wait 1500
+expect stepsnow 13
+wait 1000
+expect stepsnow 16
+tap SEQ
+wait 30
+shot seq_steps_lfo.png

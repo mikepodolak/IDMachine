@@ -34,7 +34,7 @@
 #endif
 
 #define IDM_ROLE "PULSE"
-#define IDM_VERSION "0.18 MASTER"
+#define IDM_VERSION "0.18.1 MASTER"
 #define NTRACK 8
 #define MAXSTEPS 16
 #define NPAT 16                          /* patterns A1 .. D4 */
@@ -844,6 +844,7 @@ static int32_t idm_loop(uint32_t t, uint32_t bar, float frac)   /* which turn of
 }
 
 static float step_x[NTRACK][MAXSTEPS];   /* where each step sits in its turn, worked out once a block (app_render) */
+static float step_last[NTRACK] = {-1.0f, -1.0f, -1.0f, -1.0f, -1.0f, -1.0f, -1.0f, -1.0f};   /* the last hit's place */
 
 static void idm_clock_chunk(uint32_t n)  /* audio interrupt: n samples on; fire every hit that crossed the gate */
 {
@@ -878,8 +879,17 @@ static void idm_clock_chunk(uint32_t n)  /* audio interrupt: n samples on; fire 
             if (b1 % SPEED_Q[sp] == 0u)
                 trk_speed[t] = (uint8_t)sp;
         }
-        if (!idm_lfo_on(t, LD_STEPS))
-            trk_steps[t] = s->steps;
+        {                                /* STEPS, an LFO's on it or not: at once, the ring's turn going on */
+            uint32_t want = idm_lfo_on(t, LD_STEPS) ? idm_steps_to(t) : s->steps;
+            if (trk_steps[t] != want) {
+                trk_steps[t] = (uint8_t)want;
+                idm_hits_live(t);
+                for (k = 0; k < want; k++)
+                    step_x[t][k] = idm_step_at(t, k);
+                if (a < step_last[t] + 0.5f / (float)want)
+                    a = step_last[t] + 0.5f / (float)want;   /* (a hit just played: not again where the grid moved it) */
+            }
+        }
         z = idm_ring_phase(t, b1, m1);
         wrapped = z < a;
         loop = idm_loop(t, b1, m1);      /* the turn z is in (bar 1 starts the first) */
@@ -891,8 +901,7 @@ static void idm_clock_chunk(uint32_t n)  /* audio interrupt: n samples on; fire 
                     idm_fire(t, k, step_x[t][k], loop - 1);
             if (s->arot != 4u && s->hits)   /* a full turn: AUTO-ROTATE turns the pattern */
                 idm_turn_trk(s, (int32_t)s->arot - 4);
-            if (idm_lfo_on(t, LD_STEPS) && trk_steps[t] != idm_steps_to(t))
-                trk_steps[t] = (uint8_t)idm_steps_to(t);   /* STEPS under an LFO: at the end of a turn */
+            step_last[t] = -1.0f;
             idm_hits_live(t);
             for (k = 0; k < trk_steps[t]; k++)
                 if (trk_hitsnow[t] >> k & 1u)
@@ -904,8 +913,10 @@ static void idm_clock_chunk(uint32_t n)  /* audio interrupt: n samples on; fire 
             if (!(trk_hitsnow[t] >> k & 1u))
                 continue;
             x = step_x[t][k];
-            if (x > a && x <= z)
+            if (x > a && x <= z) {
                 idm_fire(t, k, x, loop);
+                step_last[t] = x;
+            }
         }
         trk_phase[t] = z;
     }
