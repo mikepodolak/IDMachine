@@ -1,0 +1,69 @@
+# PADS (0.20): PUNCH from a pad controller. GLO MIDI: key 1 makes the USB port a host, K4 PUNCH IN's channel; on it
+# pad 1 (C2, 36, till one is learnt) and the fifteen notes up are PUNCH's sixteen, each on while held; pressure plays
+# LP by hand; SEL + a pad learns pad 1; the controller unplugged lets go.
+wait 2400
+tap PLAY
+tap GLO
+spin SELECT 1
+wait 100
+key w0 down 100
+wait 60
+key w0 up
+wait 30
+expect usbhost 1
+usbh plug SMC-PAD_Pocket
+wait 400
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+wait 30
+expect pkch 10
+shot glo_midi_pads.png
+usbh midi 99 24 64
+wait 50
+expect punch 1
+usbh midi 99 29 70
+usbh midi 89 24 00
+wait 50
+expect punch 32
+usbh midi A9 29 50
+wait 50
+expect pkpress 81
+wav pads_lp.wav
+usbh midi A9 29 7F
+wait 300
+usbh midi A9 29 10
+wait 300
+wavstop
+usbh midi 89 29 00
+wait 50
+expect punch 0
+expect pkpress 0
+press SEL
+wait 50
+usbh midi 99 30 64
+wait 50
+usbh midi 89 30 00
+wait 30
+release SEL
+wait 50
+expect pkbase 48
+expect punch 0
+usbh midi 99 30 64
+wait 50
+expect punch 1
+usbh unplug
+wait 300
+expect punch 0
+key w0 down 100
+wait 60
+key w0 up
+wait 30
+expect usbhost 0
