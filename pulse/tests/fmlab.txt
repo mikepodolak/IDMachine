@@ -1,0 +1,471 @@
+# FM LAB (0.19): the eight test sounds of the new engines (FM DRUM, NOISE2), one a track, each played twice
+#   IDM_NO_DEMO=1 pulse/build/host/idmachine-pulse_host pulse/tests/fmlab.txt OUTDIR
+wait 600
+wav fmlab.wav
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+expect sound 64
+wait 400
+shot fmlab_preset.png
+wait 1200
+key w8 down 110
+wait 40
+key w8 up
+wait 450
+key w5 down 90
+wait 40
+key w5 up
+wait 700
+spin ALGO 1
+expect sel 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+expect sound 65
+wait 400
+wait 1200
+key w8 down 110
+wait 40
+key w8 up
+wait 450
+key w5 down 90
+wait 40
+key w5 up
+wait 700
+spin ALGO 1
+expect sel 2
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+expect sound 66
+wait 400
+wait 1200
+key w8 down 110
+wait 40
+key w8 up
+wait 450
+key w5 down 90
+wait 40
+key w5 up
+wait 700
+spin ALGO 1
+expect sel 3
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+expect sound 67
+wait 400
+wait 1200
+key w8 down 110
+wait 40
+key w8 up
+wait 450
+key w5 down 90
+wait 40
+key w5 up
+wait 700
+spin ALGO 1
+expect sel 4
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+expect sound 68
+wait 400
+wait 1200
+key w8 down 110
+wait 40
+key w8 up
+wait 450
+key w5 down 90
+wait 40
+key w5 up
+wait 700
+spin ALGO 1
+expect sel 5
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+expect sound 69
+wait 400
+wait 1200
+key w8 down 110
+wait 40
+key w8 up
+wait 450
+key w5 down 90
+wait 40
+key w5 up
+wait 700
+spin ALGO 1
+expect sel 6
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+expect sound 70
+wait 400
+wait 1200
+key w8 down 110
+wait 40
+key w8 up
+wait 450
+key w5 down 90
+wait 40
+key w5 up
+wait 700
+spin ALGO 1
+expect sel 7
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+expect sound 71
+wait 400
+wait 1200
+key w8 down 110
+wait 40
+key w8 up
+wait 450
+key w5 down 90
+wait 40
+key w5 up
+wait 700
+tap EDIT
+wait 300
+shot fmlab_edit.png
+wavstop
