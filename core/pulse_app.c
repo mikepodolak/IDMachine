@@ -34,7 +34,7 @@
 #endif
 
 #define IDM_ROLE "PULSE"
-#define IDM_VERSION "0.18.1 MASTER"
+#define IDM_VERSION "0.19 FM LAB"
 #define NTRACK 8
 #define MAXSTEPS 16
 #define NPAT 16                          /* patterns A1 .. D4 */
@@ -3207,7 +3207,7 @@ static void idm_overlay(void)
     ui_text(24, 46, 2, tt, K_INK);
     fn[7] = (char)('1' + fam);
     fn[8] = '/';
-    fn[9] = '8';
+    fn[9] = (char)('0' + NFAMILY);
     fn[10] = 0;
     ui_text_r(216, 48, 1, fn, K_MID);
     fx_ramp = &FAMILY[fam].ramp;
@@ -3229,7 +3229,7 @@ static void idm_splash(uint32_t t)
     uint32_t i;
     (void)t;
     ui_brackets(20, 20, 200, 200, 14, K_CYAN_DIM);
-    for (i = 0; i < NFAMILY; i++) {      /* the eight families' forms */
+    for (i = 0; i < 8u; i++) {           /* the first eight families' forms */
         fx_ramp = &FAMILY[i].ramp;
         FAMILY[i].form(48 + 48 * (int32_t)(i & 3u), 66 + 44 * (int32_t)(i >> 2), 15.0f, FAMILY[i].look, 0.0f, K_INK, K_BG);
         fx_ramp = 0;

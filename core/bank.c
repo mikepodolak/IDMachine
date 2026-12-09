@@ -11,7 +11,7 @@
  * shape all its sounds draw in the track's colour (core/forms.c). PRESET scrolls the sounds in order, family by family. */
 #include "dsp.h"
 
-enum { I_METAL, I_KICKS, I_NOISE, I_LASER, I_FOLD, I_PING, I_MODAL, I_GLITCH, NINST };
+enum { I_METAL, I_KICKS, I_NOISE, I_LASER, I_FOLD, I_PING, I_MODAL, I_GLITCH, I_FMD, I_NZV, NINST };
 static volatile uint32_t inst_hits;      /* every hit of every engine: the screens see new ones */
 static volatile float inst_level[NINST]; /* each engine's summed envelope now, for the screens */
 
@@ -23,6 +23,8 @@ static volatile float inst_level[NINST]; /* each engine's summed envelope now, f
 #include "inst_ping.c"
 #include "inst_modal.c"
 #include "inst_glitch.c"
+#include "inst_fmd.c"
+#include "inst_nzv.c"
 #include "forms.c"
 
 /* ------------------------------------------------------------------ engines --- */
@@ -33,7 +35,48 @@ typedef struct {
     hit_fn hit;
 } engine_t;
 
-enum { E_FM, E_SUB, E_NOISE, E_SWEEP, E_FOLD, E_PING, E_MODAL, E_GLITCH, NENGINE };
+/* FM DRUM and NOISE (0.19, the voice redesign's first step): sixteen parameters each, not four knobs and four hidden
+ * values. Until a track carries its own sixteen (the next step), a sound's first hidden value picks a patch below and
+ * the four knobs turn four of its parameters (FMD_KNOB, NZV_KNOB). */
+static const uint8_t FMD_PATCH[][NFMD] = {
+    {64, 14, 64, 11, 37, 0, 0, 0, 9, 45, 53, 0, 0, 82, 79, 13},     /* FMKICK */
+    {64, 42, 64, 37, 42, 0, 30, 0, 0, 75, 48, 0, 0, 82, 79, 25},    /* FMPERC */
+    {64, 18, 64, 22, 33, 0, 0, 0, 0, 75, 40, 0, 30, 69, 62, 53},    /* FMSNR */
+    {64, 58, 64, 44, 47, 0, 85, 0, 0, 75, 36, 0, 10, 58, 97, 0},    /* FMMETL */
+    {64, 22, 64, 11, 113, 64, 0, 127, 0, 75, 113, 0, 0, 82, 79, 0}, /* FMCHRD */
+    {64, 14, 64, 2, 66, 0, 0, 0, 18, 75, 77, 0, 0, 82, 79, 0},      /* FMSUB */
+};
+static const uint8_t NZV_PATCH[][16] = {
+    {16, 64, 21, 91, 68, 64, 78, 26, 0, 0},                          /* NZTICK */
+    {48, 64, 21, 74, 44, 64, 78, 41, 0, 0},                          /* NZGRIT */
+};
+static const uint8_t FMD_KNOB[4] = {FMD_RATIO, FMD_INDEX, FMD_SWEEP, FMD_DECAY};
+static const uint8_t NZV_KNOB[4] = {NZV_FREQ, NZV_RESO, NZV_SWEEP, NZV_DECAY};
+#define NFMD_PATCH (sizeof FMD_PATCH / sizeof FMD_PATCH[0])
+#define NNZV_PATCH (sizeof NZV_PATCH / sizeof NZV_PATCH[0])
+
+static void bank_patch(uint8_t *P, const uint8_t *base, const uint8_t *map, const float *p)
+{
+    uint32_t i;
+    for (i = 0; i < 16u; i++)
+        P[i] = base[i];
+    for (i = 0; i < 4u; i++)
+        P[map[i]] = (uint8_t)(p[i] * 127.0f + 0.5f);
+}
+static void fmd_bank_hit(int32_t note, float vel, const float *p, const float *h)
+{
+    uint8_t P[16];
+    bank_patch(P, FMD_PATCH[(uint32_t)(h[0] * 127.0f + 0.5f) % NFMD_PATCH], FMD_KNOB, p);
+    fmd_hit(note, vel, P);
+}
+static void nzv_bank_hit(int32_t note, float vel, const float *p, const float *h)
+{
+    uint8_t P[16];
+    bank_patch(P, NZV_PATCH[(uint32_t)(h[0] * 127.0f + 0.5f) % NNZV_PATCH], NZV_KNOB, p);
+    nzv_hit(note, vel, P);
+}
+
+enum { E_FM, E_SUB, E_NOISE, E_SWEEP, E_FOLD, E_PING, E_MODAL, E_GLITCH, E_FMD, E_NZV, NENGINE };
 static const engine_t ENGINE[NENGINE] = {
     {"FM", {"RATIO", "INDEX", "BEND", "DECAY"}, metal_hit},
     {"SUB", {"DROP", "SPEED", "CLICK", "DRIVE"}, kicks_hit},
@@ -43,6 +86,8 @@ static const engine_t ENGINE[NENGINE] = {
     {"PING", {"GLIDE", "SHAPE", "CRUSH", "DECAY"}, ping_hit},
     {"MODAL", {"MATTER", "TONE", "DECAY", "STRIKE"}, modal_hit},
     {"GLITCH", {"RATE", "RANGE", "CRUSH", "DECAY"}, glitch_hit},
+    {"FM DRUM", {"RATIO", "INDEX", "SWEEP", "DECAY"}, fmd_bank_hit},
+    {"NOISE2", {"FREQ", "RESO", "SWEEP", "DECAY"}, nzv_bank_hit},
 };
 
 static void bank_render(float *l, float *r, uint32_t n)   /* audio interrupt: every engine's voices */
@@ -55,6 +100,8 @@ static void bank_render(float *l, float *r, uint32_t n)   /* audio interrupt: ev
     ping_render(l, r, n);
     modal_render(l, r, n);
     glitch_render(l, r, n);
+    fmd_render(l, r, n);
+    nzv_render(l, r, n);
 }
 
 /* a track plays at most two voices: a new hit fades out (in ~10 ms) every voice on its bus older than the hit before
@@ -74,6 +121,8 @@ static void bank_choke(uint32_t bus)
     ping_choke(bus, before);
     modal_choke(bus, before);
     glitch_choke(bus, before);
+    fmd_choke(bus, before);
+    nzv_choke(bus, before);
 }
 
 static uint32_t bank_voices(void)        /* the voices sounding now, every engine's */
@@ -95,6 +144,10 @@ static uint32_t bank_voices(void)        /* the voices sounding now, every engin
         n += modal_v[i].on;
     for (i = 0; i < GLITCH_VOICES; i++)
         n += glitch_v[i].on;
+    for (i = 0; i < FMD_VOICES; i++)
+        n += fmd_v[i].on;
+    for (i = 0; i < NZV_VOICES; i++)
+        n += nzv_v[i].on;
     return n;
 }
 
@@ -117,6 +170,10 @@ static void bank_panic(void)
         modal_v[i].on = 0;
     for (i = 0; i < GLITCH_VOICES; i++)
         glitch_v[i].on = 0;
+    for (i = 0; i < FMD_VOICES; i++)
+        fmd_v[i].on = 0;
+    for (i = 0; i < NZV_VOICES; i++)
+        nzv_v[i].on = 0;
 }
 
 /* the forms: core/forms.c (one a family, solid and shaded in the track's colour) */
@@ -129,7 +186,7 @@ typedef struct {
     fx_ramp_t ramp;                      /* its own gradient (the EDIT page, the PRESET overlay, the splash) */
     float look[4];                       /* the form's fixed shape: every sound in the family draws the same */
 } family_t;
-#define NFAMILY 8
+#define NFAMILY 9
 #define FAMSIZE 8
 static const family_t FAMILY[NFAMILY] = {
     {"KICKS & THUDS", "KICKS", form_kick, {{RGB(255, 178, 36), RGB(255, 84, 64), RGB(204, 0, 72)}, 3}, {0.5f, 0.5f, 0.5f, 0.5f}},
@@ -140,6 +197,7 @@ static const family_t FAMILY[NFAMILY] = {
     {"TICKS & STRINGS", "TICKS", form_strings, {{RGB(255, 226, 172), RGB(64, 224, 224), RGB(0, 104, 128)}, 3}, {0.3f, 0.4f, 0.5f, 0.6f}},
     {"GLITCH & TEXTURE", "GLTCH", form_cloud, {{RGB(255, 60, 70), RGB(255, 200, 40), RGB(60, 255, 160), RGB(0, 200, 255)}, 4}, {0.4f, 0.6f, 0.5f, 0.6f}},
     {"TONES", "TONES", form_wave_solid, {{RGB(50, 70, 255), RGB(140, 96, 255), RGB(214, 170, 255)}, 3}, {0.25f, 0.6f, 0.5f, 0.6f}},
+    {"FM LAB", "FMLAB", form_rings, {{RGB(255, 255, 255), RGB(255, 60, 140), RGB(90, 0, 160)}, 3}, {0.4f, 0.6f, 0.5f, 0.5f}},
 };
 
 /* ------------------------------------------------------------------ sounds --- */
@@ -226,6 +284,15 @@ static const sound_t SOUND[NSOUND] = {
     {"STEEL", E_MODAL, 69, {90, 80, 80, 0}, {0, 20, 0, 40}, 0},
     {"TAPZ", E_PING, 67, {40, 30, 30, 20}, {0, 0, 60, 0}, 0},
     {"BOWL", E_MODAL, 57, {90, 40, 120, 0}, {30, 0, 0, 60}, 0},
+    /* FM LAB (0.19 test: the new engines; knobs as FMD_KNOB, NZV_KNOB; hide[0] the patch) */
+    {"FMKICK", E_FMD, 31, {14, 11, 9, 53}, {0, 0, 0, 0}, 0},
+    {"FMPERC", E_FMD, 55, {42, 37, 0, 48}, {1, 0, 0, 0}, 0},
+    {"FMSNR", E_FMD, 62, {18, 22, 0, 40}, {2, 0, 0, 0}, 0},
+    {"NZTICK", E_NZV, 84, {91, 68, 64, 26}, {0, 0, 0, 0}, 0},
+    {"FMMETL", E_FMD, 67, {58, 44, 0, 36}, {3, 0, 0, 0}, 0},
+    {"NZGRIT", E_NZV, 62, {74, 44, 64, 41}, {1, 0, 0, 0}, 0},
+    {"FMCHRD", E_FMD, 67, {22, 11, 0, 113}, {4, 0, 0, 0}, 0},
+    {"FMSUB", E_FMD, 31, {14, 2, 18, 77}, {5, 0, 0, 0}, 0},
 };
 
 /* a sound named, its index (NSOUND if none): the defaults use names, so the table can be reordered */
