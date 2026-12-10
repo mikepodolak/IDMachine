@@ -7,6 +7,7 @@
  *   METALS & BELLS    nested rings              ZAPS & LASERS     beams meeting at a point
  *   PINGS & BLOOPS    rising spheres            TICKS & STRINGS   strings, one plucked
  *   GLITCH & TEXTURE  a pixel cloud breaking    TONES             a wave
+ *   FM LAB            a spectrum: the carrier and its sidebands
  * Every form: (cx, cy, r, knobs p[4] 0..1, pulse 0..1, light, deep). light == deep: flat (the PRESET overlay). */
 
 /* ------------------------------------------------------------------ shading --- */
@@ -352,4 +353,31 @@ static void form_wave_solid(int32_t cx, int32_t cy, float r, const float *p, flo
         for (yy = (int32_t)a; yy <= (int32_t)b; yy++)
             fx_span(&g, yy, (int32_t)x0 + x, (int32_t)x0 + x + 1);
     }
+}
+
+/* FM LAB: a spectrum, the way FM draws one: the carrier's line in the middle, its sidebands either side, each line
+ * topped by a sphere and shorter the further out. RATIO: how far apart; INDEX: how many (1 .. 4 a side) and how
+ * slowly they shrink; SWEEP: the spectrum leaning, the high side taller; DECAY: how tall. A hit lifts them. */
+static void form_spectrum(int32_t cx, int32_t cy, float r, const float *p, float pulse, uint16_t light, uint16_t deep)
+{
+    fx_grad_t g;
+    int32_t n = 1 + (int32_t)(p[1] * 3.99f), k;
+    float base = (float)cy + r * 0.78f, gap = r * (0.24f + 0.08f * p[0]), th = r * 0.05f + 0.75f;
+    float h0 = r * (1.05f + 0.35f * p[3]) * (1.0f + 0.12f * pulse), fall = 0.48f + 0.22f * p[1];
+    float ball = th * 1.9f, lean = 0.45f * p[2];
+    if (gap * (float)n > r * 0.86f)
+        gap = r * 0.86f / (float)n;      /* (the widest spectrum still inside the form's square) */
+    fx_grad(&g, light, deep, (float)cx - r, base - h0, (float)cx + r, base);
+    for (k = -n; k <= n; k++) {
+        int32_t a = k < 0 ? -k : k, i;
+        float h = h0, x = (float)cx + gap * (float)k;
+        for (i = 0; i < a; i++)
+            h *= fall;
+        h *= 1.0f + lean * (float)k / (float)n;   /* SWEEP: the high side up, the low side down */
+        if (h < ball * 2.2f)
+            h = ball * 2.2f;
+        fx_box(&g, (int32_t)(x - th + 0.5f), (int32_t)(base - h + ball), (int32_t)(th * 2.0f + 0.5f), (int32_t)(h - ball));
+        fx_disc(&g, x, base - h + ball, a ? ball : ball * 1.35f);
+    }
+    fx_box(&g, (int32_t)((float)cx - gap * (float)n - ball), (int32_t)base, (int32_t)(2.0f * (gap * (float)n + ball)), (int32_t)th);
 }
