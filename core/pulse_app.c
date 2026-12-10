@@ -34,7 +34,7 @@
 #endif
 
 #define IDM_ROLE "PULSE"
-#define IDM_VERSION "0.20 PADS"
+#define IDM_VERSION "0.21 SOUND16"
 #define NTRACK 8
 #define MAXSTEPS 16
 #define NPAT 16                          /* patterns A1 .. D4 */
@@ -67,17 +67,22 @@ typedef struct {
     uint8_t crush_bits, crush_rate;      /* FX: CRUSH, the track's own (0 off): fewer bits, a lower rate */
     uint8_t sfx[MAXSTEPS][4];            /* a step's own FX (0.14, EDIT's FX page): DLY, REV, PAN, BITS; 0 the track's,
                                           * else 1 + the value (PAN: 65 + it): from that hit to the next */
-    uint8_t future[122];                 /* room for what comes, 0 its default: no conversion then */
+    uint8_t ep_on;                       /* (0.21) a track on FM DRUM or NOISE2: 1 once ep holds its sound */
+    uint8_t ep[16];                      /* its engine's sixteen parameters, every one its own (bank.c, NEP) */
+    uint8_t slp[MAXSTEPS][2];            /* a step's own parameters: which (four nibbles), their values in sknob */
+    uint8_t future[73];                  /* room for what comes, 0 its default: no conversion then */
 } track_t;
 enum { LS_SINE, LS_TRI, LS_SAWUP, LS_SAWDN, LS_SQUARE, LS_SH, LS_DRIFT, NSHAPE };
 enum { LM_FREE, LM_RETRIG, LM_ONCE, NLMODE };
 enum { LD_OFF, LD_K1, LD_K2, LD_K3, LD_K4, LD_PITCH, LD_VOL, LD_CHANCE, LD_CUT, LD_RES, LD_DRIVE, LD_ATTACK, LD_DECAY,
        LD_ENVF, LD_EQLO, LD_EQMID, LD_EQHI, LD_EQFREQ, LD_WARP, LD_STEPS, LD_FILL, LD_SPEED, LD_PAN, LD_WIDTH, LD_DLY, LD_REV, LD_BITS,
-       LD_RATE, NDEST };
+       LD_RATE, LD_P1, NDEST = LD_P1 + 16 };   /* LD_P1 ..: a track's own sixteen (0.21) */
 #define LFO_RATE_MIN (-4)
 #define LFO_RATE_MAX 15
 /* the order DEST turns through: the sound, ENV's chain, the stereo field, FX, then the ring */
-static const uint8_t DEST_ORDER[NDEST] = {LD_OFF, LD_K1, LD_K2, LD_K3, LD_K4, LD_PITCH, LD_VOL, LD_CHANCE, LD_ATTACK,
+static const uint8_t DEST_ORDER[NDEST] = {LD_OFF, LD_K1, LD_K2, LD_K3, LD_K4, LD_P1, LD_P1 + 1, LD_P1 + 2, LD_P1 + 3,
+                                          LD_P1 + 4, LD_P1 + 5, LD_P1 + 6, LD_P1 + 7, LD_P1 + 8, LD_P1 + 9, LD_P1 + 10,
+                                          LD_P1 + 11, LD_P1 + 12, LD_P1 + 13, LD_P1 + 14, LD_P1 + 15, LD_PITCH, LD_VOL, LD_CHANCE, LD_ATTACK,
                                           LD_DECAY, LD_ENVF, LD_CUT, LD_RES, LD_DRIVE, LD_EQLO, LD_EQMID, LD_EQHI,
                                           LD_EQFREQ, LD_PAN, LD_WIDTH, LD_DLY, LD_REV, LD_BITS, LD_RATE,
                                           LD_WARP, LD_STEPS, LD_FILL, LD_SPEED};
@@ -89,6 +94,7 @@ static uint32_t idm_dest_pos(uint32_t d)
             return i;
     return 0;
 }
+
 static volatile float lfo_mod[NTRACK][NDEST];   /* what the LFOs send each destination now, -1..1 (the LFOs, below) */
 /* each ring as it plays: its STEPS, SPEED and hits with the LFOs on them (the track's own, with none); SPEED changes
  * at a bar line where its new turn starts, STEPS at the end of a turn, FILL at once (the clock, below) */
@@ -164,6 +170,8 @@ static void idm_set_sound(track_t *s, uint32_t snd)   /* a track takes a sound: 
     s->note = SOUND[s->sound].note;
     for (k = 0; k < 4u; k++)
         s->knob[k] = SOUND[s->sound].knob[k];
+    bank_ep_of(s->sound, s->ep);         /* (an engine of sixteen: its own, from the sound's) */
+    s->ep_on = (uint8_t)(bank_eng(s->sound) != ENG_CLASSIC);
     for (k = 0; k < MAXSTEPS; k++)       /* the steps on the track's own sound: their own knobs meant the old one's */
         if (!s->lock[k])
             s->sknob[k][0] = s->sknob[k][1] = s->sknob[k][2] = s->sknob[k][3] = KNOB_FREE;
@@ -371,6 +379,7 @@ static uint8_t trk_prev[NTRACK];         /* did the track's last hit play (the P
 typedef struct {                         /* a ratchet's repeats still to come, in the track's turn */
     float at, iv;
     uint8_t left, n, kn[4];
+    uint8_t isep, ep[16];                /* (0.21) a track's own sixteen, as its hit had them */
     uint16_t snd;
     int16_t note;
     float vel, r;
@@ -466,9 +475,99 @@ static uint32_t idm_step_knobs(const track_t *s, uint32_t k, uint8_t *kn)
 {
     uint32_t lk = s->lock[k % MAXSTEPS], i;
     const uint8_t *base = lk ? SOUND[lk - 1u].knob : s->knob;
+    if (bank_eng(s->sound)) {            /* (0.21) a track of its own sixteen: sknob holds a step's own of those */
+        if (lk)
+            for (i = 0; i < 4u; i++)
+                kn[i] = base[i];
+        else
+            bank_ep_knobs(s->sound, s->ep, kn);
+        return lk ? lk - 1u : s->sound;
+    }
     for (i = 0; i < 4u; i++)
         kn[i] = s->sknob[k % MAXSTEPS][i] != KNOB_FREE ? s->sknob[k % MAXSTEPS][i] : base[i];
     return lk ? lk - 1u : s->sound;
+}
+
+/* ---- a track's own sound (0.21): FM DRUM and NOISE2 keep their sixteen parameters in the track (ep); a step may
+ * have four of its own, any four (slp: which, sknob: the values); the LFOs reach every one (LD_P1 ..) ---- */
+static uint32_t idm_eng(const track_t *s) { return bank_eng(s->sound); }
+static uint32_t idm_slp(const track_t *s, uint32_t k, uint32_t j)   /* step k's lock j: which parameter */
+{
+    return (uint32_t)(s->slp[k % MAXSTEPS][j >> 1] >> ((j & 1u) * 4u)) & 15u;
+}
+static int32_t idm_lock_of(const track_t *s, uint32_t k, uint32_t p)   /* step k's lock on parameter p (-1 none) */
+{
+    uint32_t j;
+    for (j = 0; j < 4u; j++)
+        if (s->sknob[k % MAXSTEPS][j] != KNOB_FREE && idm_slp(s, k, j) == p)
+            return (int32_t)j;
+    return -1;
+}
+static uint32_t idm_ep_at(const track_t *s, uint32_t k, uint32_t p)   /* parameter p on step k (k MAXSTEPS: the track) */
+{
+    int32_t j = k < MAXSTEPS ? idm_lock_of(s, k, p) : -1;
+    return j >= 0 ? s->sknob[k][j] : s->ep[p & 15u];
+}
+static int idm_lock_set(track_t *s, uint32_t k, uint32_t p, uint32_t v)   /* step k's own p (0: four already) */
+{
+    int32_t j = idm_lock_of(s, k, p);
+    uint32_t i;
+    for (i = 0; j < 0 && i < 4u; i++)
+        if (s->sknob[k][i] == KNOB_FREE)
+            j = (int32_t)i;
+    if (j < 0)
+        return 0;
+    s->slp[k][j >> 1] = (uint8_t)((s->slp[k][j >> 1] & ~(15u << ((j & 1) * 4))) | (p & 15u) << ((j & 1) * 4));
+    s->sknob[k][j] = (uint8_t)v;
+    return 1;
+}
+static void idm_ep_play(uint32_t t, const track_t *s, uint32_t k, uint8_t *ep)   /* what a hit of step k plays */
+{
+    uint32_t p;
+    for (p = 0; p < 16u; p++) {
+        ep[p] = (uint8_t)idm_ep_at(s, k, p);
+        if (lfo_mod[t][LD_P1 + p] != 0.0f)
+            ep[p] = idm_mod7(ep[p], lfo_mod[t][LD_P1 + p], 64.0f, 0, 127);
+    }
+}
+static int idm_dest_ok(const track_t *s, uint32_t d)   /* K1..K4 on the four knobs' engines, P1.. on the sixteen */
+{
+    uint32_t e = idm_eng(s);
+    if (d >= LD_K1 && d <= LD_K4)
+        return e == ENG_CLASSIC;
+    if (d >= LD_P1 && d < NDEST)
+        return (int)bank_ep_used(e, d - LD_P1);
+    return 1;
+}
+static uint32_t idm_dest_next(const track_t *s, uint32_t d, int32_t dir)   /* DEST turned a click */
+{
+    int32_t i = (int32_t)idm_dest_pos(d);
+    do
+        i += dir;
+    while (i > 0 && i < (int32_t)NDEST && !idm_dest_ok(s, DEST_ORDER[i]));
+    return i <= 0 ? LD_OFF : i >= (int32_t)NDEST ? d : DEST_ORDER[i];
+}
+static void idm_ep_fix(track_t *s)       /* a track on an engine of sixteen from before 0.21: its sound's, its knobs */
+{
+    uint32_t i, e = idm_eng(s);
+    if (!e || s->ep_on)
+        return;
+    bank_ep_of(s->sound, s->ep);
+    for (i = 0; i < 4u; i++)
+        s->ep[e == ENG_FMD ? FMD_KNOB[i] : NZV_KNOB[i]] = s->knob[i] <= 127u ? s->knob[i] : s->ep[i];
+    for (i = 0; i < MAXSTEPS; i++)       /* (its steps' knobs meant the four: not the parameters' locks) */
+        s->sknob[i][0] = s->sknob[i][1] = s->sknob[i][2] = s->sknob[i][3] = KNOB_FREE;
+    s->ep_on = 1;
+}
+/* track t's sound, as the track has it (k MAXSTEPS) or its step k: the engine of sixteen, or the four knobs */
+static void idm_hit_trk(uint32_t t, const track_t *s, uint32_t k, uint32_t snd, int32_t note, float vel, const uint8_t *kn)
+{
+    if (idm_eng(s) && snd == s->sound) {
+        uint8_t ep[16];
+        idm_ep_play(t, s, k, ep);
+        bank_hit_ep(t, snd, note, vel, ep);
+    } else
+        bank_hit(t, snd, note, vel, kn);
 }
 
 static void idm_step_free(track_t *s, uint32_t k)   /* step k's own knobs cleared */
@@ -674,7 +773,7 @@ static void idm_fire(uint32_t t, uint32_t k, float x, int32_t loop)
     trg = (uint32_t)idm_sf(s, k, SF_TRIG);
     if (trg && trg - 1u != t && idm_audible(trg - 1u)) {   /* TRIGGER: that track's sound too, as it is set */
         const track_t *o = &set.trk[trg - 1u];
-        bank_hit(trg - 1u, o->sound, (int32_t)o->note + (int32_t)set.tune - 12, 0.78f * (float)o->level / 127.0f, o->knob);
+        idm_hit_trk(trg - 1u, o, MAXSTEPS, o->sound, (int32_t)o->note + (int32_t)set.tune - 12, 0.78f * (float)o->level / 127.0f, o->knob);
         env_trig[trg - 1u] = 1;
         trk_pulse[trg - 1u] = 1.0f;
     }
@@ -700,7 +799,12 @@ static void idm_fire(uint32_t t, uint32_t k, float x, int32_t loop)
         for (q = 0; q < 4u; q++)         /* the LFOs on the sound's knobs */
             r->kn[q] = idm_mod7(r->kn[q], lfo_mod[t][LD_K1 + q], 64.0f, 0, 127);
         r->r = ((float)idm_sf(s, k, SF_RAMP) - 64.0f) / 64.0f;
-        bank_hit(t, snd, note, vel * idm_ramp(r->r, 0, n), r->kn);
+        r->isep = (uint8_t)(idm_eng(s) && snd == s->sound);
+        if (r->isep) {                   /* (0.21) its own sixteen: the step's, the LFOs' */
+            idm_ep_play(t, s, k, r->ep);
+            bank_hit_ep(t, snd, note, vel * idm_ramp(r->r, 0, n), r->ep);
+        } else
+            bank_hit(t, snd, note, vel * idm_ramp(r->r, 0, n), r->kn);
         env_trig[t] = 1;
         r->left = 0;
         if (n > 1u) {                    /* RATCHET: the rest of the step's n hits, spaced through it */
@@ -722,7 +826,10 @@ static void idm_ratchets(uint32_t t, float a, float z, int wrapped)   /* a ratch
         float at = r->at - fm_floorf(r->at);
         if (!(wrapped ? (at > a || at <= z) : (at > a && at <= z)))
             break;
-        bank_hit(t, r->snd, r->note, r->vel * idm_ramp(r->r, (uint32_t)(r->n - r->left), r->n), r->kn);
+        if (r->isep)
+            bank_hit_ep(t, r->snd, r->note, r->vel * idm_ramp(r->r, (uint32_t)(r->n - r->left), r->n), r->ep);
+        else
+            bank_hit(t, r->snd, r->note, r->vel * idm_ramp(r->r, (uint32_t)(r->n - r->left), r->n), r->kn);
         env_trig[t] = 1;
         trk_pulse[t] = 1.0f;
         r->at += r->iv;
@@ -1322,9 +1429,19 @@ static void idm_live_from_pattern(void)  /* the live tracks: the pattern playing
 }
 
 static void idm_init(void);
+static void idm_ep_fix_all(void)         /* (0.21) every track on an engine of sixteen: its own, as from before */
+{
+    uint32_t i;
+    for (i = 0; i < NPAT * NTRACK; i++)
+        idm_ep_fix(&pat[i / NTRACK][i % NTRACK]);
+    for (i = 0; i < NTRACK; i++)
+        idm_ep_fix(&set.trk[i]);
+}
+
 void app_init(void)
 {
     idm_init();
+    idm_ep_fix_all();
     if (!set.fx_init || set.dly_time >= NFXTIME)
         idm_fx_defaults();
     if (set.pk_ch > 16u || set.usb_host > 1u) {   /* (settings from before PADS: zeros, but in case) */
@@ -1653,6 +1770,7 @@ static int idm_song_load(int slot)
         if (!idm_track_ok(&pat[i / NTRACK][i % NTRACK]))
             pat[i / NTRACK][i % NTRACK] = def_trk[i % NTRACK];
     idm_live_from_pattern();
+    idm_ep_fix_all();
     for (i = 0; i < NBANK; i++)          /* (every pattern saved again: the song is the project now) */
         pat_saved[i] = 0;
     idm_save_all();
@@ -1707,6 +1825,12 @@ static void idm_roll_track(track_t *s, float d, uint32_t what)
     if (what == 0u || what == 3u)        /* SOUND: its four knobs */
         for (k = 0; k < 4u; k++)
             s->knob[k] = (uint8_t)clamp((int32_t)s->knob[k] + (int32_t)(idm_rand() % 129u) * (int32_t)(d * 100.0f) / 100 - (int32_t)(64.0f * d), 0, 127);
+    if ((what == 0u || what == 3u) && idm_eng(s))   /* (0.21) a track of sixteen: the four the knobs were, and TUNE's */
+        for (k = 0; k < 4u; k++) {              /* neighbours too: the page FM, MOD (the sound's shape, not its type) */
+            uint32_t p = EP_PAGE[idm_eng(s)][k & 1u][k];
+            if (p != EP_NONE && !(idm_eng(s) == ENG_FMD && p == FMD_MODE))
+                s->ep[p] = (uint8_t)clamp((int32_t)s->ep[p] + (int32_t)(idm_rand() % 129u) * (int32_t)(d * 100.0f) / 100 - (int32_t)(64.0f * d), 0, 127);
+        }
     if (what == 2u || what == 3u) {      /* STEPS: how many */
         int32_t span = (int32_t)(8.0f * d);
         s->steps = (uint8_t)clamp((int32_t)s->steps + (span ? (int32_t)(idm_rand() % (uint32_t)(2 * span + 1)) - span : 0), 2, MAXSTEPS);
@@ -1769,6 +1893,11 @@ static void idm_each_bar(void)           /* MUTATE moves a hit to a neighbouring
         if (s->hits && (float)(idm_rand() % 1000u) < d * 450.0f) {
             uint32_t k = idm_rand() & 3u;
             s->knob[k] = (uint8_t)clamp((int32_t)s->knob[k] + (int32_t)(idm_rand() % 11u) - 5, 0, 127);
+            if (idm_eng(s)) {            /* (0.21) a track of sixteen: one of its page-one four */
+                uint32_t p = EP_PAGE[idm_eng(s)][0][k];
+                if (p != EP_NONE)
+                    s->ep[p] = (uint8_t)clamp((int32_t)s->ep[p] + (int32_t)(idm_rand() % 11u) - 5, 0, 127);
+            }
         }
     }
 }
@@ -1780,12 +1909,12 @@ enum { CTX_HOME, CTX_SEQ, CTX_EDIT, CTX_HELP, CTX_ENV, CTX_LFO, CTX_FX, NCTX }; 
 enum { GP_SONGS, GP_MIDI, GP_AUDIO, GP_ABOUT, GP_HELP };   /* GLO's pages: these, then the help pages */
 enum { HP_ORBITS, HP_CLOCK, HP_MIXER, HP_CHANCE, HP_SONG, NHOME };
 enum { SP_PATTERN, SP_MOTION, NSEQ };
-enum { EP_SOUND, EP_TRIG, EP_TIME, EP_FX, NEDIT };
+enum { EP_SOUND, EP_TRIG, EP_TIME, EP_FX, EP_P2, EP_P3, EP_P4, NEDIT };   /* EP_P2 ..: (0.21) more SOUND pages */
 enum { NP_AMP, NP_FILTER, NP_EQ, NP_PAN, NENV };
 enum { FP_SEND, FP_DELAY, FP_REVERB, FP_PUNCH, NFX };   /* FX: the track's sends and CRUSH; the bus's delay, reverb (all tracks') */
 static const uint8_t NPAGE[NCTX] = {NHOME, NSEQ, NEDIT, GP_HELP + NHELP, NENV, 2, NFX};
 static const char *const PAGE_NAME[NCTX][GP_HELP + NHELP] = {
-    {"ORBITS", "CLOCK", "MIXER", "CHANCE", "SONG"}, {"PATTERN", "MOTION"}, {"SOUND", "TRIG", "TIME", "FX"},
+    {"ORBITS", "CLOCK", "MIXER", "CHANCE", "SONG"}, {"PATTERN", "MOTION"}, {"SOUND", "TRIG", "TIME", "FX", "SOUND 2", "SOUND 3", "SOUND 4"},
     {"SONGS", "MIDI", "AUDIO", "ABOUT", "BASICS", "SOUNDS", "STEPS", "PATTERNS", "SONG", "ENV", "LFO", "FX"}, {"AMP", "FILTER", "EQ", "PAN"},
     {"LFO 1", "LFO 2"}, {"SEND", "DELAY", "REVERB", "PUNCH"}};
 static struct {
@@ -1828,6 +1957,42 @@ void app_say(const char *a, const char *b)
 }
 
 static track_t *cur(void) { return &set.trk[set.sel]; }
+
+static uint8_t stepu(uint8_t v, int32_t e, int32_t mul, int32_t lo, int32_t hi);
+/* EDIT's pages (0.21): a track of sixteen has one SOUND page for each four (EP_NPAGE), then TRIG, TIME, FX */
+static uint32_t idm_edit_order(uint8_t *o)
+{
+    uint32_t n = 0, i, np = EP_NPAGE[idm_eng(cur())];
+    o[n++] = EP_SOUND;
+    for (i = 1; i < np; i++)
+        o[n++] = (uint8_t)(EP_P2 + i - 1u);
+    o[n++] = EP_TRIG;
+    o[n++] = EP_TIME;
+    o[n++] = EP_FX;
+    return n;
+}
+static int32_t idm_sp(uint32_t pg)       /* which SOUND page (-1: not one) */
+{
+    return pg == EP_SOUND ? 0 : pg >= EP_P2 && pg <= EP_P4 ? (int32_t)(pg - EP_P2 + 1u) : -1;
+}
+static void idm_edit_fix(void)           /* (another track, another sound: a SOUND page it hasn't, its first) */
+{
+    int32_t sp = idm_sp(ui.page[CTX_EDIT]);
+    if (sp > 0 && sp >= (int32_t)EP_NPAGE[idm_eng(cur())])
+        ui.page[CTX_EDIT] = EP_SOUND;
+}
+static uint32_t idm_ep_click(uint32_t eng, uint32_t p, uint32_t v, int32_t e)   /* a parameter turned a click */
+{
+    if (eng == ENG_FMD && p == FMD_RATIO)         /* the next ratio of the table */
+        return (uint32_t)clamp((int32_t)(v & ~3u) + 2 + (e > 0 ? 4 : -4), 2, 126);
+    if (eng == ENG_FMD && p == FMD_MODE)
+        return e > 0 ? 127u : 0u;
+    if (eng == ENG_NZV && p == NZV_TYPE)
+        return (uint32_t)clamp((int32_t)(v >> 5) + (e > 0 ? 1 : -1), 0, 3) * 32u + 16u;
+    if (eng == ENG_NZV && p == NZV_FILT)
+        return (uint32_t)clamp((int32_t)(v * 3u / 128u) + (e > 0 ? 1 : -1), 0, 2) * 43u + 21u;
+    return stepu((uint8_t)v, e, 2, 0, 127);
+}
 static uint16_t trk_col(uint32_t t) { return TRACK_COLOUR[t & 7u]; }
 
 static int white_index(uint32_t k)
@@ -1864,7 +2029,8 @@ static void idm_play(uint32_t k, uint32_t vel)   /* a key plays the track's soun
         for (i = 0; i < 4u; i++)
             kn[i] = s->knob[i];
     }
-    bank_hit(set.sel, snd, note + (int32_t)set.tune - 12 - 12 + (int32_t)k, 0.35f + 0.65f * (float)vel / 127.0f, kn);
+    idm_hit_trk(set.sel, s, ui.ctx == CTX_EDIT && ui.step_edit >= 0 ? (uint32_t)ui.step_edit : MAXSTEPS, snd,
+                note + (int32_t)set.tune - 12 - 12 + (int32_t)k, 0.35f + 0.65f * (float)vel / 127.0f, kn);
     env_trig[set.sel] = 1;
     trk_pulse[set.sel] = 1.0f;
 }
@@ -2027,7 +2193,7 @@ static void idm_knob(uint32_t i, int32_t e)
         else if (i == 2u)
             s->lfo[j].depth = stepi(s->lfo[j].depth, e, 2, -63, 63);
         else
-            s->lfo[j].dest = DEST_ORDER[clamp((int32_t)idm_dest_pos(s->lfo[j].dest) + (e > 0 ? 1 : -1), 0, NDEST - 1)];
+            s->lfo[j].dest = (uint8_t)idm_dest_next(s, s->lfo[j].dest, e > 0 ? 1 : -1);
         set_dirty = 1;
         ui.knob_at = plat_ms();
         ui.knob_last = (int32_t)i;
@@ -2187,8 +2353,27 @@ static void idm_knob(uint32_t i, int32_t e)
             ui.redraw = 1;
             break;
         }
-        if (ui.page[CTX_EDIT] != EP_SOUND) {   /* TRIG, TIME: the track's values, or the step's own */
+        if (idm_sp(ui.page[CTX_EDIT]) < 0) {   /* TRIG, TIME: the track's values, or the step's own */
             idm_tt_turn(s, (ui.page[CTX_EDIT] - EP_TRIG) * 4u + i, e);
+            break;
+        }
+        if (idm_eng(s)) {                /* (0.21) a track of sixteen: this page's four, the track's or the step's */
+            uint32_t eng = idm_eng(s), p = EP_PAGE[eng][idm_sp(ui.page[CTX_EDIT])][i];
+            if (p == EP_NONE)
+                return;
+            if (ui.step_edit >= 0) {
+                uint32_t w = (uint32_t)ui.step_edit;
+                if (s->lock[w]) {        /* (a step on a sound of its own: not this track's sixteen) */
+                    app_say("ITS OWN SOUND", "PRESET");
+                    return;
+                }
+                if (!idm_lock_set(s, w, p, idm_ep_click(eng, p, idm_ep_at(s, w, p), e))) {
+                    app_say("FOUR A STEP", "SEL CLEARS");
+                    return;
+                }
+                s->hits |= (uint16_t)(1u << w);
+            } else
+                s->ep[p] = (uint8_t)idm_ep_click(eng, p, s->ep[p], e);
             break;
         }
         if (ui.step_edit >= 0) {         /* a step's own knob: from what it plays now */
@@ -2264,12 +2449,12 @@ static void idm_midi_in(void)            /* MIDI notes in on the channel: C2 .. 
         if (n >= 36u && n < 36u + NTRACK) {
             uint32_t t = n - 36u;
             const track_t *o = &set.trk[t];
-            bank_hit(t, o->sound, (int32_t)o->note + (int32_t)set.tune - 12, (float)v / 127.0f, o->knob);
+            idm_hit_trk(t, o, MAXSTEPS, o->sound, (int32_t)o->note + (int32_t)set.tune - 12, (float)v / 127.0f, o->knob);
             env_trig[t] = 1;
             trk_pulse[t] = 1.0f;
         } else {
             const track_t *o = cur();
-            bank_hit(set.sel, o->sound, (int32_t)o->note + (int32_t)set.tune - 12 + (int32_t)n - 60, (float)v / 127.0f, o->knob);
+            idm_hit_trk(set.sel, o, MAXSTEPS, o->sound, (int32_t)o->note + (int32_t)set.tune - 12 + (int32_t)n - 60, (float)v / 127.0f, o->knob);
             env_trig[set.sel] = 1;
             trk_pulse[set.sel] = 1.0f;
         }
@@ -2281,6 +2466,7 @@ static void idm_input(void)
     uint32_t keys, btn = plat_buttons(), k;
     int32_t e;
     int selh = (int)(btn >> B_SEL & 1u), homeh = (int)(btn >> B_HOME & 1u);
+    idm_edit_fix();
     touch_poll();
     keys = touch_keys();
     if (ui.step_held >= 0) {             /* SEQ: a step key let go toggles its hit, unless PRESET locked it */
@@ -2403,7 +2589,7 @@ static void idm_input(void)
         if (!ui.sel_used) {
             if (ui.ctx == CTX_EDIT && ui.step_edit >= 0) {   /* EDIT on a step: this page's own values cleared */
                 uint32_t w = (uint32_t)ui.step_edit, f;
-                if (ui.page[CTX_EDIT] == EP_SOUND)
+                if (idm_sp(ui.page[CTX_EDIT]) >= 0)
                     idm_step_free(cur(), w);
                 else if (ui.page[CTX_EDIT] == EP_FX)
                     for (f = 0; f < 4u; f++)
@@ -2412,7 +2598,7 @@ static void idm_input(void)
                     for (f = 0; f < 4u; f++)
                         cur()->st[w][(ui.page[CTX_EDIT] - EP_TRIG) * 4u + f] = KNOB_FREE;
                 set_dirty = 1;
-                app_say(ui.page[CTX_EDIT] == EP_SOUND ? "STEP KNOBS" : ui.page[CTX_EDIT] == EP_TRIG ? "STEP TRIG"
+                app_say(idm_sp(ui.page[CTX_EDIT]) >= 0 ? "STEP SOUND" : ui.page[CTX_EDIT] == EP_TRIG ? "STEP TRIG"
                         : ui.page[CTX_EDIT] == EP_FX ? "STEP FX" : "STEP TIME",
                         "CLEARED");
             } else if (ui.ctx == CTX_LFO) {   /* LFO: SEL steps its MODE */
@@ -2493,7 +2679,14 @@ static void idm_input(void)
     }
     if ((e = plat_enc(EN_SELECT)) != 0) {
         uint32_t n = NPAGE[ui.ctx];
-        ui.page[ui.ctx] = (uint8_t)(((int32_t)ui.page[ui.ctx] + e % (int32_t)n + (int32_t)n) % (int32_t)n);
+        if (ui.ctx == CTX_EDIT) {        /* (its pages in their order: a track of sixteen has more SOUND pages) */
+            uint8_t o[NEDIT];
+            int32_t at = 0, m = (int32_t)idm_edit_order(o);
+            while (at < m - 1 && o[at] != ui.page[CTX_EDIT])
+                at++;
+            ui.page[CTX_EDIT] = o[((at + e % m) % m + m) % m];
+        } else
+            ui.page[ui.ctx] = (uint8_t)(((int32_t)ui.page[ui.ctx] + e % (int32_t)n + (int32_t)n) % (int32_t)n);
         ui.knob_last = -1;
         ui.redraw = 1;
         if (ann_on())
@@ -2584,11 +2777,24 @@ static void idm_header(void)
         char tt[3] = {'T', (char)('1' + set.sel), 0};
         ui_text(44, 7, 1, tt, trk_col(set.sel));
     }
-    ui_text(ui.ctx == CTX_HOME || ui.ctx == CTX_HELP ? 74 : 62, 7, 1, PAGE_NAME[ui.ctx][ui.page[ui.ctx]], K_INK);
-    if (ui.ctx == CTX_EDIT && cur()->solo)
-        ui_text(124, 7, 1, "SOLO", K_AMBER);
-    for (i = 0; i < n && n > 1u; i++)
-        cv_rect((n > 6u ? 136 : 146) + (n > 6u ? 4 : 5) * (int32_t)i, 9, n > 6u ? 2 : 3, 3, i == ui.page[ui.ctx] ? K_INK : K_DIM);
+    {
+        uint32_t at = ui.page[ui.ctx];
+        const char *pn = PAGE_NAME[ui.ctx][ui.page[ui.ctx]];
+        if (ui.ctx == CTX_EDIT) {        /* (its pages in their order; a track of sixteen: its SOUND pages by name) */
+            uint8_t o[NEDIT];
+            int32_t sp = idm_sp(ui.page[CTX_EDIT]);
+            n = idm_edit_order(o);
+            for (at = 0; at + 1u < n && o[at] != ui.page[CTX_EDIT]; at++)
+                ;
+            if (sp >= 0 && idm_eng(cur()))
+                pn = EP_PAGE_NAME[idm_eng(cur())][sp];
+        }
+        ui_text(ui.ctx == CTX_HOME || ui.ctx == CTX_HELP ? 74 : 62, 7, 1, pn, K_INK);
+        if (ui.ctx == CTX_EDIT && cur()->solo)
+            ui_text(124, 7, 1, "SOLO", K_AMBER);
+        for (i = 0; i < n && n > 1u; i++)
+            cv_rect((n > 6u ? 136 : 146) + (n > 6u ? 4 : 5) * (int32_t)i, 9, n > 6u ? 2 : 3, 3, i == at ? K_INK : K_DIM);
+    }
     {                                    /* the pattern playing, and the one queued */
         char pn[6] = {(char)('A' + set.pat / 4u), (char)('1' + set.pat % 4u), 0, 0, 0, 0};
         if (pat_next >= 0) {
@@ -3222,6 +3428,56 @@ static void idm_edit_tt(uint32_t page)
 }
 
 /* EDIT: the sound, beside the map with this track lit */
+/* EDIT's SOUND pages on a track of sixteen (0.21): the page's four, as they play (the LFOs' sweep shows), or a step's
+ * (its own marked); the form, the sound it started from, the engine */
+static void idm_edit_ep(void)
+{
+    const track_t *s = cur();
+    uint32_t eng = idm_eng(s), sp = (uint32_t)idm_sp(ui.page[CTX_EDIT]), i, w = ui.step_edit >= 0 ? (uint32_t)ui.step_edit : MAXSTEPS;
+    uint16_t col = w < MAXSTEPS ? K_AMBER : trk_col(set.sel);
+    char a[4][8];
+    const char *names[4], *vals[4] = {a[0], a[1], a[2], a[3]};
+    float v[4];
+    uint8_t ep[16], kn[4];
+    idm_ep_play(set.sel, s, w, ep);
+    if (w < MAXSTEPS) {
+        char st[12] = {'S', 'T', 'E', 'P', ' ', 0, 0, 0, 0, 0, 0, 0};
+        idm_big_ring(58, 90, 36);
+        ui_num(st + 5, (int32_t)w + 1, 2);
+        ui_text(8, 26, 1, st, K_AMBER);
+        ui_text(8, 146, 1, s->lock[w] ? "ITS OWN SOUND" : "FOUR OF ITS OWN", K_MID);
+        ui_text(8, 158, 1, "SEL CLEARS", K_DIM);
+    } else {
+        idm_orbits(58, 82, 0.5f, (int32_t)set.sel);
+        ui_text(8, 146, 1, EP_PAGE_NAME[eng][sp], K_MID);
+        ui_text(8, 158, 1, "SELECT: THE PAGES", K_DIM);
+    }
+    ui_brackets(120, 28, 112, 112, 8, w < MAXSTEPS ? K_AMBER : K_CYAN_DIM);
+    bank_ep_knobs(s->sound, ep, kn);
+    fx_ramp = &bank_family(s->sound)->ramp;
+    idm_sound_form(s->sound, kn, 176, 84, 42.0f, trk_pulse[set.sel], K_INK, K_BG);
+    fx_ramp = 0;
+    ui_text(126, 146, 1, SOUND[s->sound].name, trk_col(set.sel));
+    ui_text_r(232, 146, 1, bank_engine(s->sound)->name, K_MID);
+    ui_text(126, 158, 1, bank_family(s->sound)->name, K_DIM);
+    for (i = 0; i < 4u; i++) {
+        uint32_t p = EP_PAGE[eng][sp][i];
+        if (p == EP_NONE) {
+            names[i] = "";
+            a[i][0] = 0;
+            v[i] = 0.0f;
+            continue;
+        }
+        names[i] = EP_NAME[eng][p];
+        bank_ep_text(eng, p, ep[p], a[i]);
+        v[i] = (float)ep[p] / 127.0f;
+    }
+    idm_gauge4(names, vals, v, w < MAXSTEPS ? K_MID : col);
+    for (i = 0; i < 4u && w < MAXSTEPS; i++)   /* the step's own: marked */
+        if (EP_PAGE[eng][sp][i] != EP_NONE && idm_lock_of(s, w, EP_PAGE[eng][sp][i]) >= 0)
+            cv_rect(32 + 58 * (int32_t)i - 9, 234, 19, 2, K_AMBER);
+}
+
 static void idm_edit_sound(void)
 {
     const track_t *s = cur();
@@ -3313,7 +3569,7 @@ static const char *const HELP[NHELP][10] = {
     {"SELECT|TURNS THE PAGE", "ALGO|PICKS THE TRACK", "PRESET|PICKS ITS SOUND", "K1-K4|WHAT THE PAGE SHOWS",
      "HOME|THE WHOLE MACHINE", "SEQ|THE TRACK'S PATTERN", "EDIT|THE TRACK'S SOUND", "PLAY|START, STOP",
      "SAVE|KEEPS EVERYTHING", "KEYS|PLAY THE TRACK'S SOUND"},
-    {"PRESET|NEXT SOUND, BY FAMILY", "SEL+PRESET|JUMP A WHOLE FAMILY", "EDIT|SOUND: ITS FOUR KNOBS",
+    {"PRESET|NEXT SOUND, BY FAMILY", "SEL+PRESET|JUMP A WHOLE FAMILY", "EDIT|SOUND: KNOBS (FM LAB: PAGES)",
      "|TRIG: PITCH VOLUME CHANCE", "|  RATCHET (A KEY: PITCH)", "|TIME: CONDITION OFFSET", "|  TRIGGER RAMP",
      "EDIT, SEL|SOLO THE TRACK", "MIXER|KEY MUTES, SEL+KEY SOLOS", "CHANCE|KEY ROLLS, SEL UNDOES"},
     {"KEY|TOGGLES A STEP", "HOLD KEY|+PRESET: LOCK A SOUND", "HOLD KEY|+EDIT: EDIT THAT STEP",
@@ -3726,12 +3982,15 @@ static const char *const LFO_SHAPE[NSHAPE] = {"SINE", "TRI", "SAW UP", "SAW DN",
 static const char *const LFO_DEST[NDEST] = {"OFF", "K1", "K2", "K3", "K4", "PITCH", "VOLUME", "CHANCE", "CUTOFF", "RESO",
                                             "DRIVE", "ATTACK", "DECAY", "ENV>F", "EQ LO", "EQ MID", "EQ HI", "EQ FRQ", "WARP",
                                             "STEPS", "FILL", "SPEED", "PAN", "WIDTH", "DLY SND",
-                                            "REV SND", "BITS", "RATE"};
+                                            "REV SND", "BITS", "RATE", "P1", "P2", "P3", "P4", "P5", "P6", "P7",
+                                            "P8", "P9", "P10", "P11", "P12", "P13", "P14", "P15", "P16"};
 static const char *const LFO_RATE[LFO_RATE_MAX - LFO_RATE_MIN + 1] = {
     "16 BAR", "8 BAR", "4 BAR", "2 BAR", "1 BAR", "1/2", "1/4", "1/8", "1/16", "1/32",
     "0.1HZ", "0.2HZ", "0.5HZ", "1HZ", "2HZ", "3HZ", "5HZ", "8HZ", "12HZ", "20HZ"};
 static const char *idm_dest_name(const track_t *s, uint32_t d)   /* a destination, the sound's knobs by name */
 {
+    if (d >= LD_P1 && d < NDEST && bank_eng(s->sound))
+        return EP_NAME[bank_eng(s->sound)][d - LD_P1];
     return d >= LD_K1 && d <= LD_K4 ? bank_engine(s->sound)->knob[d - LD_K1] : LFO_DEST[d < NDEST ? d : 0];
 }
 
@@ -4118,8 +4377,10 @@ static void idm_screen(void)
         idm_env();
     else if (ui.page[CTX_EDIT] == EP_FX)
         idm_edit_xf();
-    else if (ui.page[CTX_EDIT] != EP_SOUND)
+    else if (idm_sp(ui.page[CTX_EDIT]) < 0)
         idm_edit_tt(ui.page[CTX_EDIT]);
+    else if (idm_eng(cur()))
+        idm_edit_ep();
     else if (ui.step_edit >= 0)
         idm_edit_step();
     else
@@ -4315,7 +4576,14 @@ int app_expect(const char *what, int *got)
     } else if (!strcmp(what, "postover")) {  /* samples past the limiter into the soft clip, since the last (resets) */
         *got = (int)host_post_over;
         host_post_over = 0.0f;
-    } else if (!strcmp(what, "pkch"))    /* PADS (0.20): PUNCH IN's channel, pad 1's note (0: 36), the USB port a host */
+    } else if (!strncmp(what, "prm", 3))   /* prmP: the track's parameter P (0.21) */
+        *got = s->ep[atoi(what + 3) & 15];
+    else if (!strncmp(what, "slk", 3)) {   /* slkKKPP: step K's own parameter P (255: none) */
+        int32_t kp = atoi(what + 3), j = idm_lock_of(s, (uint32_t)(kp / 100) % MAXSTEPS, (uint32_t)(kp % 100) & 15u);
+        *got = j < 0 ? 255 : s->sknob[(kp / 100) % MAXSTEPS][j];
+    } else if (!strcmp(what, "eng"))
+        *got = (int)idm_eng(s);
+    else if (!strcmp(what, "pkch"))    /* PADS (0.20): PUNCH IN's channel, pad 1's note (0: 36), the USB port a host */
         *got = set.pk_ch;
     else if (!strcmp(what, "pkbase"))
         *got = set.pk_base;
