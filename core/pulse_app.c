@@ -34,7 +34,7 @@
 #endif
 
 #define IDM_ROLE "PULSE"
-#define IDM_VERSION "0.21.1 SOUND16"
+#define IDM_VERSION "0.22 VOICES"
 #define NTRACK 8
 #define MAXSTEPS 16
 #define NPAT 16                          /* patterns A1 .. D4 */
@@ -3527,15 +3527,15 @@ static void idm_overlay(void)
 {
     const track_t *s = cur();
     uint32_t fam = s->sound / FAMSIZE, in = s->sound % FAMSIZE, i;
-    char tt[3] = {'T', (char)('1' + set.sel), 0}, fn[12] = {'F', 'A', 'M', 'I', 'L', 'Y', ' ', 0};
+    char tt[3] = {'T', (char)('1' + set.sel), 0}, fn[16] = {'F', 'A', 'M', 'I', 'L', 'Y', ' ', 0};
     cv_rect(0, 20, 240, 220, RGB(0, 0, 0));
     cv_rect(14, 30, 212, 2, trk_col(set.sel));             /* the track's colour, a line along the top */
     ui_brackets(14, 38, 212, 186, 8, K_DIM);
     ui_text(24, 46, 2, tt, K_INK);
-    fn[7] = (char)('1' + fam);
-    fn[8] = '/';
-    fn[9] = (char)('0' + NFAMILY);
-    fn[10] = 0;
+    ui_num(fn + 7, (int32_t)fam + 1, 1);   /* (two digits past nine) */
+    i = fam + 1u >= 10u ? 9u : 8u;
+    fn[i] = '/';
+    ui_num(fn + i + 1u, NFAMILY, 1);
     ui_text_r(216, 48, 1, fn, K_MID);
     fx_ramp = &FAMILY[fam].ramp;
     idm_sound_form(s->sound, s->knob, 120, 108, 46.0f, 0.0f, K_INK, K_BG);

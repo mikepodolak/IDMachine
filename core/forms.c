@@ -8,6 +8,8 @@
  *   PINGS & BLOOPS    rising spheres            TICKS & STRINGS   strings, one plucked
  *   GLITCH & TEXTURE  a pixel cloud breaking    TONES             a wave
  *   FM LAB            a spectrum: the carrier and its sidebands
+ *   LOWS              a sphere dropped on water BODIES            wood blocks as stairs
+ *   TICKS             a grid of points, some lit GRAINS            hatching
  * Every form: (cx, cy, r, knobs p[4] 0..1, pulse 0..1, light, deep). light == deep: flat (the PRESET overlay). */
 
 /* ------------------------------------------------------------------ shading --- */
@@ -380,4 +382,77 @@ static void form_spectrum(int32_t cx, int32_t cy, float r, const float *p, float
         fx_disc(&g, x, base - h + ball, a ? ball : ball * 1.35f);
     }
     fx_box(&g, (int32_t)((float)cx - gap * (float)n - ball), (int32_t)base, (int32_t)(2.0f * (gap * (float)n + ball)), (int32_t)th);
+}
+
+/* LOWS: a heavy sphere dropped on still water, the rings spreading under it. INDEX: how big; SWEEP: how high above
+ * the water; DECAY: how many rings (1 .. 3), how far out. A hit swells the rings. */
+static void form_well(int32_t cx, int32_t cy, float r, const float *p, float pulse, uint16_t light, uint16_t deep)
+{
+    fx_grad_t g;
+    int32_t n = 1 + (int32_t)(p[3] * 2.99f), i;
+    float wy = (float)cy + r * 0.52f, sr = r * (0.40f + 0.12f * p[1]), sy = wy - sr * (0.9f + 0.5f * p[2]);
+    for (i = n - 1; i >= 0; i--) {       /* the far rings first */
+        float rx = r * (0.42f + 0.24f * (float)i) * (1.0f + 0.12f * pulse), ry = rx * 0.26f;
+        fx_grad(&g, light, deep, (float)cx - rx, wy - ry, (float)cx + rx, wy + ry);
+        fx_ellipse_ring(&g, (float)cx, wy, rx, ry, r * 0.07f + 0.6f, -1000, 1000);
+    }
+    fx_grad(&g, light, deep, (float)cx - sr * 0.7f, sy - sr * 0.7f, (float)cx + sr * 0.7f, sy + sr * 0.7f);
+    fx_disc(&g, (float)cx, sy, sr);
+}
+
+/* BODIES: wood blocks stacked as stairs, each a face and a lighter top. INDEX: how many (2 .. 4); RATIO: how they
+ * shrink; DECAY: how tall. A hit lifts the top one. */
+static void form_blocks(int32_t cx, int32_t cy, float r, const float *p, float pulse, uint16_t light, uint16_t deep)
+{
+    fx_grad_t g;
+    int32_t n = 2 + (int32_t)(p[1] * 2.99f), i;
+    float w = r * 0.86f, h = r * (0.62f + 0.18f * p[3]), shrink = 0.84f - 0.12f * p[0];
+    float x = (float)cx - r * 0.92f, base = (float)cy + r * 0.80f, step = r * 1.30f / (float)n;
+    for (i = 0; i < n; i++) {
+        float lift = i == n - 1 ? 0.10f * pulse * r : 0.0f, top = base - h - lift, d = w * 0.30f;
+        float face[8] = {x, base, x + w, base, x + w, top, x, top};
+        float lid[8] = {x, top, x + w, top, x + w + d, top - d * 0.6f, x + d, top - d * 0.6f};
+        fx_grad(&g, light, deep, x, top - d, x + w, base);
+        fx_poly(&g, face, 4);
+        fx_grad(&g, light, light, x, top, x + w, top);
+        fx_poly(&g, lid, 4);
+        x += step;
+        base -= h * 0.38f;
+        w *= shrink;
+        h *= shrink;
+    }
+}
+
+/* TICKS: a grid of sixteen points, some lit large, the rest pin-pricks (the hits sparse, like the references').
+ * FREQ: which; RESO: how large; DECAY: how many. A hit lights them up. */
+static void form_dots(int32_t cx, int32_t cy, float r, const float *p, float pulse, uint16_t light, uint16_t deep)
+{
+    fx_grad_t g;
+    uint32_t i, seed = 0x9E37u * (1u + (uint32_t)(p[0] * 15.0f)), lit = 3u + (uint32_t)(p[3] * 6.0f);
+    float gap = r * 0.46f, big = r * (0.11f + 0.07f * p[1]) * (1.0f + 0.25f * pulse), small = r * 0.035f + 0.8f;
+    fx_grad(&g, light, deep, (float)cx - r, (float)cy - r, (float)cx + r, (float)cy + r);
+    for (i = 0; i < 16u; i++) {
+        float x = (float)cx + gap * ((float)(i & 3u) - 1.5f), y = (float)cy + gap * ((float)(i >> 2) - 1.5f);
+        seed = seed * 1103515245u + 12345u;
+        fx_disc(&g, x, y, (seed >> 16) % 16u < lit ? big : small);
+    }
+}
+
+/* GRAINS: hatching, parallel strokes of uneven length, the way noise looks drawn. FREQ: how many (3 .. 6); RESO:
+ * how thick; DECAY: how long. A hit stretches them. */
+static void form_hatch(int32_t cx, int32_t cy, float r, const float *p, float pulse, uint16_t light, uint16_t deep)
+{
+    fx_grad_t g;
+    int32_t n = 3 + (int32_t)(p[0] * 3.99f), i;
+    float th = r * (0.07f + 0.06f * p[1]), gap = r * 1.5f / (float)n;
+    static const float LEN[6] = {0.7f, 1.0f, 0.55f, 0.9f, 0.62f, 0.82f};
+    fx_grad(&g, light, deep, (float)cx - r, (float)cy - r, (float)cx + r, (float)cy + r);
+    for (i = 0; i < n; i++) {
+        float o = gap * ((float)i - (float)(n - 1) * 0.5f);   /* across the strokes */
+        float l = r * LEN[i] * (0.6f + 0.4f * p[3]) * (1.0f + 0.15f * pulse);
+        float mx = (float)cx + o * 0.7071f, my = (float)cy + o * 0.7071f;   /* the stroke's middle, along (1, -1) */
+        float ax = l * 0.7071f, ay = -l * 0.7071f, tx = th * 0.7071f, ty = th * 0.7071f;
+        float v[8] = {mx - ax - tx, my - ay - ty, mx + ax - tx, my + ay - ty, mx + ax + tx, my + ay + ty, mx - ax + tx, my - ay + ty};
+        fx_poly(&g, v, 4);
+    }
 }

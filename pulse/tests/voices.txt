@@ -1,0 +1,517 @@
+# 0.22: the factory sounds of the new engines, LOWS BODIES TICKS GRAINS: each one played on T1, its family's
+# EDIT shot (the form), the overlay's FAMILY n/13
+#   IDM_NO_DEMO=1 pulse/build/host/idmachine-pulse_host pulse/tests/voices.txt OUTDIR
+wait 2400
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+wait 300
+wav voices.wav
+spin PRESET 1
+wait 60
+expect sound 72
+expect eng 1
+shot voices_lows_preset.png
+wait 300
+key w8 down 110
+wait 40
+key w8 up
+wait 500
+key w5 down 80
+wait 40
+key w5 up
+wait 600
+spin PRESET 1
+wait 60
+expect sound 73
+expect eng 1
+wait 300
+key w8 down 110
+wait 40
+key w8 up
+wait 500
+key w5 down 80
+wait 40
+key w5 up
+wait 600
+spin PRESET 1
+wait 60
+expect sound 74
+expect eng 1
+wait 300
+key w8 down 110
+wait 40
+key w8 up
+wait 500
+key w5 down 80
+wait 40
+key w5 up
+wait 600
+spin PRESET 1
+wait 60
+expect sound 75
+expect eng 1
+wait 300
+key w8 down 110
+wait 40
+key w8 up
+wait 500
+key w5 down 80
+wait 40
+key w5 up
+wait 600
+spin PRESET 1
+wait 60
+expect sound 76
+expect eng 1
+wait 300
+key w8 down 110
+wait 40
+key w8 up
+wait 500
+key w5 down 80
+wait 40
+key w5 up
+wait 600
+spin PRESET 1
+wait 60
+expect sound 77
+expect eng 1
+wait 300
+key w8 down 110
+wait 40
+key w8 up
+wait 500
+key w5 down 80
+wait 40
+key w5 up
+wait 600
+spin PRESET 1
+wait 60
+expect sound 78
+expect eng 1
+wait 300
+key w8 down 110
+wait 40
+key w8 up
+wait 500
+key w5 down 80
+wait 40
+key w5 up
+wait 600
+spin PRESET 1
+wait 60
+expect sound 79
+expect eng 1
+wait 300
+key w8 down 110
+wait 40
+key w8 up
+wait 500
+key w5 down 80
+wait 40
+key w5 up
+wait 600
+tap EDIT
+wait 200
+shot voices_lows.png
+tap HOME
+wait 100
+spin PRESET 1
+wait 60
+expect sound 80
+expect eng 1
+shot voices_bodies_preset.png
+wait 300
+key w8 down 110
+wait 40
+key w8 up
+wait 500
+key w5 down 80
+wait 40
+key w5 up
+wait 600
+spin PRESET 1
+wait 60
+expect sound 81
+expect eng 1
+wait 300
+key w8 down 110
+wait 40
+key w8 up
+wait 500
+key w5 down 80
+wait 40
+key w5 up
+wait 600
+spin PRESET 1
+wait 60
+expect sound 82
+expect eng 1
+wait 300
+key w8 down 110
+wait 40
+key w8 up
+wait 500
+key w5 down 80
+wait 40
+key w5 up
+wait 600
+spin PRESET 1
+wait 60
+expect sound 83
+expect eng 1
+wait 300
+key w8 down 110
+wait 40
+key w8 up
+wait 500
+key w5 down 80
+wait 40
+key w5 up
+wait 600
+spin PRESET 1
+wait 60
+expect sound 84
+expect eng 1
+wait 300
+key w8 down 110
+wait 40
+key w8 up
+wait 500
+key w5 down 80
+wait 40
+key w5 up
+wait 600
+spin PRESET 1
+wait 60
+expect sound 85
+expect eng 1
+wait 300
+key w8 down 110
+wait 40
+key w8 up
+wait 500
+key w5 down 80
+wait 40
+key w5 up
+wait 600
+spin PRESET 1
+wait 60
+expect sound 86
+expect eng 1
+wait 300
+key w8 down 110
+wait 40
+key w8 up
+wait 500
+key w5 down 80
+wait 40
+key w5 up
+wait 600
+spin PRESET 1
+wait 60
+expect sound 87
+expect eng 1
+wait 300
+key w8 down 110
+wait 40
+key w8 up
+wait 500
+key w5 down 80
+wait 40
+key w5 up
+wait 600
+tap EDIT
+wait 200
+shot voices_bodies.png
+tap HOME
+wait 100
+spin PRESET 1
+wait 60
+expect sound 88
+expect eng 2
+shot voices_ticks_preset.png
+wait 300
+key w8 down 110
+wait 40
+key w8 up
+wait 500
+key w5 down 80
+wait 40
+key w5 up
+wait 600
+spin PRESET 1
+wait 60
+expect sound 89
+expect eng 2
+wait 300
+key w8 down 110
+wait 40
+key w8 up
+wait 500
+key w5 down 80
+wait 40
+key w5 up
+wait 600
+spin PRESET 1
+wait 60
+expect sound 90
+expect eng 2
+wait 300
+key w8 down 110
+wait 40
+key w8 up
+wait 500
+key w5 down 80
+wait 40
+key w5 up
+wait 600
+spin PRESET 1
+wait 60
+expect sound 91
+expect eng 2
+wait 300
+key w8 down 110
+wait 40
+key w8 up
+wait 500
+key w5 down 80
+wait 40
+key w5 up
+wait 600
+spin PRESET 1
+wait 60
+expect sound 92
+expect eng 1
+wait 300
+key w8 down 110
+wait 40
+key w8 up
+wait 500
+key w5 down 80
+wait 40
+key w5 up
+wait 600
+spin PRESET 1
+wait 60
+expect sound 93
+expect eng 2
+wait 300
+key w8 down 110
+wait 40
+key w8 up
+wait 500
+key w5 down 80
+wait 40
+key w5 up
+wait 600
+spin PRESET 1
+wait 60
+expect sound 94
+expect eng 2
+wait 300
+key w8 down 110
+wait 40
+key w8 up
+wait 500
+key w5 down 80
+wait 40
+key w5 up
+wait 600
+spin PRESET 1
+wait 60
+expect sound 95
+expect eng 2
+wait 300
+key w8 down 110
+wait 40
+key w8 up
+wait 500
+key w5 down 80
+wait 40
+key w5 up
+wait 600
+tap EDIT
+wait 200
+shot voices_ticks.png
+tap HOME
+wait 100
+spin PRESET 1
+wait 60
+expect sound 96
+expect eng 1
+shot voices_grains_preset.png
+wait 300
+key w8 down 110
+wait 40
+key w8 up
+wait 500
+key w5 down 80
+wait 40
+key w5 up
+wait 600
+spin PRESET 1
+wait 60
+expect sound 97
+expect eng 2
+wait 300
+key w8 down 110
+wait 40
+key w8 up
+wait 500
+key w5 down 80
+wait 40
+key w5 up
+wait 600
+spin PRESET 1
+wait 60
+expect sound 98
+expect eng 2
+wait 300
+key w8 down 110
+wait 40
+key w8 up
+wait 500
+key w5 down 80
+wait 40
+key w5 up
+wait 600
+spin PRESET 1
+wait 60
+expect sound 99
+expect eng 1
+wait 300
+key w8 down 110
+wait 40
+key w8 up
+wait 500
+key w5 down 80
+wait 40
+key w5 up
+wait 600
+spin PRESET 1
+wait 60
+expect sound 100
+expect eng 2
+wait 300
+key w8 down 110
+wait 40
+key w8 up
+wait 500
+key w5 down 80
+wait 40
+key w5 up
+wait 600
+spin PRESET 1
+wait 60
+expect sound 101
+expect eng 2
+wait 300
+key w8 down 110
+wait 40
+key w8 up
+wait 500
+key w5 down 80
+wait 40
+key w5 up
+wait 600
+spin PRESET 1
+wait 60
+expect sound 102
+expect eng 2
+wait 300
+key w8 down 110
+wait 40
+key w8 up
+wait 500
+key w5 down 80
+wait 40
+key w5 up
+wait 600
+spin PRESET 1
+wait 60
+expect sound 103
+expect eng 1
+wait 300
+key w8 down 110
+wait 40
+key w8 up
+wait 500
+key w5 down 80
+wait 40
+key w5 up
+wait 600
+tap EDIT
+wait 200
+shot voices_grains.png
+tap HOME
+wait 100
+wavstop
