@@ -1,0 +1,95 @@
+# 0.22.1: a step's sound by name. T1 on THUMP (LOWS); EDIT on step 1, PRESET 2: the overlay shows the step's
+# (SUBTIK), STEP 01, ITS OWN; then EDIT's page names it, LOCKED.
+wait 2400
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+spin PRESET 1
+wait 1200
+expect sound 72
+tap SEQ
+key w0 down 100
+wait 60
+tap EDIT
+wait 30
+key w0 up
+wait 30
+expect stepedit 0
+spin PRESET 1
+spin PRESET 1
+wait 100
+expect lock0 75
+shot step_preset_overlay.png
+wait 1200
+shot step_preset_edit.png
+spin PRESET -2
+wait 100
+expect lock0 0
+shot step_preset_back.png
