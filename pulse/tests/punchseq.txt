@@ -1,0 +1,71 @@
+# 0.24: the PUNCH lane. FX PUNCH page; REC on, playing: 1/32 (key 3) held from about the 4th 16th for three,
+# written at the nearest 16th (step 4, 0-based 3) for 4 steps; played back on the next bars (pkseq: the PUNCHes the
+# lane holds now, bit 2); SEL held under REC erases what it passes; SEL + REC clears the lane; the lane kept with
+# the pattern across a reboot.
+wait 2400
+tap FX
+spin SELECT 3
+wait 50
+tap REC
+wait 30
+expect pkrec 1
+tap PLAY
+wait 300
+key w2 down 100
+wait 400
+key w2 up
+wait 100
+tap REC
+wait 30
+expect pkrec 0
+expect pks3 3
+expect pkl3 4
+shot fx_punch_lane.png
+wait 1140
+expect pkseq 0
+wait 240
+expect pkseq 4
+wait 240
+expect pkseq 4
+wait 180
+expect pkseq 0
+tap SAVE
+wait 400
+tap PLAY
+reboot
+wait 2400
+expect pks3 3
+expect pkl3 4
+# SEL held under REC, a whole bar: erased
+tap FX
+spin SELECT 3
+wait 50
+tap REC
+tap PLAY
+wait 100
+press SEL
+wait 2000
+release SEL
+expect pks3 0
+# again written, then SEL + REC: cleared
+wait 300
+key w5 down 100
+wait 100
+key w5 up
+wait 100
+expect pkrec 1
+tap PLAY
+wait 30
+press SEL
+wait 30
+tap REC
+wait 30
+release SEL
+wait 30
+expect pkrec 1
+expect pks0 0
+expect pks4 0
+expect pks5 0
+expect pks6 0
+expect pks7 0
+expect pks8 0
