@@ -196,6 +196,8 @@ static const char *const PK_NAME[NPK] = {"1/8",   "1/16", "1/32",  "1/64",   "ST
 static int16_t pk_buf[2][PUNCH_MAX] PLAT_POOL;
 static volatile uint32_t punch_held;     /* the PUNCH keys held (bit PK_*): from the UI, the keys' and the pads' */
 static uint32_t punch_ui, punch_midi;    /* (the keys', the pads') */
+static volatile uint32_t punch_seq;      /* (0.24) the PUNCH lane's, playing */
+static volatile uint32_t pk_erase;       /* (0.24) REC with SEL held: the lane's steps passing erased (all of them) */
 static volatile uint8_t pk_pr[NPK];      /* a pad's pressure, 1 + 0..127 (0: none came: the sweep in its own time) */
 
 typedef struct {                         /* what PUNCH is set to (the settings), once a block */
