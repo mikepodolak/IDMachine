@@ -34,7 +34,7 @@
 #endif
 
 #define IDM_ROLE "PULSE"
-#define IDM_VERSION "0.21 SOUND16"
+#define IDM_VERSION "0.21.1 SOUND16"
 #define NTRACK 8
 #define MAXSTEPS 16
 #define NPAT 16                          /* patterns A1 .. D4 */
@@ -133,7 +133,8 @@ typedef struct {
     uint8_t song_slot;                   /* SONGS (0.16): the song last loaded or saved: 1..8 a slot, 9.. a demo
                                           * (SONG_DEMO0 + d), SONG_INIT (0.17) the plain one; 0 none */
     uint8_t pk_base;                     /* PADS (0.20): the note of pad 1 (PUNCH's first key; 0: C2, 36) */
-    uint8_t usb_host;                    /* PADS (0.20): the USB port a host to a controller (not a computer) */
+    uint8_t usb_host;                    /* PADS (0.20): the USB port a host to a controller (not a computer; till a
+                                          * restart, 0.21.1) */
     uint8_t future[11];
     track_t trk[NTRACK];                 /* the live tracks (the pattern playing): not saved here (its pattern is) */
 } settings_t;
@@ -1444,10 +1445,10 @@ void app_init(void)
     idm_ep_fix_all();
     if (!set.fx_init || set.dly_time >= NFXTIME)
         idm_fx_defaults();
-    if (set.pk_ch > 16u || set.usb_host > 1u) {   /* (settings from before PADS: zeros, but in case) */
+    if (set.pk_ch > 16u)                 /* (settings from before PADS: zeros, but in case) */
         set.pk_ch = 0;
-        set.usb_host = 0;
-    }
+    set.usb_host = 0;                    /* (0.21.1) a start is a computer's: a controller asked for each time, the
+                                          * installer and a computer never shut out by one left set */
     if (!set.punch_init) {               /* (settings from before PUNCH) */
         set.punch_init = 1;
         set.pk_sweep = 48;               /* 1/2 bar */
@@ -4418,16 +4419,9 @@ void app_ui_init(void)
     seed ^= plat_ms() * 2246822519u + 1u;
 }
 
-static void idm_usb_host(void)          /* PADS (0.20): the port a host as set (after a start too), and what it says */
+static void idm_usb_host(void)          /* PADS (0.20): what the port, a host, says */
 {
-    static uint8_t asked;
-    int m;
-    if (!asked) {
-        asked = 1;
-        if (set.usb_host)
-            plat_usb_host(1);
-    }
-    m = plat_usb_host_msg();
+    int m = plat_usb_host_msg();
     if (m == USBH_MSG_MIDI)
         app_say("USB CONTROLLER", "CONNECTED");
     else if (m == USBH_MSG_NOMIDI)

@@ -67,3 +67,15 @@ wait 60
 key w0 up
 wait 30
 expect usbhost 0
+# a restart: the port a computer's again (0.21.1), the PUNCH channel kept
+key w0 down 100
+wait 60
+key w0 up
+wait 30
+expect usbhost 1
+tap SAVE
+wait 400
+reboot
+wait 2400
+expect usbhost 0
+expect pkch 10
