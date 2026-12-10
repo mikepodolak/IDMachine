@@ -309,6 +309,119 @@ static uint32_t bank_find(const char *name)
 }
 
 static const engine_t *bank_engine(uint32_t s) { return &ENGINE[SOUND[s % NSOUND].engine]; }
+
+/* ------------------------------------------------- a track's own sound (0.21) ---
+ * A track on FM DRUM or NOISE2 keeps the engine's sixteen parameters itself (track_t.ep), every one turnable: EDIT's
+ * SOUND pages, four a page (EP_PAGE), a step's own (four a step), the LFOs. Its sound (SOUND[]) is where they start.
+ * The other engines (CLASSIC) keep four knobs, as before. */
+enum { ENG_CLASSIC, ENG_FMD, ENG_NZV, NENG };
+#define NEP 16u
+#define EP_NONE 0xFFu
+static uint32_t bank_eng(uint32_t s)
+{
+    uint32_t e = SOUND[s % NSOUND].engine;
+    return e == E_FMD ? ENG_FMD : e == E_NZV ? ENG_NZV : ENG_CLASSIC;
+}
+static const char *const EP_NAME[NENG][NEP] = {
+    {"K1", "K2", "K3", "K4"},
+    {"TUNE", "RATIO", "FINE", "INDEX", "I.DECAY", "I.SUS", "FEEDBK", "MODE", "SWEEP", "S.TIME", "DECAY", "DRIVE",
+     "NOISE", "N.DECAY", "N.TONE", "CLICK"},
+    {"TYPE", "PITCH", "FILTER", "FREQ", "RESO", "SWEEP", "S.TIME", "DECAY", "ATTACK", "DRIVE"},
+};
+static const uint8_t EP_NPAGE[NENG] = {1, 4, 3};
+static const char *const EP_PAGE_NAME[NENG][4] = {{"SOUND"}, {"FM", "MOD", "PITCH", "NOISE"}, {"NOISE", "SHAPE", "AMP"}};
+static const uint8_t EP_PAGE[NENG][4][4] = {
+    {{0, 1, 2, 3}},
+    {{FMD_TUNE, FMD_RATIO, FMD_INDEX, FMD_DECAY}, {FMD_IDEC, FMD_ISUS, FMD_FB, FMD_MODE},
+     {FMD_SWEEP, FMD_STIME, FMD_FINE, FMD_DRIVE}, {FMD_NOISE, FMD_NDEC, FMD_NTONE, FMD_CLICK}},
+    {{NZV_TYPE, NZV_FREQ, NZV_RESO, NZV_DECAY}, {NZV_FILT, NZV_SWEEP, NZV_STIME, NZV_PITCH},
+     {NZV_ATTACK, NZV_DRIVE, EP_NONE, EP_NONE}},
+};
+static uint32_t bank_ep_used(uint32_t eng, uint32_t p)   /* does the engine have parameter p */
+{
+    return eng == ENG_FMD ? p < NFMD : eng == ENG_NZV ? p < NNZV : 0u;
+}
+
+static void bank_ep_of(uint32_t s, uint8_t *ep)   /* sound s's sixteen: its patch, its knobs on the four they turn */
+{
+    const sound_t *d = &SOUND[s % NSOUND];
+    uint32_t e = bank_eng(s), i;
+    for (i = 0; i < NEP; i++)
+        ep[i] = 0;
+    if (e == ENG_FMD) {
+        for (i = 0; i < NFMD; i++)
+            ep[i] = FMD_PATCH[d->hide[0] % NFMD_PATCH][i];
+        for (i = 0; i < 4u; i++)
+            ep[FMD_KNOB[i]] = d->knob[i];
+    } else if (e == ENG_NZV) {
+        for (i = 0; i < NNZV; i++)
+            ep[i] = NZV_PATCH[d->hide[0] % NNZV_PATCH][i];
+        for (i = 0; i < 4u; i++)
+            ep[NZV_KNOB[i]] = d->knob[i];
+    }
+}
+static void bank_ep_knobs(uint32_t s, const uint8_t *ep, uint8_t *kn)   /* the four a form draws from */
+{
+    uint32_t e = bank_eng(s), i;
+    for (i = 0; i < 4u; i++)
+        kn[i] = e == ENG_FMD ? ep[FMD_KNOB[i]] : e == ENG_NZV ? ep[NZV_KNOB[i]] : 0u;
+}
+
+/* a parameter's value as EDIT writes it: the named ones by name, TUNE and PITCH in semitones, RATIO as the ratio */
+static void bank_ep_text(uint32_t eng, uint32_t p, uint32_t v, char *out)
+{
+    static const char *const TYPE[4] = {"WHITE", "LFSR", "METAL", "CRACKL"}, *const FILT[3] = {"BP", "HP", "LP"};
+    const char *w = 0;
+    uint32_t i = 0;
+    if (eng == ENG_FMD && p == FMD_MODE)
+        w = v >= 64u ? "PARAL" : "SERIES";
+    else if (eng == ENG_NZV && p == NZV_TYPE)
+        w = TYPE[(v >> 5) & 3u];
+    else if (eng == ENG_NZV && p == NZV_FILT)
+        w = FILT[v * 3u / 128u];
+    else if (eng == ENG_FMD && p == FMD_RATIO) {
+        int32_t r = (int32_t)(FMD_RATIOS[(v >> 2) & 31u] * 100.0f + 0.5f);
+        ui_num(out, r / 100, 1);
+        while (out[i])
+            i++;
+        out[i++] = '.';
+        out[i++] = (char)('0' + r / 10 % 10);
+        out[i++] = (char)('0' + r % 10);
+        out[i] = 0;
+        return;
+    } else if ((eng == ENG_FMD && p == FMD_TUNE) || (eng == ENG_NZV && p == NZV_PITCH)) {
+        float st = ((float)v - 64.0f) * (eng == ENG_FMD ? 0.1875f : 0.375f);
+        int32_t n = (int32_t)(st + (st >= 0.0f ? 0.5f : -0.5f));
+        if (n > 0)
+            out[i++] = '+';
+        ui_num(out + i, n, 1);
+        return;
+    }
+    if (w) {
+        while (*w)
+            out[i++] = *w++;
+        out[i] = 0;
+        return;
+    }
+    ui_num(out, (int32_t)v, 3);
+}
+
+/* sound s's engine played from its sixteen (ep: a track's own, its step's and its LFOs' on them) into bus */
+static void bank_hit_ep(uint32_t bus, uint32_t s, int32_t note, float vel, const uint8_t *ep)
+{
+    const sound_t *d = &SOUND[s % NSOUND];
+    uint32_t e = bank_eng(s);
+    bus %= DSP_NBUS;
+    dsp_stamp++;
+    bank_choke(bus);
+    bus_prev[bus] = dsp_stamp;
+    dsp_bus = (uint8_t)bus;
+    vel *= fm_exp2f((float)d->trim * 0.16609640f);
+    if (e == ENG_FMD)
+        fmd_hit(note, vel, ep);
+    else if (e == ENG_NZV)
+        nzv_hit(note, vel, ep);
+}
 static const family_t *bank_family(uint32_t s) { return &FAMILY[(s % NSOUND) / FAMSIZE]; }
 
 /* sound s plays into bus: the note, velocity 0..1, the knobs (0..127, the track's own or the sound's), its hidden values */
