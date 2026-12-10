@@ -1,0 +1,113 @@
+# 0.25: the song's PUNCH track. A chain (A1, A2) in song mode; REC on, playing: 1/8 held, LP pressed under it (both
+# at once on 7, 8), THROW in the second bar: written into the song's track (spkN: its 16th N), the pattern's lane
+# untouched; played back from the song's start; kept across a reboot and in a song slot; SEL + REC clears it.
+wait 2400
+tap HOME
+wait 40
+spin SELECT 4
+wait 40
+expect page 4
+key w0 down 100
+wait 60
+key w0 up
+wait 40
+key w1 down 100
+wait 60
+key w1 up
+wait 40
+expect songlen 2
+tap SEL
+wait 60
+expect songon 1
+tap FX
+wait 40
+spin SELECT 3
+wait 40
+tap REC
+wait 30
+tap PLAY
+wait 500
+key w0 down 100
+wait 200
+key w5 down 100
+wait 250
+key w0 up
+wait 200
+key w5 up
+wait 1500
+key w8 down 100
+wait 100
+key w8 up
+wait 300
+tap REC
+wait 30
+expect spk4 0
+expect spk5 1
+expect spk7 33
+expect spk9 32
+expect spk11 0
+expect spk23 256
+expect spk25 0
+expect pklane7 0
+tap PLAY
+wait 100
+tap PLAY
+wait 480
+expect pkseq 0
+wait 120
+expect pkseq 1
+wait 240
+expect pkseq 33
+shot fx_punch_song.png
+wait 300
+expect pkseq 32
+wait 300
+expect pkseq 0
+wait 1260
+expect pkseq 256
+tap PLAY
+tap SAVE
+wait 400
+reboot
+wait 2400
+expect spk7 33
+expect spk23 256
+expect songon 1
+tap GLO
+wait 80
+expect page 0
+key w1 down 100
+wait 50
+key w1 up
+wait 120
+expect songslot 1
+tap GLO
+wait 60
+tap FX
+wait 40
+spin SELECT 3
+wait 40
+tap REC
+wait 30
+press SEL
+wait 30
+tap REC
+wait 30
+release SEL
+wait 30
+expect spk7 0
+expect spk23 0
+# song slot 1 (saved before the clear) loaded: the track back
+tap GLO
+wait 80
+key w0 down 100
+wait 50
+key w0 up
+wait 50
+key w0 down 100
+wait 50
+key w0 up
+wait 150
+expect songslot 1
+expect spk7 33
+expect spk23 256

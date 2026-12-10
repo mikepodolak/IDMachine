@@ -41,7 +41,7 @@ jobs:
             mkdir -p out/$r
             $r/build/host/idmachine-${r}_host $r/tests/basic.txt out/$r
           done
-          for t in song steps glo trig env lfo motion steplfo fx punch pads songs demos fmlab sound16 voices steppreset punchseq; do   # PULSE: patterns and the song, a step's own sound, GLO, TRIG and TIME, the LFOs on the ring and PAN, the FX bus, a step's FX and PUNCH, the song slots, the built-in songs, the new engines
+          for t in song steps glo trig env lfo motion steplfo fx punch pads songs demos fmlab sound16 voices steppreset punchseq punchsong; do   # PULSE: patterns and the song, a step's own sound, GLO, TRIG and TIME, the LFOs on the ring and PAN, the FX bus, a step's FX and PUNCH, the song slots, the built-in songs, the new engines
             pulse/build/host/idmachine-pulse_host pulse/tests/$t.txt out/pulse
           done
           IDM_NO_DEMO= pulse/build/host/idmachine-pulse_host pulse/tests/firstboot.txt out/pulse   # a first start: the demo song
