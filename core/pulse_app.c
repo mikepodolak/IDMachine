@@ -34,7 +34,7 @@
 #endif
 
 #define IDM_ROLE "PULSE"
-#define IDM_VERSION "0.22 VOICES"
+#define IDM_VERSION "0.22.1 VOICES"
 #define NTRACK 8
 #define MAXSTEPS 16
 #define NPAT 16                          /* patterns A1 .. D4 */
@@ -1921,6 +1921,7 @@ static const char *const PAGE_NAME[NCTX][GP_HELP + NHELP] = {
 static struct {
     uint32_t keys, btn, boot;
     uint32_t knob_at, overlay_until;
+    int32_t overlay_step;                /* (0.22.1) the overlay a step's sound (-1: the track's) */
     int32_t knob_last;
     char msg[2][20];
     uint32_t msg_until, bars_done;
@@ -2713,6 +2714,8 @@ static void idm_input(void)
             idm_step_free(s, w);         /* (its own knobs meant the sound it had) */
             s->hits |= (uint16_t)(1u << w);                                 /* a lock is a hit */
             ui.step_locked = 1;
+            ui.overlay_step = (int32_t)w;   /* (shown a moment, as the track's sound is: the step's, by name) */
+            ui.overlay_until = plat_ms() + 900u;
             if (selh)
                 ui.sel_used = 1;
             if (ann_on())
@@ -2725,6 +2728,7 @@ static void idm_input(void)
             } else
                 to = ((at + e) % (int32_t)NSOUND + (int32_t)NSOUND) % (int32_t)NSOUND;
             idm_set_sound(s, (uint32_t)to);
+            ui.overlay_step = -1;
             ui.overlay_until = plat_ms() + 900u;
             if (ann_on())
                 ann_say(SOUND[to].name, 0, ANN_NOW);
@@ -3441,12 +3445,18 @@ static void idm_edit_ep(void)
     float v[4];
     uint8_t ep[16], kn[4];
     idm_ep_play(set.sel, s, w, ep);
+    if (w < MAXSTEPS && s->lock[w]) {    /* (a step on a sound of its own: that sound's, as it plays; another engine's: none) */
+        if (bank_eng(s->lock[w] - 1u) == eng)
+            bank_ep_of(s->lock[w] - 1u, ep);
+        else
+            eng = ENG_CLASSIC + NENG;    /* (no page of this engine's: blank) */
+    }
     if (w < MAXSTEPS) {
         char st[12] = {'S', 'T', 'E', 'P', ' ', 0, 0, 0, 0, 0, 0, 0};
         idm_big_ring(58, 90, 36);
         ui_num(st + 5, (int32_t)w + 1, 2);
         ui_text(8, 26, 1, st, K_AMBER);
-        ui_text(8, 146, 1, s->lock[w] ? "ITS OWN SOUND" : "FOUR OF ITS OWN", K_MID);
+        ui_text(8, 146, 1, s->lock[w] ? "PRESET: ITS SOUND" : "FOUR OF ITS OWN", K_MID);
         ui_text(8, 158, 1, "SEL CLEARS", K_DIM);
     } else {
         idm_orbits(58, 82, 0.5f, (int32_t)set.sel);
@@ -3454,15 +3464,24 @@ static void idm_edit_ep(void)
         ui_text(8, 158, 1, "SELECT: THE PAGES", K_DIM);
     }
     ui_brackets(120, 28, 112, 112, 8, w < MAXSTEPS ? K_AMBER : K_CYAN_DIM);
-    bank_ep_knobs(s->sound, ep, kn);
-    fx_ramp = &bank_family(s->sound)->ramp;
-    idm_sound_form(s->sound, kn, 176, 84, 42.0f, trk_pulse[set.sel], K_INK, K_BG);
-    fx_ramp = 0;
-    ui_text(126, 146, 1, SOUND[s->sound].name, trk_col(set.sel));
-    ui_text_r(232, 146, 1, bank_engine(s->sound)->name, K_MID);
-    ui_text(126, 158, 1, bank_family(s->sound)->name, K_DIM);
+    {                                    /* the sound this plays: a step's own (PRESET), or the track's */
+        uint32_t snd = w < MAXSTEPS && s->lock[w] ? s->lock[w] - 1u : s->sound;
+        if (snd == s->sound)
+            bank_ep_knobs(snd, ep, kn);
+        else
+            for (i = 0; i < 4u; i++)
+                kn[i] = SOUND[snd].knob[i];
+        fx_ramp = &bank_family(snd)->ramp;
+        idm_sound_form(snd, kn, 176, 84, 42.0f, trk_pulse[set.sel], K_INK, K_BG);
+        fx_ramp = 0;
+        ui_text(126, 146, 1, SOUND[snd].name, snd != s->sound ? K_AMBER : trk_col(set.sel));
+        ui_text_r(232, 146, 1, bank_engine(snd)->name, K_MID);
+        ui_text(126, 158, 1, bank_family(snd)->name, K_DIM);
+        if (snd != s->sound)
+            ui_text_r(232, 158, 1, "LOCKED", K_AMBER);
+    }
     for (i = 0; i < 4u; i++) {
-        uint32_t p = EP_PAGE[eng][sp][i];
+        uint32_t p = eng < NENG ? EP_PAGE[eng][sp][i] : EP_NONE;
         if (p == EP_NONE) {
             names[i] = "";
             a[i][0] = 0;
@@ -3474,7 +3493,7 @@ static void idm_edit_ep(void)
         v[i] = (float)ep[p] / 127.0f;
     }
     idm_gauge4(names, vals, v, w < MAXSTEPS ? K_MID : col);
-    for (i = 0; i < 4u && w < MAXSTEPS; i++)   /* the step's own: marked */
+    for (i = 0; i < 4u && w < MAXSTEPS && eng < NENG && !s->lock[w]; i++)   /* the step's own: marked */
         if (EP_PAGE[eng][sp][i] != EP_NONE && idm_lock_of(s, w, EP_PAGE[eng][sp][i]) >= 0)
             cv_rect(32 + 58 * (int32_t)i - 9, 234, 19, 2, K_AMBER);
 }
@@ -3526,21 +3545,34 @@ static void idm_edit_sound(void)
 static void idm_overlay(void)
 {
     const track_t *s = cur();
-    uint32_t fam = s->sound / FAMSIZE, in = s->sound % FAMSIZE, i;
+    int32_t w = ui.overlay_step >= 0 && ui.overlay_step < (int32_t)MAXSTEPS ? ui.overlay_step : -1;
+    uint32_t snd = w >= 0 && s->lock[w] ? s->lock[w] - 1u : s->sound, fam = snd / FAMSIZE, in = snd % FAMSIZE, i;
+    uint8_t kn[4];
     char tt[3] = {'T', (char)('1' + set.sel), 0}, fn[16] = {'F', 'A', 'M', 'I', 'L', 'Y', ' ', 0};
     cv_rect(0, 20, 240, 220, RGB(0, 0, 0));
     cv_rect(14, 30, 212, 2, trk_col(set.sel));             /* the track's colour, a line along the top */
     ui_brackets(14, 38, 212, 186, 8, K_DIM);
     ui_text(24, 46, 2, tt, K_INK);
+    if (w >= 0) {                        /* a step's: which, and whether it is its own or the track's */
+        char st[12] = {'S', 'T', 'E', 'P', ' ', 0, 0, 0, 0, 0, 0, 0};
+        ui_num(st + 5, w + 1, 2);
+        ui_text(56, 46, 1, st, K_AMBER);
+        ui_text(56, 58, 1, s->lock[w] ? "ITS OWN" : "THE TRACK'S", s->lock[w] ? K_AMBER : K_DIM);
+    }
     ui_num(fn + 7, (int32_t)fam + 1, 1);   /* (two digits past nine) */
     i = fam + 1u >= 10u ? 9u : 8u;
     fn[i] = '/';
     ui_num(fn + i + 1u, NFAMILY, 1);
     ui_text_r(216, 48, 1, fn, K_MID);
     fx_ramp = &FAMILY[fam].ramp;
-    idm_sound_form(s->sound, s->knob, 120, 108, 46.0f, 0.0f, K_INK, K_BG);
+    if (snd == s->sound && bank_eng(snd))
+        bank_ep_knobs(snd, s->ep, kn);
+    else
+        for (i = 0; i < 4u; i++)
+            kn[i] = snd == s->sound ? s->knob[i] : SOUND[snd].knob[i];
+    idm_sound_form(snd, kn, 120, 108, 46.0f, 0.0f, K_INK, K_BG);
     fx_ramp = 0;
-    ui_text_c(120, 166, 3, SOUND[s->sound].name, K_INK);
+    ui_text_c(120, 166, 3, SOUND[snd].name, K_INK);
     ui_text_c(120, 194, 1, FAMILY[fam].name, K_MID);
     for (i = 0; i < FAMSIZE; i++) {      /* the family's eight, this one filled */
         int32_t x = 120 - 42 + 12 * (int32_t)i;
