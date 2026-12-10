@@ -18,12 +18,12 @@ WHITE,LFSR,METAL,CRACK=0,1,2,3; BP,HP,LP=0,1,2
 FAM=[
  ("LOWS","LOWS",[
   ("THUMP",1,31,F(index=.4,idec=.01,sweep=2.5,stime=.012,dec=.11,click=.03)),
-  ("KNOCK",1,45,F(ratio=2.0,index=2.6,idec=.004,sweep=2,stime=.006,dec=.06,click=.1)),
+  ("THWACK",1,45,F(ratio=2.0,index=2.6,idec=.004,sweep=2,stime=.006,dec=.06,click=.1)),
   ("SUBTIK",1,26,F(index=0,idec=.01,dec=.22,noise=.6,ndec=.006,ntone=5000)),
-  ("DROP",1,33,F(index=.3,idec=.02,sweep=12,stime=.04,dec=.30)),
+  ("SINK",1,33,F(index=.3,idec=.02,sweep=12,stime=.04,dec=.30)),
   ("DULL",1,43,F(ratio=3.0,par=1,index=.6,idec=.06,sweep=6,stime=.04,dec=.14)),
   ("PULSE",1,40,F(index=.6,idec=.02,fb=.3,dec=.06,drive=.3,sweep=2,stime=.01)),
-  ("BOOM",1,28,F(index=.15,idec=.05,sweep=5,stime=.03,dec=.6)),
+  ("ABYSS",1,28,F(index=.15,idec=.05,sweep=5,stime=.03,dec=.6)),
   ("GRITLO",1,36,F(index=2.0,idec=.004,fb=.6,dec=.09,drive=.4,noise=.2,ndec=.01,ntone=800,sweep=3,stime=.01))]),
  ("BODIES","BODY",[
   ("BLOCK",1,72,F(ratio=2.76,index=1.3,idec=.01,dec=.05,click=.08)),
@@ -32,25 +32,25 @@ FAM=[
   ("PIPE",1,62,F(ratio=2.13,index=.7,idec=.08,fb=.2,dec=.18)),
   ("TINE",1,67,F(ratio=3.14,index=1.8,idec=.01,dec=.35)),
   ("CLONK",1,55,F(ratio=3.53,index=3,idec=.03,fb=1.0,dec=.15,noise=.1,ndec=.02,ntone=2000)),
-  ("GLASS",1,72,F(ratio=3.53,par=1,index=1.2,idec=.03,isus=.2,dec=.5)),
+  ("PRISM",1,72,F(ratio=3.53,par=1,index=1.2,idec=.03,isus=.2,dec=.5)),
   ("RUBBER",1,50,F(ratio=1.73,index=3,idec=.02,sweep=7,stime=.015,dec=.12))]),
  ("TICKS","TICKS",[
-  ("TICK",2,60,N(WHITE,4000,2,BP,dec=.012)),
+  ("PIN",2,60,N(WHITE,4000,2,BP,dec=.012)),
   ("DUST",2,60,N(CRACK,2500,.7,BP,dec=.12)),
   ("METTIK",2,60,N(METAL,2500,4,BP,dec=.04)),
   ("CRACK",2,40,N(LFSR,1500,1,BP,dec=.015,drive=.5)),
   ("FMTIK",1,84,F(ratio=8.63,index=2,idec=.003,dec=.02)),
-  ("SHAKER",2,60,N(WHITE,4000,1,BP,sweep=-1,stime=.06,att=.015,dec=.09)),
+  ("SWISH",2,60,N(WHITE,4000,1,BP,sweep=-1,stime=.06,att=.015,dec=.09)),
   ("BITTIK",2,60,N(WHITE,1500,3,BP,sweep=3,stime=.01,dec=.02)),
   ("HATCL",2,80,N(METAL,4500,1.2,BP,dec=.03,drive=.2))]),
  ("GRAINS","GRAIN",[
-  ("SNAP",1,60,F(ratio=1.41,index=1.0,idec=.01,dec=.05,noise=.6,ndec=.05,ntone=2500,click=.3)),
+  ("CRISP",1,60,F(ratio=1.41,index=1.0,idec=.01,dec=.05,noise=.6,ndec=.05,ntone=2500,click=.3)),
   ("SMEAR",2,60,N(WHITE,1800,1,BP,sweep=-1,stime=.1,att=.01,dec=.12)),
   ("HATOP",2,80,N(METAL,5000,1,BP,dec=.35)),
-  ("RIM",1,70,F(ratio=3.53,index=2,idec=.004,dec=.03,click=.4,noise=.2,ndec=.01,ntone=4000)),
+  ("EDGE",1,70,F(ratio=3.53,index=2,idec=.004,dec=.03,click=.4,noise=.2,ndec=.01,ntone=4000)),
   ("RISER",2,60,N(WHITE,600,4,BP,sweep=3,stime=.08,dec=.2)),
   ("FIZZ",2,60,N(CRACK,3500,1,BP,dec=.25)),
-  ("DIRT",2,50,N(LFSR,2000,2,LP,dec=.1,drive=.6)),
+  ("GRIME",2,50,N(LFSR,2000,2,LP,dec=.1,drive=.6)),
   ("VOID",1,43,F(ratio=.5,index=3,idec=.2,fb=1.0,dec=.4,noise=.3,ndec=.2,ntone=600,drive=.3))]),
 ]
 json.dump(FAM,open('/tmp/p4/fam.json','w'))
