@@ -1,0 +1,1902 @@
+wait 2400
+tap HOME
+wait 60
+spin SELECT 1
+wait 30
+wait 30
+spin K1 8
+wait 30
+tap FX
+wait 60
+spin SELECT 1
+wait 30
+wait 30
+spin K1 -1
+wait 30
+spin K2 -8
+wait 30
+spin K3 -10
+wait 30
+spin K4 -40
+wait 30
+spin SELECT 1
+wait 30
+wait 30
+spin K1 -10
+wait 30
+spin K2 -5
+wait 30
+spin K3 10
+wait 30
+spin K4 4
+wait 30
+spin PRESET 73
+wait 30
+wait 1200
+spin ALGO 1
+wait 30
+spin PRESET 91
+wait 30
+wait 1200
+spin ALGO 1
+wait 30
+spin PRESET 79
+wait 30
+wait 1200
+spin ALGO 1
+wait 30
+spin PRESET 61
+wait 30
+wait 1200
+spin ALGO 1
+wait 30
+spin PRESET 50
+wait 30
+wait 1200
+spin ALGO 1
+wait 30
+spin PRESET 84
+wait 30
+wait 1200
+spin ALGO 1
+wait 30
+spin PRESET 50
+wait 30
+wait 1200
+spin ALGO 1
+wait 30
+spin PRESET 30
+wait 30
+wait 1200
+spin ALGO -7
+wait 30
+tap SEQ
+wait 60
+spin ALGO 1
+wait 30
+spin ALGO 1
+wait 30
+spin K1 4
+wait 30
+spin ALGO 1
+wait 30
+spin ALGO 1
+wait 30
+spin K1 11
+wait 30
+spin ALGO 1
+wait 30
+spin ALGO 1
+wait 30
+spin K1 10
+wait 30
+spin ALGO 1
+wait 30
+spin K1 9
+wait 30
+spin ALGO -7
+wait 30
+key w0 down 100
+wait 50
+key w0 up
+wait 30
+key w4 down 100
+wait 50
+key w4 up
+wait 30
+key w8 down 100
+wait 50
+key w8 up
+wait 30
+key w12 down 100
+wait 50
+key w12 up
+wait 30
+spin ALGO 2
+wait 30
+key w0 down 100
+wait 50
+key w0 up
+wait 30
+key w1 down 100
+wait 50
+key w1 up
+wait 30
+key w2 down 100
+wait 50
+key w2 up
+wait 30
+key w3 down 100
+wait 50
+key w3 up
+wait 30
+key w4 down 100
+wait 50
+key w4 up
+wait 30
+key w5 down 100
+wait 50
+key w5 up
+wait 30
+key w6 down 100
+wait 50
+key w6 up
+wait 30
+key w7 down 100
+wait 50
+key w7 up
+wait 30
+key w8 down 100
+wait 50
+key w8 up
+wait 30
+key w9 down 100
+wait 50
+key w9 up
+wait 30
+key w10 down 100
+wait 50
+key w10 up
+wait 30
+key w11 down 100
+wait 50
+key w11 up
+wait 30
+key w12 down 100
+wait 50
+key w12 up
+wait 30
+key w13 down 100
+wait 50
+key w13 up
+wait 30
+key w14 down 100
+wait 50
+key w14 up
+wait 30
+key w15 down 100
+wait 50
+key w15 up
+wait 30
+key w0 down 100
+wait 60
+tap EDIT
+wait 40
+key w0 up
+wait 40
+spin SELECT 3
+wait 30
+wait 30
+spin K2 -12
+wait 30
+tap SEQ
+wait 60
+key w4 down 100
+wait 60
+tap EDIT
+wait 40
+key w4 up
+wait 40
+spin K2 -12
+wait 30
+tap SEQ
+wait 60
+key w8 down 100
+wait 60
+tap EDIT
+wait 40
+key w8 up
+wait 40
+spin K2 -12
+wait 30
+tap SEQ
+wait 60
+key w12 down 100
+wait 60
+tap EDIT
+wait 40
+key w12 up
+wait 40
+spin K2 -12
+wait 30
+tap SEQ
+wait 60
+spin SELECT 1
+wait 30
+wait 30
+spin K3 -4
+wait 30
+tap LFO
+wait 60
+spin K1 1
+spin K1 1
+spin K1 1
+spin K1 1
+spin K1 1
+wait 30
+spin K2 1
+spin K2 1
+spin K2 1
+spin K2 1
+spin K2 1
+wait 30
+spin K3 10
+wait 30
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+wait 30
+tap EDIT
+wait 60
+spin K2 -10
+wait 30
+tap SEQ
+wait 60
+spin ALGO 4
+wait 30
+spin SELECT -1
+wait 30
+wait 30
+key w5 down 100
+wait 50
+key w5 up
+wait 30
+key w9 down 100
+wait 50
+key w9 up
+wait 30
+key w9 down 100
+wait 60
+tap EDIT
+wait 40
+key w9 up
+wait 40
+spin K1 7
+wait 30
+tap SEQ
+wait 60
+tap EDIT
+wait 60
+spin K2 -8
+wait 30
+tap SEQ
+wait 60
+tap ENV
+wait 60
+spin SELECT 3
+wait 30
+wait 30
+spin K1 3
+wait 30
+spin ALGO -3
+wait 30
+tap SEQ
+wait 60
+key w0 down 100
+wait 50
+key w0 up
+wait 30
+key w10 down 100
+wait 50
+key w10 up
+wait 30
+key w10 down 100
+wait 60
+tap EDIT
+wait 40
+key w10 up
+wait 40
+spin K1 -2
+wait 30
+spin SELECT 1
+wait 30
+wait 30
+spin K1 1
+wait 30
+tap SEQ
+wait 60
+tap EDIT
+wait 60
+spin SELECT -5
+wait 30
+wait 30
+spin K4 4
+wait 30
+tap SEQ
+wait 60
+tap LFO
+wait 60
+spin K2 -1
+spin K2 -1
+wait 30
+spin K3 11
+wait 30
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+wait 30
+tap FX
+wait 60
+spin SELECT -2
+wait 30
+wait 30
+spin K1 25
+wait 30
+spin K2 12
+wait 30
+tap EDIT
+wait 60
+spin SELECT 4
+wait 30
+wait 30
+spin K1 -7
+wait 30
+spin K2 4
+wait 30
+tap SEQ
+wait 60
+press SEL
+wait 30
+press HOME
+wait 30
+key w1 down 100
+wait 60
+key w1 up
+wait 30
+release HOME
+wait 30
+release SEL
+wait 60
+tap SEQ
+wait 60
+press HOME
+wait 30
+key w1 down 100
+wait 60
+key w1 up
+wait 30
+release HOME
+wait 60
+tap SEQ
+wait 60
+expect pat 1
+spin ALGO -3
+wait 30
+key w0 down 100
+wait 50
+key w0 up
+wait 30
+key w6 down 100
+wait 50
+key w6 up
+wait 30
+key w10 down 100
+wait 50
+key w10 up
+wait 30
+tap EDIT
+wait 60
+spin K2 4
+wait 30
+tap SEQ
+wait 60
+tap EDIT
+wait 60
+spin SELECT -1
+wait 30
+wait 30
+spin K1 -10
+wait 30
+spin SELECT -3
+wait 30
+wait 30
+spin K4 -2
+wait 30
+tap SEQ
+wait 60
+spin ALGO 1
+wait 30
+key w4 down 100
+wait 50
+key w4 up
+wait 30
+key w7 down 100
+wait 50
+key w7 up
+wait 30
+key w12 down 100
+wait 50
+key w12 up
+wait 30
+key w14 down 100
+wait 50
+key w14 up
+wait 30
+key w7 down 100
+wait 60
+tap EDIT
+wait 40
+key w7 up
+wait 40
+spin SELECT 4
+wait 30
+wait 30
+spin K2 -12
+wait 30
+spin K3 -12
+wait 30
+tap SEQ
+wait 60
+key w14 down 100
+wait 60
+tap EDIT
+wait 40
+key w14 up
+wait 40
+spin K2 -14
+wait 30
+spin K3 -16
+wait 30
+tap SEQ
+wait 60
+tap EDIT
+wait 60
+tap SEQ
+wait 60
+spin ALGO 4
+wait 30
+key w3 down 100
+wait 50
+key w3 up
+wait 30
+key w11 down 100
+wait 50
+key w11 up
+wait 30
+key w11 down 100
+wait 60
+tap EDIT
+wait 40
+key w11 up
+wait 40
+spin K3 -14
+wait 30
+tap SEQ
+wait 60
+tap EDIT
+wait 60
+spin K2 -10
+wait 30
+tap SEQ
+wait 60
+tap ENV
+wait 60
+spin K1 -3
+wait 30
+spin ALGO -1
+wait 30
+tap SEQ
+wait 60
+key w13 down 100
+wait 50
+key w13 up
+wait 30
+key w14 down 100
+wait 50
+key w14 up
+wait 30
+key w15 down 100
+wait 50
+key w15 up
+wait 30
+key w13 down 100
+wait 60
+tap EDIT
+wait 40
+key w13 up
+wait 40
+spin SELECT 1
+wait 30
+wait 30
+spin K1 1
+spin K1 1
+spin K1 1
+spin K1 1
+spin K1 1
+spin K1 1
+spin K1 1
+spin K1 1
+spin K1 1
+wait 30
+tap SEQ
+wait 60
+key w14 down 100
+wait 60
+tap EDIT
+wait 40
+key w14 up
+wait 40
+spin SELECT -1
+wait 30
+wait 30
+spin K1 -3
+wait 30
+spin SELECT 1
+wait 30
+wait 30
+spin K1 1
+spin K1 1
+spin K1 1
+spin K1 1
+spin K1 1
+spin K1 1
+spin K1 1
+spin K1 1
+spin K1 1
+wait 30
+tap SEQ
+wait 60
+key w15 down 100
+wait 60
+tap EDIT
+wait 40
+key w15 up
+wait 40
+spin SELECT -1
+wait 30
+wait 30
+spin K1 -5
+wait 30
+spin SELECT 1
+wait 30
+wait 30
+spin K1 1
+spin K1 1
+spin K1 1
+spin K1 1
+spin K1 1
+spin K1 1
+spin K1 1
+spin K1 1
+spin K1 1
+wait 30
+tap SEQ
+wait 60
+tap EDIT
+wait 60
+spin SELECT -1
+wait 30
+wait 30
+tap SEQ
+wait 60
+spin ALGO 3
+wait 30
+key w0 down 100
+wait 50
+key w0 up
+wait 30
+key w10 down 100
+wait 50
+key w10 up
+wait 30
+key w10 down 100
+wait 60
+tap EDIT
+wait 40
+key w10 up
+wait 40
+spin K2 -4
+wait 30
+spin SELECT 1
+wait 30
+wait 30
+spin K1 1
+spin K1 1
+wait 30
+tap SEQ
+wait 60
+tap EDIT
+wait 60
+spin SELECT -1
+wait 30
+wait 30
+spin K2 4
+wait 30
+tap SEQ
+wait 60
+press SEL
+wait 30
+press HOME
+wait 30
+key w2 down 100
+wait 60
+key w2 up
+wait 30
+release HOME
+wait 30
+release SEL
+wait 60
+tap SEQ
+wait 60
+press HOME
+wait 30
+key w2 down 100
+wait 60
+key w2 up
+wait 30
+release HOME
+wait 60
+tap SEQ
+wait 60
+expect pat 2
+spin ALGO -7
+wait 30
+key w3 down 100
+wait 50
+key w3 up
+wait 30
+key w13 down 100
+wait 50
+key w13 up
+wait 30
+key w3 down 100
+wait 60
+tap EDIT
+wait 40
+key w3 up
+wait 40
+spin K2 -12
+wait 30
+tap SEQ
+wait 60
+key w13 down 100
+wait 60
+tap EDIT
+wait 40
+key w13 up
+wait 40
+spin K2 -10
+wait 30
+tap SEQ
+wait 60
+spin ALGO 4
+wait 30
+key w13 down 100
+wait 60
+tap EDIT
+wait 40
+key w13 up
+wait 40
+spin SELECT 1
+wait 30
+wait 30
+spin K1 1
+spin K1 1
+wait 30
+tap SEQ
+wait 60
+key w14 down 100
+wait 60
+tap EDIT
+wait 40
+key w14 up
+wait 40
+spin K1 1
+spin K1 1
+wait 30
+tap SEQ
+wait 60
+key w15 down 100
+wait 60
+tap EDIT
+wait 40
+key w15 up
+wait 40
+spin K1 1
+spin K1 1
+wait 30
+tap SEQ
+wait 60
+spin ALGO 1
+wait 30
+key w7 down 100
+wait 50
+key w7 up
+wait 30
+key w15 down 100
+wait 50
+key w15 up
+wait 30
+spin ALGO -2
+wait 30
+tap EDIT
+wait 60
+spin SELECT -5
+wait 30
+wait 30
+spin K3 12
+wait 30
+tap SEQ
+wait 60
+spin ALGO -1
+wait 30
+key w15 down 100
+wait 60
+tap EDIT
+wait 40
+key w15 up
+wait 40
+spin SELECT 3
+wait 30
+wait 30
+spin K4 1
+wait 30
+tap SEQ
+wait 60
+press HOME
+wait 30
+key w1 down 100
+wait 60
+key w1 up
+wait 30
+release HOME
+wait 60
+tap SEQ
+wait 60
+expect pat 1
+press SEL
+wait 30
+press HOME
+wait 30
+key w3 down 100
+wait 60
+key w3 up
+wait 30
+release HOME
+wait 30
+release SEL
+wait 60
+tap SEQ
+wait 60
+press HOME
+wait 30
+key w3 down 100
+wait 60
+key w3 up
+wait 30
+release HOME
+wait 60
+tap SEQ
+wait 60
+expect pat 3
+spin ALGO -2
+wait 30
+key w0 down 100
+wait 50
+key w0 up
+wait 30
+key w6 down 100
+wait 50
+key w6 up
+wait 30
+key w10 down 100
+wait 50
+key w10 up
+wait 30
+spin ALGO 1
+wait 30
+key w4 down 100
+wait 50
+key w4 up
+wait 30
+key w7 down 100
+wait 50
+key w7 up
+wait 30
+key w14 down 100
+wait 50
+key w14 up
+wait 30
+spin ALGO 4
+wait 30
+key w3 down 100
+wait 50
+key w3 up
+wait 30
+key w11 down 100
+wait 50
+key w11 up
+wait 30
+spin ALGO -3
+wait 30
+spin SELECT 1
+wait 30
+wait 30
+spin K3 -7
+wait 30
+spin ALGO 1
+wait 30
+tap FX
+wait 60
+spin K1 5
+wait 30
+spin K2 18
+wait 30
+tap SEQ
+wait 60
+press HOME
+wait 30
+key w0 down 100
+wait 60
+key w0 up
+wait 30
+release HOME
+wait 60
+tap SEQ
+wait 60
+expect pat 0
+spin ALGO -3
+wait 30
+expect sound 74
+expect steps 16
+expect mask 0
+expect speed 5
+expect warp 64
+expect snddly 0
+expect sndrev 0
+expect crushb 0
+expect pan 0
+expect prm0 64
+expect prm1 14
+expect prm2 64
+expect prm3 0
+expect prm4 33
+expect prm5 0
+expect prm6 0
+expect prm7 0
+expect prm8 0
+expect prm9 75
+expect prm10 69
+expect prm11 0
+expect prm12 51
+expect prm13 28
+expect prm14 97
+expect prm15 0
+spin ALGO 1
+wait 30
+expect sound 99
+expect steps 16
+expect mask 0
+expect speed 5
+expect warp 64
+expect snddly 0
+expect sndrev 0
+expect crushb 0
+expect pan 0
+expect prm0 64
+expect prm1 58
+expect prm2 64
+expect prm3 32
+expect prm4 14
+expect prm5 0
+expect prm6 0
+expect prm7 0
+expect prm8 0
+expect prm9 75
+expect prm10 24
+expect prm11 0
+expect prm12 17
+expect prm13 41
+expect prm14 89
+expect prm15 85
+spin ALGO 1
+wait 30
+expect sound 95
+expect steps 16
+expect mask 65535
+expect speed 5
+expect warp 64
+expect snddly 0
+expect sndrev 0
+expect crushb 0
+expect pan 0
+expect prm0 80
+expect prm1 64
+expect prm2 21
+expect prm3 93
+expect prm4 40
+expect prm5 64
+expect prm6 78
+expect prm7 41
+expect prm8 0
+expect prm9 25
+spin ALGO 1
+wait 30
+expect sound 86
+expect steps 16
+expect mask 1025
+expect speed 5
+expect warp 64
+expect snddly 50
+expect sndrev 24
+expect crushb 0
+expect pan 0
+expect prm0 64
+expect prm1 58
+expect prm2 64
+expect prm3 19
+expect prm4 55
+expect prm5 25
+expect prm6 0
+expect prm7 127
+expect prm8 0
+expect prm9 75
+expect prm10 95
+expect prm11 0
+expect prm12 0
+expect prm13 82
+expect prm14 79
+expect prm15 0
+spin ALGO 1
+wait 30
+expect sound 82
+expect steps 16
+expect mask 0
+expect speed 5
+expect warp 64
+expect snddly 0
+expect sndrev 0
+expect crushb 0
+expect pan 0
+expect prm0 64
+expect prm1 18
+expect prm2 64
+expect prm3 16
+expect prm4 55
+expect prm5 0
+expect prm6 0
+expect prm7 0
+expect prm8 14
+expect prm9 62
+expect prm10 72
+expect prm11 0
+expect prm12 0
+expect prm13 82
+expect prm14 79
+expect prm15 0
+spin ALGO 1
+wait 30
+expect sound 94
+expect steps 16
+expect mask 0
+expect speed 5
+expect warp 64
+expect snddly 0
+expect sndrev 0
+expect crushb 0
+expect pan 0
+expect prm0 16
+expect prm1 64
+expect prm2 21
+expect prm3 60
+expect prm4 82
+expect prm5 112
+expect prm6 33
+expect prm7 33
+expect prm8 0
+expect prm9 0
+spin ALGO 1
+wait 30
+expect sound 90
+expect steps 16
+expect mask 544
+expect speed 5
+expect warp 64
+expect snddly 0
+expect sndrev 0
+expect crushb 0
+expect pan 6
+expect prm0 80
+expect prm1 64
+expect prm2 21
+expect prm3 75
+expect prm4 95
+expect prm5 64
+expect prm6 78
+expect prm7 47
+expect prm8 0
+expect prm9 0
+spin ALGO 1
+wait 30
+expect sound 78
+expect steps 16
+expect mask 0
+expect speed 5
+expect warp 64
+expect snddly 0
+expect sndrev 0
+expect crushb 0
+expect pan 0
+expect prm0 64
+expect prm1 14
+expect prm2 64
+expect prm3 2
+expect prm4 66
+expect prm5 0
+expect prm6 0
+expect prm7 0
+expect prm8 18
+expect prm9 75
+expect prm10 91
+expect prm11 0
+expect prm12 0
+expect prm13 82
+expect prm14 79
+expect prm15 0
+press HOME
+wait 30
+key w1 down 100
+wait 60
+key w1 up
+wait 30
+release HOME
+wait 60
+tap SEQ
+wait 60
+expect pat 1
+spin ALGO -7
+wait 30
+expect sound 74
+expect steps 16
+expect mask 1089
+expect speed 5
+expect warp 64
+expect snddly 0
+expect sndrev 0
+expect crushb 0
+expect pan 0
+expect prm0 64
+expect prm1 14
+expect prm2 64
+expect prm3 0
+expect prm4 33
+expect prm5 0
+expect prm6 0
+expect prm7 0
+expect prm8 0
+expect prm9 75
+expect prm10 65
+expect prm11 0
+expect prm12 31
+expect prm13 28
+expect prm14 97
+expect prm15 0
+spin ALGO 1
+wait 30
+expect sound 99
+expect steps 16
+expect mask 20624
+expect speed 5
+expect warp 64
+expect snddly 0
+expect sndrev 0
+expect crushb 0
+expect pan 0
+expect prm0 64
+expect prm1 58
+expect prm2 64
+expect prm3 32
+expect prm4 14
+expect prm5 0
+expect prm6 0
+expect prm7 0
+expect prm8 0
+expect prm9 75
+expect prm10 24
+expect prm11 0
+expect prm12 17
+expect prm13 41
+expect prm14 89
+expect prm15 85
+spin ALGO 1
+wait 30
+expect sound 95
+expect steps 16
+expect mask 65535
+expect speed 5
+expect warp 64
+expect snddly 0
+expect sndrev 0
+expect crushb 0
+expect pan 0
+expect prm0 80
+expect prm1 64
+expect prm2 21
+expect prm3 93
+expect prm4 40
+expect prm5 64
+expect prm6 78
+expect prm7 41
+expect prm8 0
+expect prm9 25
+spin ALGO 1
+wait 30
+expect sound 86
+expect steps 16
+expect mask 1025
+expect speed 5
+expect warp 64
+expect snddly 50
+expect sndrev 24
+expect crushb 0
+expect pan 0
+expect prm0 64
+expect prm1 58
+expect prm2 64
+expect prm3 19
+expect prm4 55
+expect prm5 25
+expect prm6 0
+expect prm7 127
+expect prm8 0
+expect prm9 75
+expect prm10 95
+expect prm11 0
+expect prm12 0
+expect prm13 82
+expect prm14 79
+expect prm15 0
+spin ALGO 1
+wait 30
+expect sound 82
+expect steps 16
+expect mask 57344
+expect speed 5
+expect warp 64
+expect snddly 0
+expect sndrev 0
+expect crushb 0
+expect pan 0
+expect prm0 64
+expect prm1 18
+expect prm2 64
+expect prm3 16
+expect prm4 55
+expect prm5 0
+expect prm6 0
+expect prm7 0
+expect prm8 14
+expect prm9 62
+expect prm10 72
+expect prm11 0
+expect prm12 0
+expect prm13 82
+expect prm14 79
+expect prm15 0
+spin ALGO 1
+wait 30
+expect sound 94
+expect steps 16
+expect mask 2056
+expect speed 5
+expect warp 64
+expect snddly 0
+expect sndrev 0
+expect crushb 0
+expect pan -6
+expect prm0 16
+expect prm1 64
+expect prm2 21
+expect prm3 60
+expect prm4 82
+expect prm5 112
+expect prm6 33
+expect prm7 33
+expect prm8 0
+expect prm9 0
+spin ALGO 1
+wait 30
+expect sound 90
+expect steps 16
+expect mask 544
+expect speed 5
+expect warp 64
+expect snddly 0
+expect sndrev 0
+expect crushb 0
+expect pan 6
+expect prm0 80
+expect prm1 64
+expect prm2 21
+expect prm3 75
+expect prm4 95
+expect prm5 64
+expect prm6 78
+expect prm7 47
+expect prm8 0
+expect prm9 0
+spin ALGO 1
+wait 30
+expect sound 78
+expect steps 16
+expect mask 1025
+expect speed 5
+expect warp 64
+expect snddly 0
+expect sndrev 0
+expect crushb 0
+expect pan 0
+expect prm0 64
+expect prm1 14
+expect prm2 64
+expect prm3 2
+expect prm4 66
+expect prm5 0
+expect prm6 0
+expect prm7 0
+expect prm8 18
+expect prm9 75
+expect prm10 91
+expect prm11 0
+expect prm12 0
+expect prm13 82
+expect prm14 79
+expect prm15 0
+press HOME
+wait 30
+key w2 down 100
+wait 60
+key w2 up
+wait 30
+release HOME
+wait 60
+tap SEQ
+wait 60
+expect pat 2
+spin ALGO -7
+wait 30
+expect sound 74
+expect steps 16
+expect mask 9289
+expect speed 5
+expect warp 64
+expect snddly 0
+expect sndrev 0
+expect crushb 0
+expect pan 0
+expect prm0 64
+expect prm1 14
+expect prm2 64
+expect prm3 0
+expect prm4 33
+expect prm5 0
+expect prm6 0
+expect prm7 0
+expect prm8 0
+expect prm9 75
+expect prm10 65
+expect prm11 0
+expect prm12 31
+expect prm13 28
+expect prm14 97
+expect prm15 0
+spin ALGO 1
+wait 30
+expect sound 99
+expect steps 16
+expect mask 20624
+expect speed 5
+expect warp 64
+expect snddly 0
+expect sndrev 0
+expect crushb 0
+expect pan 0
+expect prm0 64
+expect prm1 58
+expect prm2 64
+expect prm3 32
+expect prm4 14
+expect prm5 0
+expect prm6 0
+expect prm7 0
+expect prm8 0
+expect prm9 75
+expect prm10 24
+expect prm11 0
+expect prm12 17
+expect prm13 41
+expect prm14 89
+expect prm15 85
+spin ALGO 1
+wait 30
+expect sound 95
+expect steps 16
+expect mask 65535
+expect speed 5
+expect warp 64
+expect snddly 0
+expect sndrev 0
+expect crushb 0
+expect pan 0
+expect prm0 80
+expect prm1 64
+expect prm2 21
+expect prm3 93
+expect prm4 40
+expect prm5 64
+expect prm6 78
+expect prm7 41
+expect prm8 0
+expect prm9 25
+spin ALGO 1
+wait 30
+expect sound 86
+expect steps 16
+expect mask 1025
+expect speed 5
+expect warp 64
+expect snddly 50
+expect sndrev 24
+expect crushb 0
+expect pan 0
+expect prm0 64
+expect prm1 58
+expect prm2 64
+expect prm3 43
+expect prm4 55
+expect prm5 25
+expect prm6 0
+expect prm7 127
+expect prm8 0
+expect prm9 75
+expect prm10 95
+expect prm11 0
+expect prm12 0
+expect prm13 82
+expect prm14 79
+expect prm15 0
+spin ALGO 1
+wait 30
+expect sound 82
+expect steps 16
+expect mask 57344
+expect speed 5
+expect warp 64
+expect snddly 0
+expect sndrev 0
+expect crushb 0
+expect pan 0
+expect prm0 64
+expect prm1 18
+expect prm2 64
+expect prm3 16
+expect prm4 55
+expect prm5 0
+expect prm6 0
+expect prm7 0
+expect prm8 14
+expect prm9 62
+expect prm10 72
+expect prm11 0
+expect prm12 0
+expect prm13 82
+expect prm14 79
+expect prm15 0
+spin ALGO 1
+wait 30
+expect sound 94
+expect steps 16
+expect mask 34952
+expect speed 5
+expect warp 64
+expect snddly 0
+expect sndrev 0
+expect crushb 0
+expect pan -6
+expect prm0 16
+expect prm1 64
+expect prm2 21
+expect prm3 60
+expect prm4 82
+expect prm5 112
+expect prm6 33
+expect prm7 33
+expect prm8 0
+expect prm9 0
+spin ALGO 1
+wait 30
+expect sound 90
+expect steps 16
+expect mask 544
+expect speed 5
+expect warp 64
+expect snddly 0
+expect sndrev 0
+expect crushb 0
+expect pan 6
+expect prm0 80
+expect prm1 64
+expect prm2 21
+expect prm3 75
+expect prm4 95
+expect prm5 64
+expect prm6 78
+expect prm7 47
+expect prm8 0
+expect prm9 0
+spin ALGO 1
+wait 30
+expect sound 78
+expect steps 16
+expect mask 1025
+expect speed 5
+expect warp 64
+expect snddly 0
+expect sndrev 0
+expect crushb 0
+expect pan 0
+expect prm0 64
+expect prm1 14
+expect prm2 64
+expect prm3 2
+expect prm4 66
+expect prm5 0
+expect prm6 0
+expect prm7 0
+expect prm8 18
+expect prm9 75
+expect prm10 91
+expect prm11 0
+expect prm12 0
+expect prm13 82
+expect prm14 79
+expect prm15 0
+press HOME
+wait 30
+key w3 down 100
+wait 60
+key w3 up
+wait 30
+release HOME
+wait 60
+tap SEQ
+wait 60
+expect pat 3
+spin ALGO -7
+wait 30
+expect sound 74
+expect steps 16
+expect mask 0
+expect speed 5
+expect warp 64
+expect snddly 0
+expect sndrev 0
+expect crushb 0
+expect pan 0
+expect prm0 64
+expect prm1 14
+expect prm2 64
+expect prm3 0
+expect prm4 33
+expect prm5 0
+expect prm6 0
+expect prm7 0
+expect prm8 0
+expect prm9 75
+expect prm10 65
+expect prm11 0
+expect prm12 31
+expect prm13 28
+expect prm14 97
+expect prm15 0
+spin ALGO 1
+wait 30
+expect sound 99
+expect steps 16
+expect mask 4096
+expect speed 5
+expect warp 64
+expect snddly 0
+expect sndrev 0
+expect crushb 0
+expect pan 0
+expect prm0 64
+expect prm1 58
+expect prm2 64
+expect prm3 32
+expect prm4 14
+expect prm5 0
+expect prm6 0
+expect prm7 0
+expect prm8 0
+expect prm9 75
+expect prm10 24
+expect prm11 0
+expect prm12 17
+expect prm13 41
+expect prm14 89
+expect prm15 85
+spin ALGO 1
+wait 30
+expect sound 95
+expect steps 16
+expect mask 65535
+expect speed 5
+expect warp 64
+expect snddly 0
+expect sndrev 0
+expect crushb 0
+expect pan 0
+expect prm0 80
+expect prm1 64
+expect prm2 21
+expect prm3 93
+expect prm4 40
+expect prm5 64
+expect prm6 78
+expect prm7 41
+expect prm8 0
+expect prm9 25
+spin ALGO 1
+wait 30
+expect sound 86
+expect steps 16
+expect mask 1025
+expect speed 5
+expect warp 64
+expect snddly 60
+expect sndrev 60
+expect crushb 0
+expect pan 0
+expect prm0 64
+expect prm1 58
+expect prm2 64
+expect prm3 19
+expect prm4 55
+expect prm5 25
+expect prm6 0
+expect prm7 127
+expect prm8 0
+expect prm9 75
+expect prm10 95
+expect prm11 0
+expect prm12 0
+expect prm13 82
+expect prm14 79
+expect prm15 0
+spin ALGO 1
+wait 30
+expect sound 82
+expect steps 16
+expect mask 57344
+expect speed 5
+expect warp 64
+expect snddly 0
+expect sndrev 0
+expect crushb 0
+expect pan 0
+expect prm0 64
+expect prm1 18
+expect prm2 64
+expect prm3 16
+expect prm4 55
+expect prm5 0
+expect prm6 0
+expect prm7 0
+expect prm8 14
+expect prm9 62
+expect prm10 72
+expect prm11 0
+expect prm12 0
+expect prm13 82
+expect prm14 79
+expect prm15 0
+spin ALGO 1
+wait 30
+expect sound 94
+expect steps 16
+expect mask 0
+expect speed 5
+expect warp 64
+expect snddly 0
+expect sndrev 0
+expect crushb 0
+expect pan -6
+expect prm0 16
+expect prm1 64
+expect prm2 21
+expect prm3 60
+expect prm4 82
+expect prm5 112
+expect prm6 33
+expect prm7 33
+expect prm8 0
+expect prm9 0
+spin ALGO 1
+wait 30
+expect sound 90
+expect steps 16
+expect mask 544
+expect speed 5
+expect warp 64
+expect snddly 0
+expect sndrev 0
+expect crushb 0
+expect pan 6
+expect prm0 80
+expect prm1 64
+expect prm2 21
+expect prm3 75
+expect prm4 95
+expect prm5 64
+expect prm6 78
+expect prm7 47
+expect prm8 0
+expect prm9 0
+spin ALGO 1
+wait 30
+expect sound 78
+expect steps 16
+expect mask 1025
+expect speed 5
+expect warp 64
+expect snddly 0
+expect sndrev 0
+expect crushb 0
+expect pan 0
+expect prm0 64
+expect prm1 14
+expect prm2 64
+expect prm3 2
+expect prm4 66
+expect prm5 0
+expect prm6 0
+expect prm7 0
+expect prm8 18
+expect prm9 75
+expect prm10 91
+expect prm11 0
+expect prm12 0
+expect prm13 82
+expect prm14 79
+expect prm15 0
+press HOME
+wait 30
+key w0 down 100
+wait 60
+key w0 up
+wait 30
+release HOME
+wait 60
+tap SEQ
+wait 60
+expect pat 0
+spin ALGO -7
+wait 30
+tap HOME
+wait 60
+spin SELECT 3
+wait 30
+wait 30
+key w0 down 100
+wait 60
+key w0 up
+wait 40
+key w1 down 100
+wait 60
+key w1 up
+wait 40
+key w2 down 100
+wait 60
+key w2 up
+wait 40
+key w3 down 100
+wait 60
+key w3 up
+wait 40
+key w2 down 100
+wait 60
+key w2 up
+wait 40
+expect songlen 5
+expect page 4
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+wait 30
+wait 30
+spin K3 1
+wait 30
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+wait 30
+spin K1 1
+wait 30
+spin K3 3
+wait 30
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+wait 30
+spin K1 1
+spin K1 1
+wait 30
+spin K3 3
+wait 30
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+wait 30
+spin K1 1
+spin K1 1
+spin K1 1
+wait 30
+spin K3 1
+wait 30
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+wait 30
+spin K1 1
+spin K1 1
+spin K1 1
+spin K1 1
+wait 30
+spin K3 3
+wait 30
+tap SEL
+wait 60
+expect songon 1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+spin K1 -1
+wait 30
+spin SELECT -4
+wait 30
+wait 30
+tap GLO
+wait 80
+expect page 0
+key w1 down 100
+wait 50
+key w1 up
+wait 120
+expect songslot 1
+expect songdump 0
+tap GLO
+wait 60
+wav lattice.wav
+tap PLAY
+wait 28735
+tap PLAY
+wait 4000
+wavstop

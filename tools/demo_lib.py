@@ -5,20 +5,52 @@ it wants ("warp 88", "pitch +7 on step 3") and gets the turns that make it. Noth
 script drives the simulator, which saves the song into slot 1 and dumps it (songdump) for tools/song_blob.py.
 """
 
-SOUNDS = ["SUB808", "TIGHT", "THUD", "BOOM", "DEEP", "TOM LO", "TOM HI", "DIRT",
-          "CLAP", "SNAP", "HAT CL", "HAT OP", "SHAKER", "METHAT", "RESHAT", "RIM",
-          "PLATE", "GLASS", "GONG", "CLANK", "BELL", "FMBELL", "COWBEL", "ANVIL",
-          "LASER", "CHIRP", "ZAP", "PEW", "SWEEP", "RISER", "SIREN", "AIRZAP",
-          "PING", "BLOOP", "BLIP", "BEEP", "DROP", "BUBBLE", "BITPNG", "CHIME",
-          "TICK", "WOOD", "GLASSTK", "PLUCK", "KOTO", "MARIMB", "KALIMB", "METTCK",
-          "GLITCH", "BITROT", "STUTTR", "GRAIN", "DATA", "CRACKL", "AIR", "ERROR",
-          "FMTOM", "TABLA", "KNOCK", "KEYS", "HARMNC", "STEEL", "TAPZ", "BOWL"]
+import os as _os
+import re as _re
+
+
+def _bank():
+    """the sounds as core/bank.c has them, in PRESET's order: names, and for FM DRUM and NOISE2 their sixteen"""
+    src = open(_os.path.join(_os.path.dirname(__file__), "..", "core", "bank.c")).read()
+    body = src[src.index("static const sound_t SOUND[NSOUND]"):]
+    body = body[:body.index("\n};")]
+    snd = _re.findall(r'^    \{"([^"]+)", (E_[A-Z]+), (-?\d+), \{([^}]*)\}, \{([^}]*)\}, (-?\d+)\},', body, _re.M)
+    def table(name):
+        t = src[src.index(name):]
+        t = t[:t.index("\n};")]
+        return [[int(v) for v in r.split(",")] for r in _re.findall(r"^    \{([^}]*)\},", t, _re.M)]
+    fmd, nzv = table("static const uint8_t FMD_PATCH"), table("static const uint8_t NZV_PATCH")
+    names, eng, ep = [], [], []
+    for nm, e, _note, kn, hd, _trim in snd:
+        kn, hd = [int(v) for v in kn.split(",")], [int(v) for v in hd.split(",")]
+        names.append(nm)
+        if e in ("E_FMD", "E_NZV"):
+            P = (fmd if e == "E_FMD" else nzv)[hd[0]] + [0] * 16
+            P = P[:16]
+            for i, k in enumerate([1, 3, 8, 10] if e == "E_FMD" else [3, 4, 5, 7]):
+                P[k] = kn[i]
+            eng.append(1 if e == "E_FMD" else 2)
+            ep.append(P)
+        else:
+            eng.append(0)
+            ep.append(None)
+    return names, eng, ep
+
+
+SOUNDS, SOUND_ENG, SOUND_EP = _bank()
+# (0.21) a track of sixteen: each engine's parameters by name (bank.c EP_NAME), and EDIT's SOUND pages (EP_PAGE)
+EP_NAMES = {1: ["TUNE", "RATIO", "FINE", "INDEX", "I.DECAY", "I.SUS", "FEEDBK", "MODE", "SWEEP", "S.TIME", "DECAY",
+                "DRIVE", "NOISE", "N.DECAY", "N.TONE", "CLICK"],
+            2: ["TYPE", "PITCH", "FILTER", "FREQ", "RESO", "SWEEP", "S.TIME", "DECAY", "ATTACK", "DRIVE"]}
+EP_PAGES = {1: [[0, 1, 3, 10], [4, 5, 6, 7], [8, 9, 2, 11], [12, 13, 14, 15]],
+            2: [[0, 3, 4, 7], [2, 5, 6, 1], [8, 9, None, None]]}
+EDIT_P2 = 4                              # (EP_P2: the second SOUND page's number; EP_P3, EP_P4 after it)
 TRACK_SOUND = [1, 8, 16, 25, 32, 10, 40, 48]
 TRACK_STEPS = [16, 16, 12, 16, 5, 16, 6, 7]
 SPEEDS = ["1/4", "1/3", "1/2", "2/3", "3/4", "1", "4/3", "3/2", "2", "3", "4"]
 SHAPES = ["SINE", "TRI", "SAWUP", "SAWDN", "SQUARE", "S+H", "DRIFT"]
 # LFO destinations in the order DEST turns through them (DEST_ORDER)
-DESTS = ["OFF", "K1", "K2", "K3", "K4", "PITCH", "VOL", "CHANCE", "ATTACK", "DECAY", "ENVF", "CUT", "RES", "DRIVE",
+DESTS = ["OFF", "K1", "K2", "K3", "K4"] + [f"P{i}" for i in range(1, 17)] + ["PITCH", "VOL", "CHANCE", "ATTACK", "DECAY", "ENVF", "CUT", "RES", "DRIVE",
          "EQLO", "EQMID", "EQHI", "EQFREQ", "PAN", "WIDTH", "DLY", "REV", "BITS", "RATE", "WARP", "STEPS", "FILL",
          "SPEED"]
 CONDS = ["ALWAYS", "1:2", "2:2", "1:3", "2:3", "3:3", "1:4", "2:4", "3:4", "4:4", "FIRST", "NOT 1ST", "PREV", "NOT PRE"]
@@ -41,10 +73,22 @@ class Track:
         self.pan, self.width = 0, 0
         self.send = {"dly": 0, "rev": 0, "bits": 0, "rate": 0}
         self.lfo = [{"shape": 0, "rate": 0, "depth": 0, "dest": 0} for _ in range(2)]
+        self.ep = None                   # (0.21) a track of sixteen: its parameters (None: four knobs)
+
+    @property
+    def eng(self):
+        return SOUND_ENG[self.sound]
+
+    def dests(self):
+        """DEST's stops on this track, in order: K1..K4 on the four knobs' engines, the sixteen used on the others"""
+        n = len(EP_NAMES.get(self.eng, []))
+        return [d for d in DESTS if not ((d in ("K1", "K2", "K3", "K4") and self.eng) or
+                                         (d[0] == "P" and d[1:].isdigit() and (not self.eng or int(d[1:]) > n)))]
 
     def copy(self):
         c = Track.__new__(Track)
-        c.__dict__ = {k: (dict(v) if isinstance(v, dict) else [dict(x) for x in v] if isinstance(v, list) else v)
+        c.__dict__ = {k: (dict(v) if isinstance(v, dict) else
+                          (list(v) if k == "ep" else [dict(x) for x in v]) if isinstance(v, list) else v)
                       for k, v in self.__dict__.items()}
         return c
 
@@ -90,14 +134,27 @@ class Song:
             self.w(60)
             self.ctx = ctx
         if page is not None and self.page[ctx] != page:
-            self.spin("SELECT", page - self.page[ctx])
+            if ctx == "EDIT":            # (its pages in their order: a track of sixteen has more SOUND pages)
+                o = self.edit_order()
+                self.spin("SELECT", o.index(page) - o.index(self.page[ctx]))
+            else:
+                self.spin("SELECT", page - self.page[ctx])
             self.page[ctx] = page
             self.w(30)
+
+    def edit_order(self):
+        e = self.trk().eng
+        return [0] + [EDIT_P2 + i for i in range(len(EP_PAGES[e]) - 1)] + [1, 2, 3] if e else [0, 1, 2, 3]
+
+    def edit_fix(self):                  # (the firmware's idm_edit_fix: a SOUND page the track hasn't, its first)
+        if self.page["EDIT"] not in self.edit_order():
+            self.page["EDIT"] = 0
 
     def sel(self, t):
         if t != self.cur:
             self.spin("ALGO", t - self.cur)
             self.cur = t
+            self.edit_fix()
 
     def knob(self, k, cur, want, step, lo, hi, single=False):
         """turns knob k from cur to want (step a detent, lo..hi); returns where it lands"""
@@ -136,9 +193,73 @@ class Song:
         s = self.trk()
         idx = SOUNDS.index(name)
         self.spin("PRESET", idx - s.sound)
-        self.w(300)
+        self.w(1200)                     # (the overlay gone)
         s.sound = idx
         s.semis = 0                      # (a new sound: its own note)
+        s.ep = list(SOUND_EP[idx]) if SOUND_EP[idx] else None
+        self.edit_fix()
+
+    # ---- (0.21) a track of sixteen: its parameters
+    @staticmethod
+    def _click(e, p, v, d):              # idm_ep_click: a parameter turned a click
+        if e == 1 and p == 1:
+            return clamp((v & ~3) + 2 + (4 if d > 0 else -4), 2, 126)
+        if e == 1 and p == 7:
+            return 127 if d > 0 else 0
+        if e == 2 and p == 0:
+            return clamp((v >> 5) + (1 if d > 0 else -1), 0, 3) * 32 + 16
+        if e == 2 and p == 2:
+            return clamp(v * 3 // 128 + (1 if d > 0 else -1), 0, 2) * 43 + 21
+        return clamp(v + 2 * d, 0, 127)
+
+    def _turn_param(self, e, p, k, cur, want):
+        """turns knob k (parameter p) from cur to want; returns where it lands"""
+        if (e == 1 and p in (1, 7)) or (e == 2 and p in (0, 2)):   # (a click a step of its own: one at a time)
+            d = 1 if want > cur else -1
+            while cur != want:
+                nxt = self._click(e, p, cur, d)
+                if nxt == cur or abs(nxt - want) >= abs(cur - want):
+                    break
+                cur = nxt
+                self.a(f"spin {k} {d}")
+            self.w(30)
+            return cur
+        want = clamp(want, 0, 127)
+        n = round((want - cur) / 2)
+        self.spin(k, n)
+        return clamp(cur + 2 * n, 0, 127)
+
+    @staticmethod
+    def ep_value(e, name, v):
+        """a parameter's value: RATIO as the ratio (the nearest of the table), MODE SERIES/PARAL, TYPE and FILTER by
+        name; the rest 0..127"""
+        if e == 1 and name == "RATIO":
+            R = [0.25, 0.5, 0.75, 1.0, 1.41, 1.5, 1.73, 2.0, 2.13, 2.5, 2.76, 3.0, 3.14, 3.5, 3.53, 4.0, 4.17, 4.5,
+                 5.0, 5.41, 6.0, 6.5, 7.0, 7.13, 8.0, 8.63, 9.0, 10.0, 11.0, 12.0, 13.5, 15.0]
+            return min(range(32), key=lambda i: abs(R[i] - v)) * 4 + 2
+        if e == 1 and name == "MODE":
+            return 127 if v == "PARAL" else 0
+        if e == 2 and name == "TYPE":
+            return ["WHITE", "LFSR", "METAL", "CRACKL"].index(v) * 32 + 16
+        if e == 2 and name == "FILTER":
+            return ["BP", "HP", "LP"].index(v) * 43 + 21
+        return int(v)
+
+    def param(self, t, **kw):
+        """the track's own parameters, by name (I.DECAY as I_DECAY; RATIO=2.76, MODE="PARAL", TYPE="METAL" ...)"""
+        self.sel(t)
+        s = self.trk()
+        e = s.eng
+        if not e:
+            raise SystemExit(f"demo: track {t + 1}: {SOUNDS[s.sound]} has four knobs, not parameters")
+        for name, v in kw.items():
+            name = name.replace("_", ".")
+            p = EP_NAMES[e].index(name)
+            sp = next(i for i, pg in enumerate(EP_PAGES[e]) if p in pg)
+            self.go_ctx("EDIT", 0 if sp == 0 else EDIT_P2 + sp - 1)
+            k = EP_PAGES[e][sp].index(p)
+            s.ep[p] = self._turn_param(e, p, f"K{k + 1}", s.ep[p], self.ep_value(e, name, v))
+        self.go_ctx("SEQ")
 
     def ring(self, t, steps=None, rot=None, warp=None):
         self.sel(t)
@@ -295,8 +416,14 @@ class Song:
             L["rate"] = self.knob("K2", L["rate"], rate, 1, -4, 15, single=True)
         if depth is not None:
             L["depth"] = self.knob("K3", L["depth"], depth, 2, -63, 63)
-        if dest is not None:
-            L["dest"] = self.knob("K4", L["dest"], DESTS.index(dest), 1, 0, len(DESTS) - 1, single=True)
+        if dest is not None:                 # (a parameter by name: "P:INDEX"; DEST stops only where the track has one)
+            s = self.trk()
+            if dest.startswith("P:"):
+                dest = f"P{EP_NAMES[s.eng].index(dest[2:]) + 1}"
+            ds = s.dests()
+            cur = DESTS[L["dest"]] if DESTS[L["dest"]] in ds else "OFF"
+            self.spin("K4", ds.index(dest) - ds.index(cur), single=True)
+            L["dest"] = DESTS.index(dest)
 
     # ---- patterns and the chain
     def copy_to(self, p):
@@ -349,6 +476,8 @@ class Song:
                 self.a(f"expect sound {x.sound}", f"expect steps {x.steps}", f"expect mask {x.mask}",
                        f"expect speed {x.speed}", f"expect warp {x.warp}", f"expect snddly {x.send['dly']}",
                        f"expect sndrev {x.send['rev']}", f"expect crushb {x.send['bits']}", f"expect pan {x.pan}")
+                if x.ep:
+                    self.a(*[f"expect prm{i} {v}" for i, v in enumerate(x.ep[:len(EP_NAMES[x.eng])])])
 
     def chain(self, entries):
         """the song: [(pattern, repeats), ...], song mode on, from pattern 0"""

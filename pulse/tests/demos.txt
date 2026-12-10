@@ -1,4 +1,4 @@
-# IDMachine PULSE 0.17: the built-in songs from GLO's SONGS page: each demo loads (its tempo, its chain), and INIT
+# IDMachine PULSE 0.17 (0.23: OXIDE, LATTICE): the built-in songs from GLO's SONGS page: each demo loads (its tempo, its chain), and INIT
 # the plain song after them. Recorded from the firmware's own data (demo_*.wav).
 wait 2400
 tap GLO
@@ -41,14 +41,14 @@ wait 50
 key w0 up
 wait 150
 expect songslot 10
-expect bpm 96
+expect bpm 124
 expect songlen 5
 expect songon 1
 tap GLO
 wait 60
-wav demo_rhomboid.wav
+wav demo_oxide.wav
 tap PLAY
-wait 40000
+wait 31000
 tap PLAY
 wait 3500
 wavstop
@@ -65,14 +65,14 @@ wait 50
 key w0 up
 wait 150
 expect songslot 11
-expect bpm 172
-expect songlen 6
+expect bpm 136
+expect songlen 5
 expect songon 1
 tap GLO
 wait 60
-wav demo_drillhex.wav
+wav demo_lattice.wav
 tap PLAY
-wait 30697
+wait 28300
 tap PLAY
 wait 3500
 wavstop
