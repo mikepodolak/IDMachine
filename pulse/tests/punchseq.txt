@@ -1,5 +1,5 @@
-# 0.24: the PUNCH lane. FX PUNCH page; REC on, playing: 1/32 (key 3) held from about the 4th 16th for three,
-# written at the nearest 16th (step 4, 0-based 3) for 4 steps; played back on the next bars (pkseq: the PUNCHes the
+# 0.24 (0.25: bits, several at once; the song's track): the PUNCH lane. FX PUNCH page; REC on, playing: 1/32
+# (key 3) held from about the 4th 16th for three, written from the nearest 16th (step 4, 0-based 3) for 4 steps; played back on the next bars (pkseq: the PUNCHes the
 # lane holds now, bit 2); SEL held under REC erases what it passes; SEL + REC clears the lane; the lane kept with
 # the pattern across a reboot.
 wait 2400
@@ -18,8 +18,10 @@ wait 100
 tap REC
 wait 30
 expect pkrec 0
-expect pks3 3
-expect pkl3 4
+expect pklane2 0
+expect pklane3 4
+expect pklane6 4
+expect pklane7 0
 shot fx_punch_lane.png
 wait 1140
 expect pkseq 0
@@ -34,8 +36,8 @@ wait 400
 tap PLAY
 reboot
 wait 2400
-expect pks3 3
-expect pkl3 4
+expect pklane3 4
+expect pklane6 4
 # SEL held under REC, a whole bar: erased
 tap FX
 spin SELECT 3
@@ -46,7 +48,8 @@ wait 100
 press SEL
 wait 2000
 release SEL
-expect pks3 0
+expect pklane3 0
+expect pklane6 0
 # again written, then SEL + REC: cleared
 wait 300
 key w5 down 100
@@ -63,9 +66,8 @@ wait 30
 release SEL
 wait 30
 expect pkrec 1
-expect pks0 0
-expect pks4 0
-expect pks5 0
-expect pks6 0
-expect pks7 0
-expect pks8 0
+expect pklane4 0
+expect pklane5 0
+expect pklane6 0
+expect pklane7 0
+expect pklane8 0

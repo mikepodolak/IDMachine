@@ -34,7 +34,7 @@
 #endif
 
 #define IDM_ROLE "PULSE"
-#define IDM_VERSION "0.24 PUNCH SEQ"
+#define IDM_VERSION "0.25 PUNCH SONG"
 #define NTRACK 8
 #define MAXSTEPS 16
 #define NPAT 16                          /* patterns A1 .. D4 */
@@ -70,9 +70,11 @@ typedef struct {
     uint8_t ep_on;                       /* (0.21) a track on FM DRUM or NOISE2: 1 once ep holds its sound */
     uint8_t ep[16];                      /* its engine's sixteen parameters, every one its own (bank.c, NEP) */
     uint8_t slp[MAXSTEPS][2];            /* a step's own parameters: which (four nibbles), their values in sknob */
-    uint8_t pks[16], pkl[16];            /* (0.24) T1's only: its pattern's PUNCH lane, a step's PUNCH (1 + PK_*, 0 none)
-                                          * and how many steps it holds (1..16) */
-    uint8_t future[41];                  /* room for what comes, 0 its default: no conversion then */
+    uint8_t pks[16], pkl[16];            /* (0.24, read once: into pkb, 0.25) T1's: its pattern's PUNCH lane, a step's
+                                          * PUNCH (1 + PK_*, 0 none) and how many steps it held */
+    uint8_t pkb[32];                     /* (0.25) T1's only: its pattern's PUNCH lane, each PUNCH's 16 steps a bit each
+                                          * (PUNCH i: bytes 2i, 2i + 1), any of them at once */
+    uint8_t future[9];                   /* room for what comes, 0 its default: no conversion then */
 } track_t;
 enum { LS_SINE, LS_TRI, LS_SAWUP, LS_SAWDN, LS_SQUARE, LS_SH, LS_DRIFT, NSHAPE };
 enum { LM_FREE, LM_RETRIG, LM_ONCE, NLMODE };
@@ -897,6 +899,45 @@ static void idm_copy_pattern(uint32_t to)   /* the live tracks copied into slot 
         pat[to % NPAT][t] = set.trk[t];
 }
 
+/* ---- (0.25) PUNCH, sequenced: a pattern's lane (in its T1, a bar, looping) and the song's track (its first
+ * SPK_BARS bars, from the chain's start), each a 16th the PUNCHes on there, any at once ---- */
+#define SPK_BARS 96u
+static uint16_t spk[SPK_BARS * 16u];     /* the song's PUNCH track */
+static uint8_t spk_dirty;                /* (changed since saved) */
+static uint32_t idm_lane_mask(const track_t *l, uint32_t pos)
+{
+    uint32_t i, m = 0, b = pos >> 3 & 1u, sh = pos & 7u;
+    for (i = 0; i < NPK; i++)
+        m |= (uint32_t)(l->pkb[2u * i + b] >> sh & 1u) << i;
+    return m;
+}
+static void idm_lane_put(track_t *l, uint32_t pos, uint32_t m, int on)   /* PUNCHes m at step pos: on, or off */
+{
+    uint32_t i, b = pos >> 3 & 1u, sh = pos & 7u;
+    for (i = 0; i < NPK; i++)
+        if (m >> i & 1u)
+            l->pkb[2u * i + b] = (uint8_t)(on ? l->pkb[2u * i + b] | 1u << sh : l->pkb[2u * i + b] & ~(1u << sh));
+}
+static void idm_lane_fix(track_t *l)     /* (a 0.24 lane: into bits) */
+{
+    uint32_t k, j;
+    for (k = 0; k < 16u; k++) {
+        if (l->pks[k] && l->pks[k] <= NPK)
+            for (j = 0; j < (l->pkl[k] ? l->pkl[k] : 1u) && j < 16u; j++)
+                idm_lane_put(l, (k + j) & 15u, 1u << (l->pks[k] - 1u), 1);
+        l->pks[k] = l->pkl[k] = 0;
+    }
+}
+static int32_t idm_song16(float frac)    /* the song's 16th now (-1: not in song mode, or past its track) */
+{
+    uint32_t i, bar = song_rep;
+    if (!set.song_on || !set.song_len || !song_started)
+        return -1;
+    for (i = 0; i < song_pos && i < set.song_len; i++)
+        bar += set.chain_rep[i];
+    return bar < SPK_BARS ? (int32_t)(bar * 16u + ((uint32_t)(frac * 16.0f) & 15u)) : -1;
+}
+
 /* a bar's end (audio interrupt): the song moves on, or a queued pattern comes in */
 static void idm_bar_turn(void)
 {
@@ -938,6 +979,11 @@ static int idm_save_all(void)            /* SAVE: the settings, and each bank of
         set.mix_solo[i] = set.trk[i].solo;
     }
     r = plat_store_save(OBJ_SETTINGS, &set, SET_SAVED);
+    if (r == 0 && spk_dirty) {           /* (0.25) the song's PUNCH track, changed */
+        r = plat_store_save(OBJ_SPK, spk, sizeof spk);
+        if (r == 0)
+            spk_dirty = 0;
+    }
     for (i = 0; i < NBANK && r == 0; i++) {
         const uint8_t *bank = (const uint8_t *)pat + i * sz;
         uint32_t h = idm_sum(bank, sz);
@@ -1038,12 +1084,9 @@ static void idm_clock_chunk(uint32_t n)  /* audio interrupt: n samples on; fire 
         bar_n = b1;
         bars_seen++;
     }
-    {                                    /* (0.24) the PUNCH lane: what its steps hold here, with the keys' and the pads' */
-        const track_t *l = &set.trk[0];
-        uint32_t pos = (uint32_t)(f1 * 16.0f) & 15u, m = 0;
-        for (k = 0; k < 16u; k++)
-            if (l->pks[k] && l->pks[k] <= NPK && ((pos - k) & 15u) < (uint32_t)(l->pkl[k] ? l->pkl[k] : 1u))
-                m |= 1u << (l->pks[k] - 1u);
+    {                                    /* PUNCH sequenced: the pattern's lane and the song's track, here */
+        int32_t s16 = idm_song16(f1);
+        uint32_t m = idm_lane_mask(&set.trk[0], (uint32_t)(f1 * 16.0f) & 15u) | (s16 >= 0 ? spk[s16] : 0u);
         punch_seq = m & ~pk_erase;       /* (REC, SEL held: what it passes erased, not played) */
         punch_held = punch_ui | punch_midi | punch_seq;
     }
@@ -1448,11 +1491,16 @@ static void idm_ep_fix_all(void)         /* (0.21) every track on an engine of s
         idm_ep_fix(&pat[i / NTRACK][i % NTRACK]);
     for (i = 0; i < NTRACK; i++)
         idm_ep_fix(&set.trk[i]);
+    for (i = 0; i < NPAT; i++)           /* (0.25) a 0.24 PUNCH lane: into bits */
+        idm_lane_fix(&pat[i][0]);
+    idm_lane_fix(&set.trk[0]);
 }
 
 void app_init(void)
 {
     idm_init();
+    if (plat_store_load(OBJ_SPK, spk, sizeof spk) != (int)sizeof spk)   /* (0.25) the song's PUNCH track */
+        memset(spk, 0, sizeof spk);
     idm_ep_fix_all();
     if (!set.fx_init || set.dly_time >= NFXTIME)
         idm_fx_defaults();
@@ -1528,13 +1576,16 @@ typedef struct {
 } song_hdr_t;
 #define SONG_DEMO0 9u                    /* song_slot: the built-in demos from here, then INIT */
 #define SONG_INIT (SONG_DEMO0 + NDEMO)
-#define SONG_RAW (SET_SAVED + (uint32_t)sizeof pat)
+#define SONG_RAW0 (SET_SAVED + (uint32_t)sizeof pat)   /* (before 0.25: no PUNCH track) */
+#define SONG_RAW (SONG_RAW0 + (uint32_t)sizeof spk)
 #define SONG_ROOM (SONG_PARTS * PLAT_STORE_MAX)
 
 static uint8_t idm_song_raw(uint32_t o)  /* byte o of the song as it is (the patterns' XORed with the defaults) */
 {
     if (o < SET_SAVED)
         return ((const uint8_t *)&set)[o];
+    if (o >= SONG_RAW0)                  /* (0.25) the song's PUNCH track, after the patterns */
+        return ((const uint8_t *)spk)[o - SONG_RAW0];
     o -= SET_SAVED;
     return ((const uint8_t *)pat)[o] ^ ((const uint8_t *)def_trk)[o % sizeof def_trk];
 }
@@ -1700,8 +1751,8 @@ static int idm_song_head(song_hdr_t *h)
             return -1;
         hb[i] = (uint8_t)c;
     }
-    return h->magic == SONG_MAGIC && h->set_len == SET_SAVED && h->trk_len == sizeof(track_t) && h->raw == SONG_RAW
-           ? 0 : -1;
+    return h->magic == SONG_MAGIC && h->set_len == SET_SAVED && h->trk_len == sizeof(track_t) &&
+           (h->raw == SONG_RAW || h->raw == SONG_RAW0) ? 0 : -1;
 }
 static int idm_song_unpack(const song_hdr_t *h, int write)   /* 0: whole and sound (written, if write) */
 {
@@ -1724,6 +1775,8 @@ static int idm_song_unpack(const song_hdr_t *h, int write)   /* 0: whole and sou
             if (write) {
                 if (o < SET_SAVED)
                     ((uint8_t *)&set)[o] = v;
+                else if (o >= SONG_RAW0)
+                    ((uint8_t *)spk)[o - SONG_RAW0] = v;
                 else
                     ((uint8_t *)pat)[o - SET_SAVED] = v ^ ((const uint8_t *)def_trk)[(o - SET_SAVED) % sizeof def_trk];
             }
@@ -1759,14 +1812,17 @@ static int idm_song_load(int slot)
         idm_settings_defaults();
         for (i = 0; i < NPAT * NTRACK; i++)
             pat[i / NTRACK][i % NTRACK] = def_trk[i % NTRACK];
+        memset(spk, 0, sizeof spk);
     } else {
         idm_song_open(slot);
         if (idm_song_head(&h) || idm_song_unpack(&h, 0))   /* (checked whole before anything changes) */
             return 1;
         idm_song_open(slot);
         idm_song_head(&h);
+        memset(spk, 0, sizeof spk);      /* (a song from before 0.25: no PUNCH track) */
         idm_song_unpack(&h, 1);
     }
+    spk_dirty = 1;
     set.clk_out = clk;                   /* (the FM-1's, not the song's) */
     set.ch_in = ci;
     set.ch_out = co;
@@ -2478,12 +2534,30 @@ static void idm_midi_in(void)            /* MIDI notes in on the channel: C2 .. 
  * nearest its press, as long as it is held (at most the bar); what it covers that started inside, gone. SEL held:
  * the lane's steps passing erased. */
 static uint8_t pk_rec;                   /* REC on */
-static uint32_t pk_on, pk_from[NPK];     /* the PUNCHes being written; the 16th each began on (since PLAY) */
-static uint8_t pk_at[NPK];
+static uint32_t pk_on, pk_from[NPK], pk_last[NPK];   /* the PUNCHes being written: the 16th each began on, the last
+                                                      * written (since PLAY) */
+/* (0.25) REC, playing: a PUNCH held (a key on the PUNCH page, a pad) written from the 16th nearest its press for as
+ * long as it is held, into the song's track in song mode, else the pattern's lane (at most its bar); several at once.
+ * SEL held: the steps passing erased. */
+static void idm_pk_write(uint32_t m, uint32_t back, int on)   /* PUNCHes m, back 16ths ago (or ahead: ~0u, next) */
+{
+    float f = bar_frac * 16.0f;
+    int32_t s16 = idm_song16(bar_frac);
+    if (set.song_on && set.song_len) {
+        int32_t at = back == ~0u ? s16 + 1 : s16 - (int32_t)back;
+        if (s16 < 0 || at < 0 || at >= (int32_t)(SPK_BARS * 16u))
+            return;
+        spk[at] = (uint16_t)(on ? spk[at] | m : spk[at] & ~m);
+        spk_dirty = 1;
+    } else {
+        idm_lane_put(&set.trk[0], ((uint32_t)f + (back == ~0u ? 1u : 16u - (back & 15u))) & 15u, m, on);
+        set_dirty = 1;
+    }
+    ui.redraw = 1;
+}
 static void idm_pk_rec(void)
 {
-    track_t *l = &set.trk[0];
-    uint32_t live = punch_ui | punch_midi, now, i, j;
+    uint32_t live = punch_ui | punch_midi, now, i, a;
     float f = bar_frac * 16.0f;
     pk_erase = 0;
     if (!pk_rec || !playing) {
@@ -2492,36 +2566,30 @@ static void idm_pk_rec(void)
     }
     now = bar_n * 16u + (uint32_t)f;
     if (plat_buttons() >> B_SEL & 1u) {  /* SEL held: erasing */
-        l->pks[(uint32_t)f & 15u] = 0;
+        idm_pk_write(0xFFFFu, 0, 0);
         pk_erase = 0xFFFFu;
         ui.sel_used = 1;
-        set_dirty = 1;
     }
     for (i = 0; i < NPK; i++) {
-        uint32_t bit = 1u << i, len;
+        uint32_t bit = 1u << i;
         if (!(live & bit)) {
+            if ((pk_on & bit) && pk_last[i] + 1u == pk_from[i])   /* (let go before its 16th came: written there) */
+                idm_pk_write(bit, ~0u, 1);
             pk_on &= ~bit;
             continue;
         }
-        if (!(pk_on & bit)) {            /* pressed: the nearest 16th */
+        if (!(pk_on & bit)) {            /* pressed: from the nearest 16th */
             pk_on |= bit;
             pk_from[i] = now + (f - (float)(uint32_t)f >= 0.5f ? 1u : 0u);
-            pk_at[i] = (uint8_t)(pk_from[i] & 15u);
-            l->pks[pk_at[i]] = (uint8_t)(i + 1u);
-            l->pkl[pk_at[i]] = 1;
-            set_dirty = 1;
-            ui.redraw = 1;
+            pk_last[i] = pk_from[i] - 1u;
         }
-        len = now >= pk_from[i] ? now - pk_from[i] + 1u : 1u;
-        if (len > 16u)
-            len = 16u;
-        if (l->pks[pk_at[i]] == i + 1u && len > l->pkl[pk_at[i]]) {   /* held on: longer */
-            l->pkl[pk_at[i]] = (uint8_t)len;
-            for (j = 1; j < len; j++)
-                if (l->pks[(pk_at[i] + j) & 15u] && l->pks[(pk_at[i] + j) & 15u] != i + 1u)
-                    l->pks[(pk_at[i] + j) & 15u] = 0;
-            ui.redraw = 1;
-        }
+        for (a = pk_last[i] + 1u; a <= now; a++)   /* held: each 16th reached (a lane: at most its bar) */
+            if (!(set.song_on && set.song_len) && a - pk_from[i] >= 16u)
+                break;
+            else
+                idm_pk_write(bit, now - a, 1);
+        if (now > pk_last[i])
+            pk_last[i] = now;
     }
 }
 
@@ -2737,18 +2805,22 @@ static void idm_input(void)
         } else if (k == B_SEL) {
             ui.sel_used = 0;
         } else if (k == B_REC) {         /* (0.24) REC: the PUNCH lane recording (SEL + REC: the lane cleared) */
-            if (selh) {
-                track_t *l = &set.trk[0];
+            if (selh) {                  /* (song mode: the song's track; else the pattern's lane) */
                 uint32_t i;
-                for (i = 0; i < 16u; i++)
-                    l->pks[i] = l->pkl[i] = 0;
+                if (set.song_on && set.song_len) {
+                    for (i = 0; i < SPK_BARS * 16u; i++)
+                        spk[i] = 0;
+                    spk_dirty = 1;
+                } else
+                    for (i = 0; i < 32u; i++)
+                        set.trk[0].pkb[i] = 0;
                 ui.sel_used = 1;
                 set_dirty = 1;
-                app_say("PUNCH LANE", "CLEARED");
+                app_say(set.song_on && set.song_len ? "SONG PUNCH" : "PUNCH LANE", "CLEARED");
             } else {
                 pk_rec = (uint8_t)!pk_rec;
                 pk_on = 0;
-                app_say("PUNCH REC", pk_rec ? "TO THE LANE" : "OFF");
+                app_say("PUNCH REC", !pk_rec ? "OFF" : set.song_on && set.song_len ? "OVER THE SONG" : "TO THE LANE");
             }
             ui.redraw = 1;
         } else if (k == B_ARP) {
@@ -3702,7 +3774,7 @@ static const char *const HELP[NHELP][10] = {
      "|FILL SPEED (AT THE BAR)", "SEL|MODE: FREE, RETRIG, ONCE"},
     {"SEND|THE TRACK'S: INTO THE", "|DELAY, THE REVERB, CRUSH", "DELAY|TIME, FEEDBACK, TONE,", "|SPREAD (PING-PONG)",
      "REVERB|SIZE, DECAY, DAMP, DLY>REV", "PUNCH|HOLD WHITE KEYS: REPEATS,", "|STOP LP HP CRUSH THROW WASH",
-     "|REVRS GATE OCTS WOBBL ROLL", "EDIT FX|A STEP'S OWN SENDS, PAN", "REC|PUNCH LANE; SEL+REC CLEARS"},
+     "|REVRS GATE OCTS WOBBL ROLL", "EDIT FX|A STEP'S OWN SENDS, PAN", "REC|PUNCH LANE (SONG MODE: SONG)"},
 };
 
 static void idm_help(void)
@@ -4050,23 +4122,30 @@ static void idm_fx_page(void)
     } else if (p == FP_PUNCH) {          /* the keys: each its FX, lit while held */
         uint32_t h = punch_held;
         static const char *const SW[4] = {"1/4", "1/2", "1BAR", "2BAR"};
-        {                                /* (0.24) the lane: a cell a 16th, a PUNCH's number where it starts, a bar on */
-            const track_t *l = &set.trk[0];   /* the steps it holds, the play head under */
-            uint32_t cov[16] = {0}, j, ph = playing ? (uint32_t)(bar_frac * 16.0f) & 15u : 99u;
-            for (i = 0; i < 16u; i++)
-                for (j = 0; l->pks[i] && j < (l->pkl[i] ? l->pkl[i] : 1u); j++)
-                    cov[(i + j) & 15u] = l->pks[i];
-            for (i = 0; i < 16u; i++) {
+        {                                /* (0.25) the lane, or the song's track (this bar of it): a cell a 16th, a PUNCH */
+            int32_t s16 = idm_song16(bar_frac), base = s16 >= 0 ? s16 & ~15 : -1;   /* starting there its number, */
+            uint32_t ph = playing ? (uint32_t)(bar_frac * 16.0f) & 15u : 99u, prev = 0;  /* held on a bar; more at once */
+            for (i = 0; i < 16u; i++) {  /* a dot; the play head under */
+                uint32_t m = base >= 0 ? spk[base + (int32_t)i] : set.song_on && set.song_len ? 0u : idm_lane_mask(&set.trk[0], i);
+                uint32_t nu = m & ~prev, k, n = 0;
                 int32_t cx = 8 + (int32_t)i * 14;
-                if (l->pks[i]) {
+                uint16_t c = pk_rec ? K_RED : col;
+                for (k = 0; k < NPK; k++)
+                    n += m >> k & 1u;
+                if (nu) {
                     char kn[3] = {0, 0, 0};
-                    cv_rect(cx, 22, 13, 11, pk_rec ? K_RED : col);
-                    ui_num(kn, l->pks[i], 1);
+                    for (k = 0; !(nu >> k & 1u); k++)
+                        ;
+                    cv_rect(cx, 22, 13, 11, c);
+                    ui_num(kn, (int32_t)k + 1, 1);
                     ui_text_c(cx + 7, 24, 1, kn, K_BG);
                 } else
-                    cv_rect(cx, 30, 13, 3, cov[i] ? (pk_rec ? K_RED : col) : K_FAINT);
+                    cv_rect(cx, 30, 13, 3, m ? c : K_FAINT);
+                if (n > 1u)
+                    cv_rect(cx + 11, 19, 2, 2, c);
                 if (i == ph)
                     cv_rect(cx, 35, 13, 2, K_INK);
+                prev = m;
             }
         }
         for (i = 0; i < NPK; i++) {      /* (the sixteen white keys, four by four, left to right) */
@@ -4711,10 +4790,10 @@ int app_expect(const char *what, int *got)
         *got = (int)punch_seq;
     else if (!strcmp(what, "pkrec"))
         *got = pk_rec;
-    else if (!strncmp(what, "pks", 3))   /* pksK: the PUNCH lane's step K (0 none, else 1 + PK_*), pklK its length */
-        *got = set.trk[0].pks[atoi(what + 3) & 15];
-    else if (!strncmp(what, "pkl", 3))
-        *got = set.trk[0].pkl[atoi(what + 3) & 15];
+    else if (!strncmp(what, "pklane", 6))   /* pklaneK: the PUNCH lane's step K, the PUNCHes on (bit i: PUNCH i + 1) */
+        *got = (int)idm_lane_mask(&set.trk[0], (uint32_t)atoi(what + 6) & 15u);
+    else if (!strncmp(what, "spk", 3))   /* spkN: the song's PUNCH track at its 16th N */
+        *got = spk[(uint32_t)atoi(what + 3) % (SPK_BARS * 16u)];
     else if (!strcmp(what, "pkch"))    /* PADS (0.20): PUNCH IN's channel, pad 1's note (0: 36), the USB port a host */
         *got = set.pk_ch;
     else if (!strcmp(what, "pkbase"))

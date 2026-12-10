@@ -19,7 +19,9 @@ enum { OBJ_SETTINGS, OBJ_PANEL, OBJ_V08_A, OBJ_V08_B, OBJ_V08_C, OBJ_V08_D,   /*
        OBJ_PAT_0, OBJ_PAT_LAST = OBJ_PAT_0 + 15, OBJ_SONG_0, OBJ_SONG_LAST = OBJ_SONG_0 + NSONG * SONG_PARTS - 1,
        OBJ_NOBJ };
 /* the patterns, one an object (A1 .. D4). OBJ_V08_*, OBJ_V09_*: 0.8's and 0.9's, no longer read (0.16: their area
- * the songs' pool; their entries a spare pair, never written). The songs: pooled, 28 sectors from 0xC0000 */
+ * the songs' pool; their entries a spare pair, never written; 0.25: OBJ_V08_A, the spare pair, the song's PUNCH
+ * track, OBJ_SPK). The songs: pooled, 28 sectors from 0xC0000 */
+#define OBJ_SPK OBJ_V08_A
 #define APP_STORE_MAP {0xFC000u, 0xDC000u, 0xE5000u, 0xE5000u, 0xE5000u, 0xE5000u, \
                        0xE5000u, 0xE5000u, 0xE5000u, 0xE5000u, 0xE5000u, 0xE5000u, 0xE5000u, 0xE5000u, \
                        0xA0000u, 0xA2000u, 0xA4000u, 0xA6000u, 0xA8000u, 0xAA000u, 0xAC000u, 0xAE000u, \
