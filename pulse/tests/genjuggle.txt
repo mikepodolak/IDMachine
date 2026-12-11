@@ -1,0 +1,61 @@
+# 0.29: GEN juggled. On the GEN page the keys, held: 1-8 that track's GEN scrambled (LOCK 0), 9 FREEZE (LOCK 127),
+# 13 HALF, 14 DOUBLE (LENGTH); pressed: 10 SHIFT (a step back round), 11 FLIP, 12 RESEED, 15 STORE, 16 RECALL.
+# T1's register 0x9E37 (LENGTH 8: 0x37): STORE, RESEED 0xE0, RECALL 0x37, FLIP 0xC8, SHIFT 0x64; FREEZE + HALF
+# with LOCK 0: the low four bits only turn (0x4C, then 0x43), the rest kept.
+wait 2400
+tap ARP
+wait 40
+spin K3 1
+spin K4 32
+spin K1 64
+wait 30
+expect genlock 127
+expect genreg 40503
+key w14 down 100
+wait 40
+key w14 up
+wait 40
+key w11 down 100
+wait 40
+key w11 up
+wait 40
+expect genreg 40672
+key w15 down 100
+wait 40
+key w15 up
+wait 40
+expect genreg 40503
+key w10 down 100
+wait 40
+key w10 up
+wait 40
+expect genreg 40648
+key w9 down 100
+wait 40
+key w9 up
+wait 40
+expect genreg 40548
+tap PLAY
+wait 2000
+expect genreg 40593
+key w0 down 100
+wait 1500
+shot gen_scramble.png
+key w0 up
+wait 30
+expect genreg 40481
+spin K1 -64
+wait 30
+expect genlock 0
+key w8 down 100
+key w12 down 100
+wait 1200
+shot gen_frozen.png
+expect genreg 40524
+wait 1200
+expect genreg 40515
+key w12 up
+key w8 up
+wait 30
+tap PLAY
+wait 100

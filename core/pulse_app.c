@@ -34,7 +34,7 @@
 #endif
 
 #define IDM_ROLE "PULSE"
-#define IDM_VERSION "0.28 GEN PRINT"
+#define IDM_VERSION "0.29 GEN JUGGLE"
 #define NTRACK 8
 #define MAXSTEPS 16
 #define NPAT 16                          /* patterns A1 .. D4 */
@@ -109,6 +109,10 @@ static volatile uint16_t trk_hitsnow[NTRACK];
 static volatile uint16_t trk_visit[NTRACK];
 static uint16_t trk_hitsreal[NTRACK];    /* (0.27) the pattern's hits (FILL's), GEN or not */   /* (0.27) the steps the clock calls at: the hits, or with GEN on all of them */
 static uint16_t gen_reg[NTRACK] = {0x9E37u, 0x4A1Bu, 0x7C55u, 0x2D93u, 0xB1E5u, 0x5F21u, 0xE38Du, 0x16C7u};
+/* (0.29) GEN juggled: the GEN page's keys, held. 1-8: that track's GEN scrambled (LOCK 0); 9 FREEZE (every LOCK 127);
+ * 13 HALF, 14 DOUBLE (every LENGTH); the rest pressed: 10 SHIFT, 11 FLIP, 12 RESEED, 15 STORE, 16 RECALL */
+static uint8_t gen_wild, gen_jh;         /* (gen_jh: 1 FREEZE, 2 HALF, 4 DOUBLE) */
+static uint16_t gen_snap[NTRACK] = {0x9E37u, 0x4A1Bu, 0x7C55u, 0x2D93u, 0xB1E5u, 0x5F21u, 0xE38Du, 0x16C7u};
 static uint8_t gen_v[NTRACK][MAXSTEPS];  /* (0.27) GEN's value at each step, as it last passed (0..255) */
 static volatile uint16_t gen_play[NTRACK];    /* (0.27) GEN on HITS: the steps it played, last time round */
 enum { GD_OFF, GD_HITS, GD_PITCH, GD_SOUND, GD_VOL, GD_P1 };   /* GD_P1 ..: K1..K4, or the sixteen */
@@ -777,13 +781,56 @@ static void idm_lfo_retrig(uint32_t t)   /* a hit: RETRIG and ONCE LFOs from the
  * now and then between (it slips). Its value (0..255) drives what GEN is set to: HITS (which steps play: RANGE how
  * many), PITCH (a pentatonic offset, RANGE how wide), SOUND (another of the family's, RANGE how many), VOL, or a
  * knob or one of the sixteen (RANGE how far). The steps as written are kept: GEN off, they play as before. ---- */
+static uint32_t idm_gen_len(const track_t *s)   /* LENGTH, as played: juggled, halved or doubled while held */
+{
+    uint32_t len = s->gen_len ? (uint32_t)clamp(s->gen_len, 2, 16) : 8u;
+    if (gen_jh & 2u)
+        len = len / 2u < 2u ? 2u : len / 2u;
+    else if (gen_jh & 4u)
+        len = len * 2u > 16u ? 16u : len * 2u;
+    return len;
+}
+static void idm_gen_juggle(uint32_t held)   /* (0.29) the GEN page's keys: held, held now (0: none, the page left) */
+{
+    static uint32_t was;
+    static const char *const NM[8] = {"FREEZE", "SHIFT", "FLIP", "RESEED", "HALF", "DOUBLE", "STORE", "RECALL"};
+    uint32_t on = held & ~was, t, i;
+    was = held;
+    gen_wild = (uint8_t)(held & 0xFFu);
+    gen_jh = (uint8_t)((held >> 8 & 1u) | (held >> 12 & 1u) << 1 | (held >> 13 & 1u) << 2);
+    if (!on)
+        return;
+    for (t = 0; t < NTRACK; t++) {
+        uint32_t len = idm_gen_len(&set.trk[t]), mask = (1u << len) - 1u, r = gen_reg[t] & mask;
+        if (on >> 9 & 1u)                /* SHIFT: one step back round, the groove nudged a step */
+            r = (r >> 1 | (r & 1u) << (len - 1u)) & mask;
+        if (on >> 10 & 1u)               /* FLIP: what played rests, what rested plays */
+            r ^= mask;
+        if (on >> 11 & 1u)
+            r = idm_rand() & mask;
+        if (!r)
+            r = 1u;
+        gen_reg[t] = (uint16_t)((gen_reg[t] & ~mask) | r);
+        if (on >> 14 & 1u)               /* STORE: every register; RECALL: back to them */
+            gen_snap[t] = gen_reg[t];
+        if (on >> 15 & 1u)
+            gen_reg[t] = gen_snap[t];
+    }
+    for (i = 0; i < 16; i++)
+        if (on >> i & 1u) {
+            char tn[3] = {'T', (char)('1' + i), 0};
+            app_say(i < 8 ? "SCRAMBLE" : NM[i - 8], i < 8 ? tn : "");
+            break;
+        }
+}
 static uint32_t idm_gen_tick(uint32_t t, uint32_t k)
 {
     const track_t *s = &set.trk[t];
-    uint32_t len = s->gen_len ? (uint32_t)clamp(s->gen_len, 2, 16) : 8u, mask = (1u << len) - 1u, r = gen_reg[t] & mask, top, v;
+    uint32_t len = idm_gen_len(s), mask = (1u << len) - 1u, r = gen_reg[t] & mask, top, v;
+    int32_t lock = gen_wild >> t & 1u ? 0 : gen_jh & 1u ? 127 : clamp(s->gen_lock, 0, 127);
     top = r >> (len - 1u) & 1u;
     r = ((r << 1) | top) & mask;
-    if ((idm_rand() & 0xFFFFu) < (uint32_t)(127 - clamp(s->gen_lock, 0, 127)) * 258u)   /* (0 .. half the time) */
+    if ((idm_rand() & 0xFFFFu) < (uint32_t)(127 - lock) * 258u)   /* (0 .. half the time) */
         r ^= 1u;
     if (!r)                              /* (never all zeros: it would stay there) */
         r = 1u << (idm_rand() % len);
@@ -2781,7 +2828,22 @@ static void idm_input(void)
         punch_ui = 0;
     idm_pk_rec();
     punch_held = punch_ui | punch_midi | punch_seq;   /* (the keys', the pads', the lane's) */
-    for (k = 0; k < NKEYS && !(ui.ctx == CTX_FX && ui.page[CTX_FX] == FP_PUNCH && !homeh); k++) {
+    if (ui.ctx == CTX_LFO && ui.page[CTX_LFO] == 2u && !homeh && !selh) {   /* (0.29) GEN: the white keys juggle it, held */
+        uint32_t h = 0;
+        for (k = 0; k < NKEYS; k++) {
+            int w = white_index(k);
+            if ((keys >> k & 1u) && w >= 0 && w < 16)
+                h |= 1u << w;
+        }
+        static uint32_t hw;
+        if (h != hw)
+            ui.redraw = 1;
+        hw = h;
+        idm_gen_juggle(h);
+    } else
+        idm_gen_juggle(0);
+    for (k = 0; k < NKEYS && !(ui.ctx == CTX_FX && ui.page[CTX_FX] == FP_PUNCH && !homeh)
+                && !(ui.ctx == CTX_LFO && ui.page[CTX_LFO] == 2u && !homeh && !selh); k++) {
         uint32_t bit = 1u << k;
         int w;
         if (!(keys & bit) || (ui.keys & bit))
@@ -3933,9 +3995,10 @@ static const char *const HELP[NHELP][10] = {
     {"AMP|ATTACK, HOLD, DECAY", "|DECAY OFF: THE SOUND'S OWN", "|ENV>FILT: OPENS THE FILTER", "FILTER|LP HP BP, CUTOFF, RESO",
      "|DRIVE: INTO A SOFT CLIP", "EQ|LOW, MID, HIGH: 12 DB", "|MID FREQ: WHERE THE MID IS", "PAN|PAN, WIDTH (0%: MONO)",
      "|THE TRACK'S, PER PATTERN"},
-    {"LFO 1, 2|TWO A TRACK (SELECT)", "SHAPE|SINE TRI SAWS SQUARE", "|S+H, DRIFT (SMOOTH RANDOM)",
-     "RATE|16 BARS TO 1/32, OR HZ", "DEPTH|EITHER WAY", "DEST|SOUND, ENV, EQ, PAN,", "|THE RING (AT THE BAR)",
-     "SEL|MODE: FREE, RETRIG, ONCE", "ARP|GEN: LOCK LENGTH DEST RANGE", "SEL+KEY|GEN PRINTED TO A PATTERN"},
+    {"LFO 1, 2|TWO A TRACK (SELECT)", "SHAPE|SINE TRI SAW SQ S+H DRIFT", "RATE|16 BARS TO 1/32, OR HZ",
+     "DEST|SOUND, ENV, EQ, PAN, RING", "SEL|MODE: FREE, RETRIG, ONCE", "ARP|GEN: LOCK LENGTH DEST RANGE",
+     "GEN KEYS|1-8 SCRAMBLE, 9 FREEZE", "|10 SHIFT 11 FLIP 12 RESEED", "|13 HALF 14 DOUBLE 15 STORE",
+     "|16 RECALL. SEL+KEY: PRINT"},
     {"SEND|THE TRACK'S: INTO THE", "|DELAY, THE REVERB, CRUSH", "DELAY|TIME, FEEDBACK, TONE,", "|SPREAD (PING-PONG)",
      "REVERB|SIZE, DECAY, DAMP, DLY>REV", "PUNCH|HOLD WHITE KEYS: REPEATS,", "|STOP LP HP CRUSH THROW WASH",
      "|REVRS GATE OCTS WOBBL ROLL", "EDIT FX|A STEP'S OWN SENDS, PAN", "REC|PUNCH LANE (SONG MODE: SONG)"},
@@ -4381,18 +4444,25 @@ static const char *idm_gen_dest_name(const track_t *s, uint32_t d)
 static void idm_gen_page(void)
 {
     const track_t *s = cur();
-    uint32_t len = s->gen_len ? s->gen_len : 8u, r = gen_reg[set.sel], i, n = trk_steps[set.sel] ? trk_steps[set.sel] : s->steps;
+    uint32_t len = s->gen_len ? s->gen_len : 8u, rl = idm_gen_len(s), r = gen_reg[set.sel], i, n = trk_steps[set.sel] ? trk_steps[set.sel] : s->steps;
     uint16_t col = trk_col(set.sel), on = s->gen_dest ? col : K_DIM;
+    const char *how = s->gen_lock >= 120u ? "LOOPS" : s->gen_lock <= 8u ? "NEW EACH TIME" : "SLIPS";
     char a[4][10];
     const char *vals[4] = {a[0], a[1], a[2], a[3]};
     static const char *const NAMES[4] = {"LOCK", "LENGTH", "DEST", "RANGE"};
     float v[4];
-    int32_t cw = 224 / (int32_t)len;
+    int32_t cw = 224 / (int32_t)rl;
+    if (gen_wild >> set.sel & 1u)        /* (0.29) juggled: what the held keys are doing to it */
+        how = "SCRAMBLED";
+    else if (gen_jh & 1u)
+        how = gen_jh & 2u ? "FROZEN, HALF" : gen_jh & 4u ? "FROZEN, DOUBLE" : "FROZEN";
+    else if (gen_jh & 6u)
+        how = gen_jh & 2u ? "HALF" : "DOUBLE";
     ui_text(8, 26, 1, SOUND[s->sound].name, col);
-    ui_text_r(232, 26, 1, s->gen_lock >= 120u ? "LOOPS" : s->gen_lock <= 8u ? "NEW EACH TIME" : "SLIPS", on);
-    for (i = 0; i < len; i++) {          /* the register: oldest left, the bit coming round outlined */
+    ui_text_r(232, 26, 1, how, gen_wild >> set.sel & 1u || gen_jh ? K_AMBER : on);
+    for (i = 0; i < rl; i++) {           /* the register: oldest left, the bit coming round outlined */
         int32_t x = 8 + (int32_t)i * cw;
-        uint32_t bit = r >> (len - 1u - i) & 1u;
+        uint32_t bit = r >> (rl - 1u - i) & 1u;
         cv_rect(x + 1, 40, cw - 2, 14, bit ? on : K_FAINT);
         if (i == 0u)
             cv_rect(x + 1, 56, cw - 2, 2, K_AMBER);
