@@ -1,0 +1,45 @@
+# IDMachine PULSE releases: a tag vX.Y.Z (matching pulse/VERSION) builds PULSE from source with the FM-1 Firmware
+# Hub's shared builder (zvenson/fm1-build), which attests the package and publishes it as the tag's GitHub release.
+# The Hub lists packages attested at this reviewed builder tag as "Built from source". SCAPE is not released yet.
+name: Release
+
+on:
+  push:
+    tags: ['v[0-9]*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: idmachine-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  pulse:
+    uses: zvenson/fm1-build/.github/workflows/build.yml@v1
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    with:
+      sdk: true
+      tests-block: true
+      build: |
+        set -euo pipefail
+        v="${GITHUB_REF_NAME#v}"
+        test "$v" = "$(tr -d '[:space:]' < pulse/VERSION)" || { echo "tag $GITHUB_REF_NAME is not pulse/VERSION"; exit 1; }
+        git submodule update --init --recursive
+        sudo apt-get install -y -qq libfribidi0
+        ./build.sh pulse --release "$v"
+        mkdir -p release
+        cp "pulse/build/idmachine-pulse-$v.fwsc" release/
+        cp pulse/build/firmware.json release/
+      test: |
+        set -euo pipefail
+        ./build.sh pulse --host
+        mkdir -p out
+        for t in basic song steps glo trig env lfo motion steplfo fx punch pads songs demos fmlab sound16 voices steppreset punchseq punchsong; do
+          IDM_NO_DEMO=1 pulse/build/host/idmachine-pulse_host pulse/tests/$t.txt out
+        done
+        pulse/build/host/idmachine-pulse_host pulse/tests/firstboot.txt out
+      packages: release/*

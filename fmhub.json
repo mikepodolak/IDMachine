@@ -1,0 +1,10 @@
+{
+  "displayname": "IDMachine PULSE",
+  "author": "Mike Podolak",
+  "what": "An IDM groovebox and drum synth. Eight tracks turn as rings at their own ratios of the bar, playing 104 synthesized sounds in 13 families. Lock sounds and parameters to steps, record punch-in stutters and reverses over a whole song, and let a Turing machine on each track mutate the groove.",
+  "kinds": "groove",
+  "image": "docs/img/pulse.png",
+  "color": "#ff5a3c",
+  "play": "https://mikepodolak.github.io/IDMachine/pulse/",
+  "sounds": "own"
+}
