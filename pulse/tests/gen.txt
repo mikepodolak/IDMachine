@@ -1,0 +1,67 @@
+# 0.27: GEN, a Turing machine per track (ARP: the LFO pages' third). T1 on HITS, RANGE 64: LOCK 127 loops (the
+# steps it plays the same bar after bar, its 8 bits twice round the 16 steps), LOCK 0 new each time; SEL a new seed;
+# PITCH and SOUND drive the hits as written; on a track of sixteen, one of them; kept across a reboot; GEN off: the
+# pattern as written again.
+wait 2400
+expect hitsnow 4
+tap ARP
+wait 40
+expect ctx 5
+expect page 2
+spin K3 1
+wait 30
+expect gendest 1
+spin K4 32
+spin K1 64
+wait 30
+expect genrange 64
+expect genlock 127
+expect genlen 0
+tap PLAY
+wait 3750
+expect genplay 35209
+wait 1875
+expect genplay 35209
+shot gen_hits.png
+spin K1 -64
+wait 30
+expect genlock 0
+wait 1875
+expect genplay 36745
+wait 1875
+expect genplay 44257
+spin K2 1
+spin K2 1
+spin K2 1
+spin K2 1
+wait 30
+expect genlen 12
+spin K3 1
+wait 30
+expect gendest 2
+wait 1000
+spin K3 1
+wait 30
+expect gendest 3
+wait 1000
+shot gen_sound.png
+press SEL
+wait 30
+release SEL
+wait 30
+tap PLAY
+tap SAVE
+wait 400
+reboot
+wait 2400
+expect gendest 3
+expect genlen 12
+expect genrange 64
+tap ARP
+wait 40
+spin K3 -1
+spin K3 -1
+spin K3 -1
+wait 30
+expect gendest 0
+expect hitsnow 4
