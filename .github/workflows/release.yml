@@ -38,7 +38,7 @@ jobs:
         set -euo pipefail
         ./build.sh pulse --host
         mkdir -p out
-        for t in basic song steps glo trig env lfo motion steplfo fx punch pads songs demos fmlab sound16 voices steppreset punchseq punchsong; do
+        for t in basic song steps glo trig env lfo motion steplfo fx punch pads songs demos fmlab sound16 voices steppreset punchseq punchsong gen; do
           IDM_NO_DEMO=1 pulse/build/host/idmachine-pulse_host pulse/tests/$t.txt out
         done
         pulse/build/host/idmachine-pulse_host pulse/tests/firstboot.txt out
