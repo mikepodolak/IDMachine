@@ -137,7 +137,7 @@ jobs:
       - name: Both roles in the browser, and the host's screens
         run: |
           mkdir -p _site
-          cp site/index.html _site/
+          cp -r site/. _site/   # the landing page, its screens, fonts and the demo songs
           for r in pulse scape; do
             ./build.sh $r --web
             cp -r $r/build/emu _site/$r
