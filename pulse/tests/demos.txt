@@ -1,4 +1,4 @@
-# IDMachine PULSE 0.17 (0.26: SEPTET, HELIX, their PUNCH tracks): the built-in songs from GLO's SONGS page: each demo loads (its tempo, its chain), and INIT
+# IDMachine PULSE 0.17 (0.26: SEPTET, SPLINTER, their PUNCH tracks): the built-in songs from GLO's SONGS page: each demo loads (its tempo, its chain), and INIT
 # the plain song after them. Recorded from the firmware's own data (demo_*.wav).
 wait 2400
 tap GLO
@@ -42,13 +42,13 @@ key w0 up
 wait 150
 expect songslot 10
 expect bpm 137
-expect songlen 5
+expect songlen 9
 expect songon 1
 tap GLO
 wait 60
 wav demo_septet.wav
 tap PLAY
-wait 28500
+wait 91500
 tap PLAY
 wait 3500
 wavstop
@@ -65,16 +65,16 @@ wait 50
 key w0 up
 wait 150
 expect songslot 11
-expect bpm 124
-expect songlen 5
+expect bpm 168
+expect songlen 8
 expect songon 1
-expect spk28 2
-expect spk96 128
+expect spk28 4
+expect spk70 2
 tap GLO
 wait 60
-wav demo_helix.wav
+wav demo_splinter.wav
 tap PLAY
-wait 31500
+wait 69000
 tap PLAY
 wait 3500
 wavstop
