@@ -240,6 +240,10 @@ class Song:
             raise SystemExit(f"demo: track {t + 1}: step {st + 1} is past its {s.steps} steps")
         idx = SOUNDS.index(name)
         at = s.lock.get(st, s.sound)
+        if idx == at:                    # (already its sound: a key held and let go unturned would toggle the step)
+            if not s.mask >> st & 1:
+                self.hits(t, [k for k in range(s.steps) if s.mask >> k & 1] + [st])
+            return
         self.a(f"key w{st} down 100")
         self.w(60)
         self.spin("PRESET", idx - at)
@@ -276,6 +280,8 @@ class Song:
             sp = next(i for i, pg in enumerate(EP_PAGES[e]) if p in pg)
             self.go_ctx("EDIT", 0 if sp == 0 else EDIT_P2 + sp - 1)
             k = EP_PAGES[e][sp].index(p)
+            if p not in own and self.ep_value(e, name, v) == s.ep[p]:
+                continue                 # (the track's own value already: no lock made)
             own[p] = self._turn_param(e, p, f"K{k + 1}", own.get(p, s.ep[p]), self.ep_value(e, name, v))
         s.mask |= 1 << st
         self.a("tap SEQ")
@@ -294,7 +300,7 @@ class Song:
         for bar, st, key, n in events:
             t0 = (bar * 16 + st) * sixteenth
             acts.append((t0 - 0.25 * sixteenth, f"key w{key - 1} down 100"))
-            acts.append((t0 + (n - 0.5) * sixteenth, f"key w{key - 1} up"))
+            acts.append((t0 + (n - 0.65) * sixteenth, f"key w{key - 1} up"))
         acts.sort()
         self.a("tap PLAY")
         now = 40.0                       # (PLAY lands 40 ms into its tap; a key costs the simulator 2 ms)
