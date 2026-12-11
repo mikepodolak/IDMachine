@@ -65,16 +65,16 @@ wait 50
 key w0 up
 wait 150
 expect songslot 11
-expect bpm 132
+expect bpm 124
 expect songlen 5
 expect songon 1
 expect spk28 2
-expect spk96 32
+expect spk96 128
 tap GLO
 wait 60
 wav demo_helix.wav
 tap PLAY
-wait 29600
+wait 31500
 tap PLAY
 wait 3500
 wavstop

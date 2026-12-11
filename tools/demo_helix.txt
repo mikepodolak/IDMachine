@@ -4,36 +4,36 @@ wait 60
 spin SELECT 1
 wait 30
 wait 30
-spin K1 4
+spin K1 -4
 wait 30
 tap FX
 wait 60
 spin SELECT 1
 wait 30
 wait 30
-spin K2 -9
+spin K1 1
 wait 30
-spin K3 -11
+spin K2 -10
 wait 30
-spin K4 -40
+spin K3 -16
+wait 30
+spin K4 -41
 wait 30
 spin SELECT 1
 wait 30
 wait 30
-spin K1 -7
+spin K1 -2
 wait 30
-spin K2 -4
+spin K3 18
 wait 30
-spin K3 12
+spin K4 7
 wait 30
-spin K4 5
-wait 30
-spin PRESET 76
+spin PRESET 71
 wait 30
 wait 1200
 spin ALGO 1
 wait 30
-spin PRESET 91
+spin PRESET 88
 wait 30
 wait 1200
 spin ALGO 1
@@ -43,12 +43,12 @@ wait 30
 wait 1200
 spin ALGO 1
 wait 30
-spin PRESET 57
+spin PRESET 56
 wait 30
 wait 1200
 spin ALGO 1
 wait 30
-spin PRESET 61
+spin PRESET 69
 wait 30
 wait 1200
 spin ALGO 1
@@ -58,7 +58,7 @@ wait 30
 wait 1200
 spin ALGO 1
 wait 30
-spin PRESET 60
+spin PRESET 63
 wait 30
 wait 1200
 spin ALGO 1
@@ -120,10 +120,6 @@ key w0 down 100
 wait 50
 key w0 up
 wait 30
-key w2 down 100
-wait 50
-key w2 up
-wait 30
 key w3 down 100
 wait 50
 key w3 up
@@ -136,10 +132,6 @@ key w6 down 100
 wait 50
 key w6 up
 wait 30
-key w8 down 100
-wait 50
-key w8 up
-wait 30
 key w9 down 100
 wait 50
 key w9 up
@@ -148,35 +140,23 @@ key w11 down 100
 wait 50
 key w11 up
 wait 30
-key w2 down 100
-wait 60
-spin PRESET 1
-wait 30
-key w2 up
-wait 40
 key w3 down 100
 wait 60
-spin PRESET 2
+spin PRESET 1
 wait 30
 key w3 up
 wait 40
 key w6 down 100
 wait 60
-spin PRESET 7
+spin PRESET 2
 wait 30
 key w6 up
 wait 40
-key w8 down 100
-wait 60
-spin PRESET 6
-wait 30
-key w8 up
-wait 40
-key w11 down 100
+key w9 down 100
 wait 60
 spin PRESET 1
 wait 30
-key w11 up
+key w9 up
 wait 40
 key w5 down 100
 wait 60
@@ -188,16 +168,6 @@ spin SELECT 3
 wait 30
 wait 30
 spin K2 -14
-wait 30
-tap SEQ
-wait 60
-key w9 down 100
-wait 60
-tap EDIT
-wait 40
-key w9 up
-wait 40
-spin K2 -12
 wait 30
 tap SEQ
 wait 60
@@ -213,7 +183,19 @@ tap SEQ
 wait 60
 tap EDIT
 wait 60
-spin K2 -6
+spin SELECT -3
+wait 30
+wait 30
+spin K2 -10
+wait 30
+tap SEQ
+wait 60
+tap EDIT
+wait 60
+spin SELECT 3
+wait 30
+wait 30
+spin K2 -9
 wait 30
 tap SEQ
 wait 60
@@ -234,75 +216,55 @@ key w0 down 100
 wait 50
 key w0 up
 wait 30
-key w3 down 100
-wait 50
-key w3 up
-wait 30
 key w5 down 100
 wait 50
 key w5 up
 wait 30
-key w7 down 100
+key w9 down 100
 wait 50
-key w7 up
-wait 30
-key w10 down 100
-wait 50
-key w10 up
+key w9 up
 wait 30
 tap EDIT
 wait 60
 spin SELECT -4
 wait 30
 wait 30
-spin K4 -1
+spin K4 12
+wait 30
+spin K3 -2
 wait 30
 tap SEQ
 wait 60
-key w3 down 100
-wait 60
-spin PRESET -1
-wait 30
-key w3 up
-wait 40
-key w7 down 100
-wait 60
-spin PRESET -2
-wait 30
-key w7 up
-wait 40
 key w5 down 100
 wait 60
 tap EDIT
 wait 40
 key w5 up
 wait 40
-spin K3 7
+spin K2 -1
+spin K2 -1
+spin K2 -1
+spin K2 -1
 wait 30
-spin K2 1
-spin K2 1
-spin K2 1
-spin K2 1
-wait 30
-tap SEQ
-wait 60
-key w10 down 100
-wait 60
-tap EDIT
-wait 40
-key w10 up
-wait 40
-spin K3 1
-wait 30
-spin K4 10
+spin K4 7
 wait 30
 tap SEQ
 wait 60
-key w3 down 100
+key w9 down 100
 wait 60
 tap EDIT
 wait 40
-key w3 up
+key w9 up
+wait 40
+spin K3 4
+wait 30
+tap SEQ
+wait 60
+key w5 down 100
+wait 60
+tap EDIT
+wait 40
+key w5 up
 wait 40
 spin SELECT 4
 wait 30
@@ -311,31 +273,11 @@ spin K1 -5
 wait 30
 tap SEQ
 wait 60
-key w5 down 100
+key w9 down 100
 wait 60
 tap EDIT
 wait 40
-key w5 up
-wait 40
-spin K1 3
-wait 30
-tap SEQ
-wait 60
-key w7 down 100
-wait 60
-tap EDIT
-wait 40
-key w7 up
-wait 40
-spin K1 7
-wait 30
-tap SEQ
-wait 60
-key w10 down 100
-wait 60
-tap EDIT
-wait 40
-key w10 up
+key w9 up
 wait 40
 spin K1 -2
 wait 30
@@ -343,9 +285,9 @@ tap SEQ
 wait 60
 tap EDIT
 wait 60
-spin K1 -2
+spin K1 -12
 wait 30
-spin K2 -1
+spin K2 -2
 wait 30
 tap SEQ
 wait 60
@@ -354,9 +296,9 @@ wait 60
 spin SELECT -2
 wait 30
 wait 30
-spin K1 12
+spin K1 9
 wait 30
-spin K2 8
+spin K2 20
 wait 30
 spin ALGO 4
 wait 30
@@ -426,126 +368,116 @@ key w0 down 100
 wait 50
 key w0 up
 wait 30
-key w3 down 100
+key w10 down 100
 wait 50
-key w3 up
+key w10 up
 wait 30
-key w8 down 100
-wait 50
-key w8 up
-wait 30
-key w11 down 100
-wait 50
-key w11 up
-wait 30
-key w3 down 100
+key w10 down 100
 wait 60
-spin PRESET -1
+spin PRESET 2
 wait 30
-key w3 up
+key w10 up
 wait 40
-key w11 down 100
-wait 60
-spin PRESET -2
-wait 30
-key w11 up
-wait 40
-key w11 down 100
-wait 60
-tap EDIT
-wait 40
-key w11 up
-wait 40
-spin SELECT 1
-wait 30
-wait 30
-spin K1 1
-spin K1 1
-wait 30
-tap SEQ
-wait 60
 tap EDIT
 wait 60
-spin SELECT -1
-wait 30
-wait 30
-spin K2 3
+spin K2 4
 wait 30
 tap SEQ
 wait 60
 spin ALGO 1
 wait 30
-key w4 down 100
+key w8 down 100
 wait 50
-key w4 up
+key w8 up
 wait 30
-key w12 down 100
+key w15 down 100
 wait 50
-key w12 up
+key w15 up
 wait 30
-key w14 down 100
-wait 50
-key w14 up
-wait 30
-key w12 down 100
+key w15 down 100
 wait 60
-spin PRESET -3
+spin PRESET -11
 wait 30
-key w12 up
+key w15 up
 wait 40
-key w14 down 100
-wait 60
-spin PRESET -14
-wait 30
-key w14 up
-wait 40
-key w14 down 100
+key w15 down 100
 wait 60
 tap EDIT
 wait 40
-key w14 up
+key w15 up
 wait 40
-spin K2 -14
+spin K2 -16
 wait 30
-spin K3 -14
+spin K3 -17
 wait 30
 tap SEQ
 wait 60
+tap FX
+wait 60
+spin K2 15
+wait 30
 tap EDIT
 wait 60
 tap SEQ
 wait 60
 spin ALGO 3
 wait 30
-key w2 down 100
+key w12 down 100
 wait 50
-key w2 up
+key w12 up
 wait 30
-key w6 down 100
-wait 50
-key w6 up
-wait 30
-key w10 down 100
-wait 50
-key w10 up
-wait 30
-key w14 down 100
-wait 50
-key w14 up
-wait 30
-key w10 down 100
+tap FX
 wait 60
-spin PRESET 8
+spin K2 18
 wait 30
-key w10 up
-wait 40
 tap EDIT
 wait 60
-spin K2 -10
+spin K2 -12
 wait 30
 tap SEQ
 wait 60
-spin ALGO -2
+spin ALGO 2
+wait 30
+key w0 down 100
+wait 50
+key w0 up
+wait 30
+key w0 down 100
+wait 60
+tap EDIT
+wait 40
+key w0 up
+wait 40
+spin SELECT 1
+wait 30
+wait 30
+spin K1 1
+wait 30
+tap SEQ
+wait 60
+tap EDIT
+wait 60
+spin SELECT -5
+wait 30
+wait 30
+spin K4 14
+wait 30
+tap SEQ
+wait 60
+tap FX
+wait 60
+spin K2 20
+wait 30
+tap EDIT
+wait 60
+spin SELECT 4
+wait 30
+wait 30
+spin K2 -4
+wait 30
+tap SEQ
+wait 60
+spin ALGO -4
 wait 30
 tap LFO
 wait 60
@@ -686,16 +618,30 @@ spin ALGO -5
 wait 30
 tap SEQ
 wait 60
-key w6 down 100
+key w7 down 100
 wait 50
-key w6 up
+key w7 up
 wait 30
-key w6 down 100
+key w7 down 100
 wait 60
-spin PRESET -5
+spin PRESET 3
 wait 30
-key w6 up
+key w7 up
 wait 40
+key w7 down 100
+wait 60
+tap EDIT
+wait 40
+key w7 up
+wait 40
+spin SELECT 1
+wait 30
+wait 30
+spin K1 1
+spin K1 1
+wait 30
+tap SEQ
+wait 60
 spin ALGO 3
 wait 30
 key w0 down 100
@@ -704,12 +650,10 @@ tap EDIT
 wait 40
 key w0 up
 wait 40
-spin SELECT -4
+spin SELECT -5
 wait 30
 wait 30
-spin K3 10
-wait 30
-spin K4 8
+spin K3 7
 wait 30
 tap SEQ
 wait 60
@@ -755,54 +699,26 @@ key w0 down 100
 wait 50
 key w0 up
 wait 30
-key w3 down 100
+key w10 down 100
 wait 50
-key w3 up
-wait 30
-key w8 down 100
-wait 50
-key w8 up
-wait 30
-key w11 down 100
-wait 50
-key w11 up
+key w10 up
 wait 30
 spin ALGO 1
 wait 30
-key w4 down 100
+key w15 down 100
 wait 50
-key w4 up
-wait 30
-key w14 down 100
-wait 50
-key w14 up
+key w15 up
 wait 30
 spin ALGO 5
 wait 30
-key w8 down 100
-wait 50
-key w8 up
-wait 30
-key w8 down 100
+key w0 down 100
 wait 60
 tap EDIT
 wait 40
-key w8 up
+key w0 up
 wait 40
-spin SELECT 4
+spin SELECT 5
 wait 30
-wait 30
-spin K1 1
-spin K1 1
-wait 30
-tap SEQ
-wait 60
-tap EDIT
-wait 60
-spin SELECT -1
-wait 30
-wait 30
-spin K2 -4
 wait 30
 tap SEQ
 wait 60
@@ -812,7 +728,7 @@ tap FX
 wait 60
 spin K1 8
 wait 30
-spin K2 19
+spin K2 10
 wait 30
 tap SEQ
 wait 60
@@ -829,7 +745,7 @@ wait 60
 expect pat 0
 spin ALGO -3
 wait 30
-expect sound 77
+expect sound 72
 expect steps 16
 expect mask 0
 expect speed 5
@@ -842,22 +758,22 @@ expect pan 0
 expect prm0 64
 expect prm1 14
 expect prm2 64
-expect prm3 10
-expect prm4 47
+expect prm3 6
+expect prm4 33
 expect prm5 0
-expect prm6 25
+expect prm6 0
 expect prm7 0
-expect prm8 7
-expect prm9 39
-expect prm10 40
-expect prm11 38
+expect prm8 9
+expect prm9 45
+expect prm10 53
+expect prm11 0
 expect prm12 0
 expect prm13 82
 expect prm14 79
-expect prm15 0
+expect prm15 6
 spin ALGO 1
 wait 30
-expect sound 99
+expect sound 96
 expect steps 16
 expect mask 0
 expect speed 5
@@ -868,26 +784,26 @@ expect sndrev 0
 expect crushb 0
 expect pan 0
 expect prm0 64
-expect prm1 58
+expect prm1 18
 expect prm2 64
-expect prm3 32
-expect prm4 14
+expect prm3 16
+expect prm4 33
 expect prm5 0
 expect prm6 0
 expect prm7 0
 expect prm8 0
 expect prm9 75
-expect prm10 24
+expect prm10 36
 expect prm11 0
-expect prm12 17
-expect prm13 41
-expect prm14 89
-expect prm15 85
+expect prm12 51
+expect prm13 82
+expect prm14 73
+expect prm15 64
 spin ALGO 1
 wait 30
 expect sound 88
 expect steps 12
-expect mask 2925
+expect mask 2665
 expect speed 6
 expect warp 64
 expect snap 1
@@ -898,55 +814,50 @@ expect pan 0
 expect prm0 16
 expect prm1 64
 expect prm2 21
-expect prm3 90
+expect prm3 70
 expect prm4 64
 expect prm5 64
 expect prm6 78
 expect prm7 22
 expect prm8 0
 expect prm9 0
-expect lock2 90
-expect lock3 91
-expect lock6 96
-expect lock8 95
-expect lock11 90
+expect lock3 90
+expect lock6 91
+expect lock9 90
 spin ALGO 1
 wait 30
-expect sound 82
+expect sound 81
 expect steps 12
-expect mask 1193
+expect mask 545
 expect speed 3
 expect warp 64
 expect snap 1
-expect snddly 24
-expect sndrev 16
+expect snddly 18
+expect sndrev 40
 expect crushb 0
 expect pan 0
 expect prm0 64
-expect prm1 18
+expect prm1 54
 expect prm2 64
-expect prm3 16
-expect prm4 55
-expect prm5 0
+expect prm3 10
+expect prm4 66
+expect prm5 38
 expect prm6 0
-expect prm7 0
-expect prm8 14
-expect prm9 62
-expect prm10 70
+expect prm7 127
+expect prm8 0
+expect prm9 75
+expect prm10 96
 expect prm11 0
 expect prm12 0
 expect prm13 82
 expect prm14 79
 expect prm15 0
-expect lock3 82
-expect lock7 81
-expect slk0503 30
-expect slk0501 34
-expect slk1003 18
-expect slk1010 90
+expect slk0501 38
+expect slk0510 110
+expect slk0903 18
 spin ALGO 1
 wait 30
-expect sound 93
+expect sound 101
 expect steps 16
 expect mask 0
 expect speed 5
@@ -956,15 +867,15 @@ expect snddly 0
 expect sndrev 0
 expect crushb 0
 expect pan 0
-expect prm0 16
+expect prm0 112
 expect prm1 64
 expect prm2 21
-expect prm3 90
+expect prm3 86
 expect prm4 32
-expect prm5 48
-expect prm6 83
-expect prm7 64
-expect prm8 38
+expect prm5 64
+expect prm6 78
+expect prm7 85
+expect prm8 0
 expect prm9 0
 spin ALGO 1
 wait 30
@@ -996,7 +907,7 @@ expect prm14 79
 expect prm15 0
 spin ALGO 1
 wait 30
-expect sound 100
+expect sound 103
 expect steps 16
 expect mask 0
 expect speed 5
@@ -1006,16 +917,22 @@ expect snddly 0
 expect sndrev 0
 expect crushb 0
 expect pan 0
-expect prm0 16
-expect prm1 64
-expect prm2 21
-expect prm3 33
-expect prm4 95
-expect prm5 112
-expect prm6 91
-expect prm7 80
+expect prm0 64
+expect prm1 6
+expect prm2 64
+expect prm3 48
+expect prm4 94
+expect prm5 0
+expect prm6 85
+expect prm7 0
 expect prm8 0
-expect prm9 0
+expect prm9 75
+expect prm10 82
+expect prm11 38
+expect prm12 25
+expect prm13 117
+expect prm14 24
+expect prm15 0
 spin ALGO 1
 wait 30
 expect sound 78
@@ -1057,9 +974,9 @@ wait 60
 expect pat 1
 spin ALGO -7
 wait 30
-expect sound 77
+expect sound 72
 expect steps 16
-expect mask 2313
+expect mask 1025
 expect speed 5
 expect warp 64
 expect snap 1
@@ -1070,56 +987,54 @@ expect pan 0
 expect prm0 64
 expect prm1 14
 expect prm2 64
-expect prm3 10
-expect prm4 47
+expect prm3 6
+expect prm4 33
 expect prm5 0
-expect prm6 25
+expect prm6 0
 expect prm7 0
-expect prm8 7
-expect prm9 39
-expect prm10 40
-expect prm11 38
+expect prm8 9
+expect prm9 45
+expect prm10 53
+expect prm11 0
 expect prm12 0
 expect prm13 82
 expect prm14 79
-expect prm15 0
-expect lock3 77
-expect lock11 76
+expect prm15 6
+expect lock10 75
 spin ALGO 1
 wait 30
-expect sound 99
+expect sound 96
 expect steps 16
-expect mask 20496
+expect mask 33024
 expect speed 5
 expect warp 64
 expect snap 1
 expect snddly 0
-expect sndrev 0
+expect sndrev 30
 expect crushb 0
 expect pan 0
 expect prm0 64
-expect prm1 58
+expect prm1 18
 expect prm2 64
-expect prm3 32
-expect prm4 14
+expect prm3 16
+expect prm4 33
 expect prm5 0
 expect prm6 0
 expect prm7 0
 expect prm8 0
 expect prm9 75
-expect prm10 24
+expect prm10 36
 expect prm11 0
-expect prm12 17
-expect prm13 41
-expect prm14 89
-expect prm15 85
-expect lock12 97
-expect lock14 86
+expect prm12 51
+expect prm13 82
+expect prm14 73
+expect prm15 64
+expect lock15 86
 spin ALGO 1
 wait 30
 expect sound 88
 expect steps 12
-expect mask 2925
+expect mask 2665
 expect speed 6
 expect warp 64
 expect snap 1
@@ -1130,75 +1045,69 @@ expect pan 0
 expect prm0 16
 expect prm1 64
 expect prm2 21
-expect prm3 90
+expect prm3 70
 expect prm4 64
 expect prm5 64
 expect prm6 78
 expect prm7 22
 expect prm8 0
 expect prm9 0
-expect lock2 90
-expect lock3 91
-expect lock6 96
-expect lock8 95
-expect lock11 90
+expect lock3 90
+expect lock6 91
+expect lock9 90
 spin ALGO 1
 wait 30
-expect sound 82
+expect sound 81
 expect steps 12
-expect mask 1193
+expect mask 545
 expect speed 3
 expect warp 64
 expect snap 1
-expect snddly 24
-expect sndrev 16
+expect snddly 18
+expect sndrev 40
 expect crushb 0
 expect pan 0
 expect prm0 64
-expect prm1 18
+expect prm1 54
 expect prm2 64
-expect prm3 16
-expect prm4 55
-expect prm5 0
+expect prm3 10
+expect prm4 66
+expect prm5 38
 expect prm6 0
-expect prm7 0
-expect prm8 14
-expect prm9 62
-expect prm10 70
+expect prm7 127
+expect prm8 0
+expect prm9 75
+expect prm10 96
 expect prm11 0
 expect prm12 0
 expect prm13 82
 expect prm14 79
 expect prm15 0
-expect lock3 82
-expect lock7 81
-expect slk0503 30
-expect slk0501 34
-expect slk1003 18
-expect slk1010 90
+expect slk0501 38
+expect slk0510 110
+expect slk0903 18
 spin ALGO 1
 wait 30
-expect sound 93
+expect sound 101
 expect steps 16
-expect mask 17476
+expect mask 4096
 expect speed 5
 expect warp 64
 expect snap 1
 expect snddly 0
-expect sndrev 0
+expect sndrev 36
 expect crushb 0
 expect pan 0
-expect prm0 16
+expect prm0 112
 expect prm1 64
 expect prm2 21
-expect prm3 90
+expect prm3 86
 expect prm4 32
-expect prm5 48
-expect prm6 83
-expect prm7 64
-expect prm8 38
+expect prm5 64
+expect prm6 78
+expect prm7 85
+expect prm8 0
 expect prm9 0
-expect lock10 102
 spin ALGO 1
 wait 30
 expect sound 92
@@ -1229,26 +1138,32 @@ expect prm14 79
 expect prm15 0
 spin ALGO 1
 wait 30
-expect sound 100
+expect sound 103
 expect steps 16
-expect mask 0
+expect mask 1
 expect speed 5
 expect warp 64
 expect snap 1
 expect snddly 0
-expect sndrev 0
+expect sndrev 40
 expect crushb 0
 expect pan 0
-expect prm0 16
-expect prm1 64
-expect prm2 21
-expect prm3 33
-expect prm4 95
-expect prm5 112
-expect prm6 91
-expect prm7 80
+expect prm0 64
+expect prm1 6
+expect prm2 64
+expect prm3 48
+expect prm4 94
+expect prm5 0
+expect prm6 85
+expect prm7 0
 expect prm8 0
-expect prm9 0
+expect prm9 75
+expect prm10 110
+expect prm11 38
+expect prm12 25
+expect prm13 117
+expect prm14 24
+expect prm15 0
 spin ALGO 1
 wait 30
 expect sound 78
@@ -1290,9 +1205,9 @@ wait 60
 expect pat 2
 spin ALGO -7
 wait 30
-expect sound 77
+expect sound 72
 expect steps 16
-expect mask 2377
+expect mask 1153
 expect speed 5
 expect warp 64
 expect snap 1
@@ -1303,57 +1218,55 @@ expect pan 0
 expect prm0 64
 expect prm1 14
 expect prm2 64
-expect prm3 10
-expect prm4 47
+expect prm3 6
+expect prm4 33
 expect prm5 0
-expect prm6 25
+expect prm6 0
 expect prm7 0
-expect prm8 7
-expect prm9 39
-expect prm10 40
-expect prm11 38
+expect prm8 9
+expect prm9 45
+expect prm10 53
+expect prm11 0
 expect prm12 0
 expect prm13 82
 expect prm14 79
-expect prm15 0
-expect lock3 77
-expect lock11 76
-expect lock6 73
+expect prm15 6
+expect lock10 75
+expect lock7 76
 spin ALGO 1
 wait 30
-expect sound 99
+expect sound 96
 expect steps 16
-expect mask 20496
+expect mask 33024
 expect speed 5
 expect warp 64
 expect snap 1
 expect snddly 0
-expect sndrev 0
+expect sndrev 30
 expect crushb 0
 expect pan 0
 expect prm0 64
-expect prm1 58
+expect prm1 18
 expect prm2 64
-expect prm3 32
-expect prm4 14
+expect prm3 16
+expect prm4 33
 expect prm5 0
 expect prm6 0
 expect prm7 0
 expect prm8 0
 expect prm9 75
-expect prm10 24
+expect prm10 36
 expect prm11 0
-expect prm12 17
-expect prm13 41
-expect prm14 89
-expect prm15 85
-expect lock12 97
-expect lock14 86
+expect prm12 51
+expect prm13 82
+expect prm14 73
+expect prm15 64
+expect lock15 86
 spin ALGO 1
 wait 30
 expect sound 88
 expect steps 12
-expect mask 2925
+expect mask 2665
 expect speed 6
 expect warp 64
 expect snap 1
@@ -1364,77 +1277,70 @@ expect pan 0
 expect prm0 16
 expect prm1 64
 expect prm2 21
-expect prm3 90
+expect prm3 70
 expect prm4 64
 expect prm5 64
 expect prm6 78
 expect prm7 22
 expect prm8 0
 expect prm9 0
-expect lock2 90
-expect lock3 91
-expect lock6 96
-expect lock8 95
-expect lock11 90
+expect lock3 90
+expect lock6 91
+expect lock9 90
 spin ALGO 1
 wait 30
-expect sound 82
+expect sound 81
 expect steps 12
-expect mask 1193
+expect mask 545
 expect speed 3
 expect warp 64
 expect snap 1
-expect snddly 24
-expect sndrev 16
+expect snddly 18
+expect sndrev 40
 expect crushb 0
 expect pan 0
 expect prm0 64
-expect prm1 18
+expect prm1 54
 expect prm2 64
-expect prm3 16
-expect prm4 55
-expect prm5 0
+expect prm3 10
+expect prm4 66
+expect prm5 38
 expect prm6 0
-expect prm7 0
-expect prm8 14
-expect prm9 62
-expect prm10 70
+expect prm7 127
+expect prm8 0
+expect prm9 75
+expect prm10 96
 expect prm11 0
 expect prm12 0
 expect prm13 82
 expect prm14 79
 expect prm15 0
-expect lock3 82
-expect lock7 81
-expect slk0503 30
-expect slk0501 34
-expect slk1003 18
-expect slk1010 90
-expect slk0003 36
-expect slk0010 86
+expect slk0501 38
+expect slk0510 110
+expect slk0903 18
+expect slk0003 24
 spin ALGO 1
 wait 30
-expect sound 93
+expect sound 101
 expect steps 16
-expect mask 17476
+expect mask 4096
 expect speed 5
 expect warp 64
 expect snap 1
 expect snddly 0
-expect sndrev 0
+expect sndrev 36
 expect crushb 0
 expect pan 0
-expect prm0 16
+expect prm0 112
 expect prm1 64
 expect prm2 21
-expect prm3 90
+expect prm3 86
 expect prm4 32
-expect prm5 48
-expect prm6 83
-expect prm7 64
-expect prm8 38
+expect prm5 64
+expect prm6 78
+expect prm7 85
+expect prm8 0
 expect prm9 0
-expect lock10 102
 spin ALGO 1
 wait 30
 expect sound 92
@@ -1467,26 +1373,32 @@ expect lock3 91
 expect slk0501 114
 spin ALGO 1
 wait 30
-expect sound 100
+expect sound 103
 expect steps 16
-expect mask 0
+expect mask 1
 expect speed 5
 expect warp 64
 expect snap 1
 expect snddly 0
-expect sndrev 0
+expect sndrev 40
 expect crushb 0
 expect pan 0
-expect prm0 16
-expect prm1 64
-expect prm2 21
-expect prm3 33
-expect prm4 95
-expect prm5 112
-expect prm6 91
-expect prm7 80
+expect prm0 64
+expect prm1 6
+expect prm2 64
+expect prm3 48
+expect prm4 94
+expect prm5 0
+expect prm6 85
+expect prm7 0
 expect prm8 0
-expect prm9 0
+expect prm9 75
+expect prm10 110
+expect prm11 38
+expect prm12 25
+expect prm13 117
+expect prm14 24
+expect prm15 0
 spin ALGO 1
 wait 30
 expect sound 78
@@ -1528,7 +1440,7 @@ wait 60
 expect pat 3
 spin ALGO -7
 wait 30
-expect sound 77
+expect sound 72
 expect steps 16
 expect mask 0
 expect speed 5
@@ -1541,56 +1453,54 @@ expect pan 0
 expect prm0 64
 expect prm1 14
 expect prm2 64
-expect prm3 10
-expect prm4 47
+expect prm3 6
+expect prm4 33
 expect prm5 0
-expect prm6 25
+expect prm6 0
 expect prm7 0
-expect prm8 7
-expect prm9 39
-expect prm10 40
-expect prm11 38
+expect prm8 9
+expect prm9 45
+expect prm10 53
+expect prm11 0
 expect prm12 0
 expect prm13 82
 expect prm14 79
-expect prm15 0
-expect lock3 77
-expect lock11 76
+expect prm15 6
+expect lock10 75
 spin ALGO 1
 wait 30
-expect sound 99
+expect sound 96
 expect steps 16
-expect mask 4096
+expect mask 256
 expect speed 5
 expect warp 64
 expect snap 1
 expect snddly 0
-expect sndrev 0
+expect sndrev 30
 expect crushb 0
 expect pan 0
 expect prm0 64
-expect prm1 58
+expect prm1 18
 expect prm2 64
-expect prm3 32
-expect prm4 14
+expect prm3 16
+expect prm4 33
 expect prm5 0
 expect prm6 0
 expect prm7 0
 expect prm8 0
 expect prm9 75
-expect prm10 24
+expect prm10 36
 expect prm11 0
-expect prm12 17
-expect prm13 41
-expect prm14 89
-expect prm15 85
-expect lock12 97
-expect lock14 86
+expect prm12 51
+expect prm13 82
+expect prm14 73
+expect prm15 64
+expect lock15 86
 spin ALGO 1
 wait 30
 expect sound 88
 expect steps 12
-expect mask 2925
+expect mask 2665
 expect speed 6
 expect warp 64
 expect snap 1
@@ -1601,75 +1511,69 @@ expect pan 0
 expect prm0 16
 expect prm1 64
 expect prm2 21
-expect prm3 90
+expect prm3 70
 expect prm4 64
 expect prm5 64
 expect prm6 78
 expect prm7 22
 expect prm8 0
 expect prm9 0
-expect lock2 90
-expect lock3 91
-expect lock6 96
-expect lock8 95
-expect lock11 90
+expect lock3 90
+expect lock6 91
+expect lock9 90
 spin ALGO 1
 wait 30
-expect sound 82
+expect sound 81
 expect steps 12
-expect mask 1193
+expect mask 545
 expect speed 3
 expect warp 64
 expect snap 1
-expect snddly 40
-expect sndrev 54
+expect snddly 34
+expect sndrev 60
 expect crushb 0
 expect pan 0
 expect prm0 64
-expect prm1 18
+expect prm1 54
 expect prm2 64
-expect prm3 16
-expect prm4 55
-expect prm5 0
+expect prm3 10
+expect prm4 66
+expect prm5 38
 expect prm6 0
-expect prm7 0
-expect prm8 14
-expect prm9 62
-expect prm10 70
+expect prm7 127
+expect prm8 0
+expect prm9 75
+expect prm10 96
 expect prm11 0
 expect prm12 0
 expect prm13 82
 expect prm14 79
 expect prm15 0
-expect lock3 82
-expect lock7 81
-expect slk0503 30
-expect slk0501 34
-expect slk1003 18
-expect slk1010 90
+expect slk0501 38
+expect slk0510 110
+expect slk0903 18
 spin ALGO 1
 wait 30
-expect sound 93
+expect sound 101
 expect steps 16
-expect mask 17476
+expect mask 4096
 expect speed 5
 expect warp 64
 expect snap 1
 expect snddly 0
-expect sndrev 0
+expect sndrev 36
 expect crushb 0
 expect pan 0
-expect prm0 16
+expect prm0 112
 expect prm1 64
 expect prm2 21
-expect prm3 90
+expect prm3 86
 expect prm4 32
-expect prm5 48
-expect prm6 83
-expect prm7 64
-expect prm8 38
+expect prm5 64
+expect prm6 78
+expect prm7 85
+expect prm8 0
 expect prm9 0
-expect lock10 102
 spin ALGO 1
 wait 30
 expect sound 92
@@ -1700,26 +1604,32 @@ expect prm14 79
 expect prm15 0
 spin ALGO 1
 wait 30
-expect sound 100
+expect sound 103
 expect steps 16
-expect mask 256
+expect mask 1
 expect speed 5
 expect warp 64
 expect snap 1
 expect snddly 0
-expect sndrev 0
+expect sndrev 40
 expect crushb 0
 expect pan 0
-expect prm0 16
-expect prm1 64
-expect prm2 21
-expect prm3 33
-expect prm4 95
-expect prm5 112
-expect prm6 91
-expect prm7 80
+expect prm0 64
+expect prm1 6
+expect prm2 64
+expect prm3 48
+expect prm4 94
+expect prm5 0
+expect prm6 85
+expect prm7 0
 expect prm8 0
-expect prm9 0
+expect prm9 75
+expect prm10 110
+expect prm11 38
+expect prm12 25
+expect prm13 117
+expect prm14 24
+expect prm15 0
 spin ALGO 1
 wait 30
 expect sound 78
@@ -1954,69 +1864,65 @@ tap REC
 wait 40
 expect pkrec 1
 tap PLAY
-wait 3113
+wait 3317
 key w1 down 100
-wait 424
+wait 452
 key w1 up
-wait 3436
+wait 3657
 key w2 down 100
-wait 197
+wait 210
 key w2 up
-wait 1845
+wait 2931
 key w8 down 100
-wait 83
+wait 89
 key w8 up
-wait 822
-key w8 down 100
-wait 83
-key w8 up
-wait 367
+wait 391
 key w0 down 100
-wait 197
+wait 210
 key w0 up
-wait 26
+wait 28
 key w1 down 100
-wait 197
+wait 210
 key w1 up
-wait 26
-key w5 down 100
-wait 1788
-key w5 up
-wait 3208
+wait 28
+key w7 down 100
+wait 210
+key w7 up
+wait 5109
 key w15 down 100
-wait 424
+wait 452
 key w15 up
-wait 1390
+wait 1480
 key w10 down 100
-wait 424
+wait 452
 key w10 up
-wait 26
-key w6 down 100
-wait 1788
-key w6 up
-wait 935
-key w5 down 100
-wait 879
-key w5 up
-wait 26
+wait 996
+key w9 down 100
+wait 936
+key w9 up
+wait 28
+key w9 down 100
+wait 1419
+key w9 up
+wait 512
 key w8 down 100
-wait 83
+wait 89
 key w8 up
-wait 3095
+wait 3294
 key w1 down 100
-wait 197
+wait 210
 key w1 up
-wait 26
+wait 28
 key w2 down 100
-wait 197
+wait 210
 key w2 up
-wait 2754
-key w5 down 100
-wait 651
-key w5 up
-wait 26
+wait 2931
+key w9 down 100
+wait 694
+key w9 up
+wait 28
 key w4 down 100
-wait 197
+wait 210
 key w4 up
 tap PLAY
 wait 100
@@ -2033,9 +1939,6 @@ expect spk61 0
 expect spk62 4
 expect spk63 4
 expect spk64 0
-expect spk79 0
-expect spk80 256
-expect spk81 0
 expect spk87 0
 expect spk88 256
 expect spk89 0
@@ -2044,23 +1947,9 @@ expect spk92 1
 expect spk93 1
 expect spk94 2
 expect spk95 2
-expect spk96 32
-expect spk97 32
-expect spk98 32
-expect spk99 32
-expect spk100 32
-expect spk101 32
-expect spk102 32
-expect spk103 32
-expect spk104 32
-expect spk105 32
-expect spk106 32
-expect spk107 32
-expect spk108 32
-expect spk109 32
-expect spk110 32
-expect spk111 32
-expect spk112 0
+expect spk96 128
+expect spk97 128
+expect spk98 0
 expect spk139 0
 expect spk140 32768
 expect spk141 32768
@@ -2072,32 +1961,30 @@ expect spk156 1024
 expect spk157 1024
 expect spk158 1024
 expect spk159 1024
-expect spk160 64
-expect spk161 64
-expect spk162 64
-expect spk163 64
-expect spk164 64
-expect spk165 64
-expect spk166 64
-expect spk167 64
-expect spk168 64
-expect spk169 64
-expect spk170 64
-expect spk171 64
-expect spk172 64
-expect spk173 64
-expect spk174 64
-expect spk175 64
-expect spk176 0
-expect spk183 0
-expect spk184 32
-expect spk185 32
-expect spk186 32
-expect spk187 32
-expect spk188 32
-expect spk189 32
-expect spk190 32
-expect spk191 32
+expect spk160 0
+expect spk167 0
+expect spk168 512
+expect spk169 512
+expect spk170 512
+expect spk171 512
+expect spk172 512
+expect spk173 512
+expect spk174 512
+expect spk175 512
+expect spk176 512
+expect spk177 512
+expect spk178 512
+expect spk179 512
+expect spk180 512
+expect spk181 512
+expect spk182 512
+expect spk183 512
+expect spk184 512
+expect spk185 512
+expect spk186 512
+expect spk187 512
+expect spk188 0
+expect spk191 0
 expect spk192 256
 expect spk193 0
 expect spk219 0
@@ -2107,12 +1994,12 @@ expect spk222 4
 expect spk223 4
 expect spk224 0
 expect spk247 0
-expect spk248 32
-expect spk249 32
-expect spk250 32
-expect spk251 32
-expect spk252 32
-expect spk253 32
+expect spk248 512
+expect spk249 512
+expect spk250 512
+expect spk251 512
+expect spk252 512
+expect spk253 512
 expect spk254 16
 expect spk255 16
 expect spk256 0
@@ -2129,7 +2016,7 @@ tap GLO
 wait 60
 wav helix.wav
 tap PLAY
-wait 29590
+wait 31467
 tap PLAY
 wait 4000
 wavstop

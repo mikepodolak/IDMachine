@@ -227,19 +227,28 @@ static float pk_rd(uint32_t ch, float p)  /* the buffer at p (frames, wrapping),
            * (1.0f / FX_DLY_Q);
 }
 
-/* before the FX bus: THROW and WASH send the dry mix in */
+/* before the FX bus: THROW and WASH send the dry mix in. WASH (0.26: as loud as without it): the dry mix down by
+ * half as the reverb takes it, both eased over 30 ms */
+static float wash_g;
 static void punch_pre(float *l, float *r, uint32_t n)
 {
     uint32_t h = punch_held, i;
     int thr = (int)(h >> PK_THROW & 1u), wash = (int)(h >> PK_WASH & 1u);
-    if (thr || wash) {
+    float k = (float)n / (0.03f * SR), to = wash ? 1.0f : 0.0f;
+    if (thr || wash || wash_g > 0.0f) {
         for (i = 0; i < n; i++) {
-            float m = (l[i] + r[i]) * 0.5f;
+            float m = (l[i] + r[i]) * 0.5f, g = wash_g + (to - wash_g) * k * (float)i / (float)n;
             if (thr)
                 fx_snd_d[i] += m;
-            if (wash)
-                fx_snd_r[i] += m * 1.2f;
+            if (g > 0.0f) {
+                fx_snd_r[i] += m * 0.55f * g;
+                l[i] *= 1.0f - 0.5f * g;
+                r[i] *= 1.0f - 0.5f * g;
+            }
         }
+        wash_g = fm_clampf(wash_g + (to - wash_g) * k, 0.0f, 1.0f);
+        if (wash_g < 0.001f && !wash)
+            wash_g = 0.0f;
         fx_sent = 1;
     }
 }
