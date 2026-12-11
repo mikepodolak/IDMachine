@@ -34,7 +34,7 @@
 #endif
 
 #define IDM_ROLE "PULSE"
-#define IDM_VERSION "0.27 GEN"
+#define IDM_VERSION "0.27.1 GEN"
 #define NTRACK 8
 #define MAXSTEPS 16
 #define NPAT 16                          /* patterns A1 .. D4 */

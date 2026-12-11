@@ -3,7 +3,7 @@
 wait 2400
 expect songslot 9
 expect songon 1
-expect songlen 7
+expect songlen 11
 expect bpm 100
 expect pat 0
 shot firstboot.png
