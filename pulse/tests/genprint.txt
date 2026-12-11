@@ -1,0 +1,154 @@
+# 0.28: GEN printed. On the GEN page, SEL held + a pattern key: the live pattern copied there with what GEN played
+# written into its steps, GEN off there (LOCK, LENGTH, RANGE kept). HITS: the steps it played; PITCH: each step's
+# pitch; VOL: each step's level; one of the sixteen (INDEX): each step's own; onto its own pattern, the live tracks.
+wait 2400
+tap ARP
+wait 40
+spin K3 1
+spin K4 32
+spin K1 64
+wait 30
+tap PLAY
+wait 3750
+expect genplay 35209
+tap PLAY
+wait 100
+press SEL
+wait 30
+key w5 down 100
+wait 60
+key w5 up
+wait 30
+release SEL
+wait 100
+shot gen_print.png
+expect gendest 1
+expect pat 0
+press HOME
+wait 30
+key w5 down 100
+wait 60
+key w5 up
+wait 30
+release HOME
+wait 100
+expect pat 5
+expect mask 35209
+expect gendest 0
+expect genlock 127
+expect genrange 64
+press HOME
+wait 30
+key w0 down 100
+wait 60
+key w0 up
+wait 30
+release HOME
+wait 100
+expect pat 0
+expect gendest 1
+tap ARP
+wait 40
+spin K3 1
+wait 30
+expect gendest 2
+tap PLAY
+wait 2000
+tap PLAY
+wait 100
+press SEL
+wait 30
+key w6 down 100
+wait 60
+key w6 up
+wait 30
+release SEL
+wait 100
+press HOME
+wait 30
+key w6 down 100
+wait 60
+key w6 up
+wait 30
+release HOME
+wait 100
+expect pat 6
+expect gendest 0
+expect sf0 71
+expect sf40 69
+expect sf80 71
+expect sf120 69
+# GEN printed onto its own pattern: the live tracks become the print, GEN off
+tap ARP
+wait 40
+spin K3 1
+spin K3 1
+spin K3 1
+spin K3 1
+wait 30
+expect gendest 4
+spin K4 32
+wait 30
+expect genrange 127
+tap PLAY
+wait 2000
+tap PLAY
+wait 100
+press SEL
+wait 30
+key w6 down 100
+wait 60
+key w6 up
+wait 30
+release SEL
+wait 100
+expect pat 6
+expect gendest 0
+expect sf01 60
+expect sf41 86
+expect sf0 71
+# a track of sixteen: GEN on INDEX, printed as each step's own INDEX
+spin PRESET 63
+wait 60
+expect eng 1
+tap ARP
+wait 40
+spin K3 1
+spin K3 1
+spin K3 1
+spin K3 1
+spin K3 1
+spin K3 1
+spin K3 1
+spin K3 1
+wait 30
+expect gendest 8
+spin K4 -20
+wait 30
+expect genrange 87
+tap PLAY
+wait 2000
+tap PLAY
+wait 100
+press SEL
+wait 30
+key w7 down 100
+wait 60
+key w7 up
+wait 30
+release SEL
+wait 100
+press HOME
+wait 30
+key w7 down 100
+wait 60
+key w7 up
+wait 30
+release HOME
+wait 100
+expect pat 7
+expect gendest 0
+expect prm3 11
+expect slk0003 63
+expect slk0403 73
+expect slk0803 63
