@@ -1,4 +1,4 @@
-# IDMachine PULSE 0.17 (0.26: SEPTET, SPLINTER, their PUNCH tracks): the built-in songs from GLO's SONGS page: each demo loads (its tempo, its chain), and INIT
+# IDMachine PULSE 0.17 (0.26: SEPTET, SPLINTER, their PUNCH tracks; 0.26.1: GLASSHOUSE longer, with its own): the built-in songs from GLO's SONGS page: each demo loads (its tempo, its chain), and INIT
 # the plain song after them. Recorded from the firmware's own data (demo_*.wav).
 wait 2400
 tap GLO
@@ -18,13 +18,15 @@ key w0 up
 wait 150
 expect songslot 9
 expect bpm 100
-expect songlen 7
+expect songlen 11
 expect songon 1
+expect spk28 2
+expect spk160 512
 tap GLO
 wait 60
 wav demo_glasshouse.wav
 tap PLAY
-wait 40800
+wait 81600
 tap PLAY
 wait 3500
 wavstop
