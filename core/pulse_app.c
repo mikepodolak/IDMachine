@@ -34,7 +34,7 @@
 #endif
 
 #define IDM_ROLE "PULSE"
-#define IDM_VERSION "0.27.1 GEN"
+#define IDM_VERSION "0.28 GEN PRINT"
 #define NTRACK 8
 #define MAXSTEPS 16
 #define NPAT 16                          /* patterns A1 .. D4 */
@@ -816,6 +816,68 @@ static int32_t idm_gen_semis(const track_t *s, uint32_t v)   /* GEN on PITCH: a 
     static const int8_t PENT[5] = {0, 3, 5, 7, 10};
     int32_t n = (int32_t)s->gen_range * 10 / 127, d = (int32_t)v * (n + 1) / 256 - n / 2, o = d >= 0 ? d / 5 : (d - 4) / 5;
     return o * 12 + PENT[d - o * 5];
+}
+
+/* (0.28) GEN, printed: the live pattern copied to slot to, each track that GEN drives with what GEN played it last
+ * time round written into its steps (HITS: the steps it played; PITCH, VOL: each step's own; SOUND: each step's own
+ * sound; a knob or one of the sixteen: each step's own value, while a step has room), and GEN off there (its LOCK,
+ * LENGTH and RANGE kept, to turn on again). A variation to put in the song; on its own slot, GEN made permanent. */
+static uint32_t idm_gen_print(uint32_t to)
+{
+    track_t *v;
+    uint32_t t, k, q, n_gen = 0;
+    to %= NPAT;
+    v = pat[to];                         /* (written in its slot, no copy on the side: RAM is short) */
+    for (t = 0; t < NTRACK; t++) {
+        track_t *s = &v[t];
+        uint32_t gd, n;
+        *s = set.trk[t];
+        gd = s->gen_dest;
+        if (!gd)
+            continue;
+        n_gen++;
+        n = (uint32_t)clamp(s->steps, 1, MAXSTEPS);
+        if (gd == GD_HITS)
+            s->hits = (uint16_t)(gen_play[t] & idm_mask(n));
+        for (k = 0; k < n; k++) {
+            uint32_t gv = gen_v[t][k];
+            if (gd == GD_PITCH) {
+                int32_t pz = idm_sf(s, k, SF_PITCH) + idm_gen_semis(s, gv);
+                s->st[k][SF_PITCH] = (uint8_t)(64 + clamp(pz, -24, 24));
+            } else if (gd == GD_VOL) {
+                float vol = (float)idm_sf(s, k, SF_VOL) * (1.0f - (float)s->gen_range / 127.0f * (float)gv / 255.0f);
+                s->st[k][SF_VOL] = (uint8_t)clamp((int32_t)(vol + 0.5f), 0, 127);
+            } else if (gd == GD_SOUND && !s->lock[k]) {
+                uint32_t span = 1u + (uint32_t)s->gen_range * 7u / 127u, base = s->sound / FAMSIZE * FAMSIZE;
+                uint32_t snd = base + (s->sound % FAMSIZE + gv * span / 256u) % FAMSIZE;
+                if (snd != s->sound && snd < NSOUND) {
+                    s->lock[k] = (uint8_t)(snd + 1u);
+                    for (q = 0; q < 4u; q++)
+                        s->sknob[k][q] = KNOB_FREE;
+                }
+            } else if (gd >= GD_P1 && !s->lock[k]) {
+                int32_t d = ((int32_t)gv - 128) * s->gen_range / 128;
+                if (idm_eng(s)) {
+                    uint32_t pp = (gd - GD_P1) & 15u;
+                    idm_lock_set(s, k, pp, (uint32_t)clamp((int32_t)idm_ep_at(s, k, pp) + d, 0, 127));
+                } else {
+                    uint32_t kq = (gd - GD_P1) & 3u, at = s->sknob[k][kq] != KNOB_FREE ? s->sknob[k][kq] : s->knob[kq];
+                    s->sknob[k][kq] = (uint8_t)clamp((int32_t)at + d, 0, 127);
+                }
+            }
+        }
+        s->gen_dest = GD_OFF;
+    }
+    if (to == set.pat) {                 /* (its own slot: the live tracks become the print) */
+        for (t = 0; t < NTRACK; t++) {
+            v[t].level = set.trk[t].level;
+            v[t].mute = set.trk[t].mute;
+            v[t].solo = set.trk[t].solo;
+            set.trk[t] = v[t];
+        }
+    }
+    set_dirty = 1;
+    return n_gen;
 }
 
 static void idm_fire(uint32_t t, uint32_t k, float x, int32_t loop)
@@ -2766,6 +2828,11 @@ static void idm_input(void)
             ui.song_cur = (uint8_t)(c + 1u < NCHAIN ? c + 1u : c);
             set_dirty = 1;
             ui.redraw = 1;
+        } else if (ui.ctx == CTX_LFO && ui.page[CTX_LFO] == 2u && selh && w >= 0 && w < (int)NPAT) {   /* (0.28) GEN: SEL held + a pattern key, printed there */
+            char nm[3] = {(char)('A' + w / 4), (char)('1' + w % 4), 0};
+            ui.sel_used = 1;
+            app_say(idm_gen_print((uint32_t)w) ? "GEN PRINTED TO" : "NO GEN: COPIED TO", nm);
+            ui.redraw = 1;
         } else if (ui.ctx == CTX_SEQ && w >= 0) {                   /* SEQ: the white keys are the steps (on release) */
             if ((uint32_t)w < cur()->steps && ui.step_held < 0) {
                 ui.step_held = (int8_t)w;
@@ -3867,8 +3934,8 @@ static const char *const HELP[NHELP][10] = {
      "|DRIVE: INTO A SOFT CLIP", "EQ|LOW, MID, HIGH: 12 DB", "|MID FREQ: WHERE THE MID IS", "PAN|PAN, WIDTH (0%: MONO)",
      "|THE TRACK'S, PER PATTERN"},
     {"LFO 1, 2|TWO A TRACK (SELECT)", "SHAPE|SINE TRI SAWS SQUARE", "|S+H, DRIFT (SMOOTH RANDOM)",
-     "RATE|16 BARS TO 1/32, OR HZ", "DEPTH|EITHER WAY", "DEST|SOUND, ENV, EQ, PAN,", "|THE RING: WARP STEPS",
-     "|FILL SPEED (AT THE BAR)", "SEL|MODE: FREE, RETRIG, ONCE", "ARP|GEN: LOCK LENGTH DEST RANGE"},
+     "RATE|16 BARS TO 1/32, OR HZ", "DEPTH|EITHER WAY", "DEST|SOUND, ENV, EQ, PAN,", "|THE RING (AT THE BAR)",
+     "SEL|MODE: FREE, RETRIG, ONCE", "ARP|GEN: LOCK LENGTH DEST RANGE", "SEL+KEY|GEN PRINTED TO A PATTERN"},
     {"SEND|THE TRACK'S: INTO THE", "|DELAY, THE REVERB, CRUSH", "DELAY|TIME, FEEDBACK, TONE,", "|SPREAD (PING-PONG)",
      "REVERB|SIZE, DECAY, DAMP, DLY>REV", "PUNCH|HOLD WHITE KEYS: REPEATS,", "|STOP LP HP CRUSH THROW WASH",
      "|REVRS GATE OCTS WOBBL ROLL", "EDIT FX|A STEP'S OWN SENDS, PAN", "REC|PUNCH LANE (SONG MODE: SONG)"},
