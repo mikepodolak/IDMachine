@@ -34,7 +34,7 @@
 #endif
 
 #define IDM_ROLE "PULSE"
-#define IDM_VERSION "0.30 GEN CHOP"
+#define IDM_VERSION "0.31 GEN EVOLVE"
 #define NTRACK 8
 #define MAXSTEPS 16
 #define NPAT 16                          /* patterns A1 .. D4 */
@@ -82,7 +82,7 @@ enum { LS_SINE, LS_TRI, LS_SAWUP, LS_SAWDN, LS_SQUARE, LS_SH, LS_DRIFT, NSHAPE }
 enum { LM_FREE, LM_RETRIG, LM_ONCE, NLMODE };
 enum { LD_OFF, LD_K1, LD_K2, LD_K3, LD_K4, LD_PITCH, LD_VOL, LD_CHANCE, LD_CUT, LD_RES, LD_DRIVE, LD_ATTACK, LD_DECAY,
        LD_ENVF, LD_EQLO, LD_EQMID, LD_EQHI, LD_EQFREQ, LD_WARP, LD_STEPS, LD_FILL, LD_SPEED, LD_PAN, LD_WIDTH, LD_DLY, LD_REV, LD_BITS,
-       LD_RATE, LD_P1, NDEST = LD_P1 + 16 };   /* LD_P1 ..: a track's own sixteen (0.21) */
+       LD_RATE, LD_P1, LD_GLOCK = LD_P1 + 16, LD_GRANGE, NDEST };   /* LD_P1 ..: a track's own sixteen (0.21); (0.31) GEN's LOCK, RANGE */
 #define LFO_RATE_MIN (-4)
 #define LFO_RATE_MAX 15
 /* the order DEST turns through: the sound, ENV's chain, the stereo field, FX, then the ring */
@@ -91,7 +91,7 @@ static const uint8_t DEST_ORDER[NDEST] = {LD_OFF, LD_K1, LD_K2, LD_K3, LD_K4, LD
                                           LD_P1 + 11, LD_P1 + 12, LD_P1 + 13, LD_P1 + 14, LD_P1 + 15, LD_PITCH, LD_VOL, LD_CHANCE, LD_ATTACK,
                                           LD_DECAY, LD_ENVF, LD_CUT, LD_RES, LD_DRIVE, LD_EQLO, LD_EQMID, LD_EQHI,
                                           LD_EQFREQ, LD_PAN, LD_WIDTH, LD_DLY, LD_REV, LD_BITS, LD_RATE,
-                                          LD_WARP, LD_STEPS, LD_FILL, LD_SPEED};
+                                          LD_WARP, LD_STEPS, LD_FILL, LD_SPEED, LD_GLOCK, LD_GRANGE};
 static uint32_t idm_dest_pos(uint32_t d)
 {
     uint32_t i;
@@ -559,7 +559,7 @@ static int idm_dest_ok(const track_t *s, uint32_t d)   /* K1..K4 on the four kno
     uint32_t e = idm_eng(s);
     if (d >= LD_K1 && d <= LD_K4)
         return e == ENG_CLASSIC;
-    if (d >= LD_P1 && d < NDEST)
+    if (d >= LD_P1 && d < LD_P1 + 16u)
         return (int)bank_ep_used(e, d - LD_P1);
     return 1;
 }
@@ -819,16 +819,26 @@ static uint32_t idm_chop_src(uint32_t t, uint32_t c)   /* CHOP: the step played 
     len = hi - lo + 1u;
     return (lo + c % len) % n;
 }
-static uint32_t idm_order_src(const track_t *s, uint32_t base, uint32_t v, uint32_t n)   /* GEN on ORDER: v moves it */
+/* (0.31) EVOLVE: GEN's LOCK and RANGE as played, an LFO's on them or not (an LFO slow on LOCK: GEN loosens and
+ * settles by itself; on RANGE: it thins out and fills in) */
+static int32_t idm_gen_lock(uint32_t t)
 {
-    int32_t off = ((int32_t)v - 128) * (int32_t)s->gen_range * (int32_t)n / (127 * 256);
+    return clamp((int32_t)set.trk[t].gen_lock + idm_round(lfo_mod[t][LD_GLOCK] * 127.0f), 0, 127);
+}
+static int32_t idm_gen_rng(uint32_t t)
+{
+    return clamp((int32_t)set.trk[t].gen_range + idm_round(lfo_mod[t][LD_GRANGE] * 127.0f), 0, 127);
+}
+static uint32_t idm_order_src(int32_t rng, uint32_t base, uint32_t v, uint32_t n)   /* GEN on ORDER: v moves it */
+{
+    int32_t off = ((int32_t)v - 128) * rng * (int32_t)n / (127 * 256);
     return (uint32_t)(((int32_t)base + off) % (int32_t)n + (int32_t)n) % n;   /* (RANGE 127: anywhere in the ring) */
 }
 static uint32_t idm_gen_tick(uint32_t t, uint32_t k)
 {
     const track_t *s = &set.trk[t];
     uint32_t len = idm_gen_len(s), mask = (1u << len) - 1u, r = gen_reg[t] & mask, top, v;
-    int32_t lock = clamp(s->gen_lock, 0, 127);
+    int32_t lock = idm_gen_lock(t);
     top = r >> (len - 1u) & 1u;
     r = ((r << 1) | top) & mask;
     if ((idm_rand() & 0xFFFFu) < (uint32_t)(127 - lock) * 258u)   /* (0 .. half the time) */
@@ -850,24 +860,25 @@ static int idm_step_pass(uint32_t t, uint32_t k, float x, int32_t loop)   /* the
     if (s->gen_dest) {
         uint32_t v = idm_gen_tick(t, k);
         if (s->gen_dest == GD_HITS) {    /* HITS: the register's value under RANGE (doubled) plays */
-            int play = v < (uint32_t)s->gen_range * 2u + 1u && s->gen_range;
+            int32_t rg = idm_gen_rng(t);
+            int play = v < (uint32_t)rg * 2u + 1u && rg;
             gen_play[t] = (uint16_t)(play ? gen_play[t] | 1u << k : gen_play[t] & ~(1u << k));
             if (play)
                 idm_fire(t, m, x, loop);
             return play;
         }
         if (s->gen_dest == GD_ORDER)     /* (0.30) ORDER: GEN picks the step that plays here */
-            m = idm_order_src(s, m, v, n);
+            m = idm_order_src(idm_gen_rng(t), m, v, n);
     }
     if (!(trk_hitsreal[t] >> m & 1u))
         return 0;
     idm_fire(t, m, x, loop);
     return 1;
 }
-static int32_t idm_gen_semis(const track_t *s, uint32_t v)   /* GEN on PITCH: a degree of the minor pentatonic */
+static int32_t idm_gen_semis(int32_t rng, uint32_t v)   /* GEN on PITCH: a degree of the minor pentatonic */
 {
     static const int8_t PENT[5] = {0, 3, 5, 7, 10};
-    int32_t n = (int32_t)s->gen_range * 10 / 127, d = (int32_t)v * (n + 1) / 256 - n / 2, o = d >= 0 ? d / 5 : (d - 4) / 5;
+    int32_t n = rng * 10 / 127, d = (int32_t)v * (n + 1) / 256 - n / 2, o = d >= 0 ? d / 5 : (d - 4) / 5;
     return o * 12 + PENT[d - o * 5];
 }
 
@@ -897,7 +908,7 @@ static uint32_t idm_gen_print(uint32_t to)
             o = *s;
             s->hits = 0;
             for (k = 0; k < n; k++) {
-                uint32_t m = idm_order_src(&o, k, gen_v[t][k], n);
+                uint32_t m = idm_order_src(idm_gen_rng(t), k, gen_v[t][k], n);
                 s->hits |= (uint16_t)((o.hits >> m & 1u) << k);
                 memcpy(s->st[k], o.st[m], sizeof s->st[k]);
                 memcpy(s->sknob[k], o.sknob[m], sizeof s->sknob[k]);
@@ -909,13 +920,13 @@ static uint32_t idm_gen_print(uint32_t to)
         for (k = 0; k < n; k++) {
             uint32_t gv = gen_v[t][k];
             if (gd == GD_PITCH) {
-                int32_t pz = idm_sf(s, k, SF_PITCH) + idm_gen_semis(s, gv);
+                int32_t pz = idm_sf(s, k, SF_PITCH) + idm_gen_semis(idm_gen_rng(t), gv);
                 s->st[k][SF_PITCH] = (uint8_t)(64 + clamp(pz, -24, 24));
             } else if (gd == GD_VOL) {
-                float vol = (float)idm_sf(s, k, SF_VOL) * (1.0f - (float)s->gen_range / 127.0f * (float)gv / 255.0f);
+                float vol = (float)idm_sf(s, k, SF_VOL) * (1.0f - (float)idm_gen_rng(t) / 127.0f * (float)gv / 255.0f);
                 s->st[k][SF_VOL] = (uint8_t)clamp((int32_t)(vol + 0.5f), 0, 127);
             } else if (gd == GD_SOUND && !s->lock[k]) {
-                uint32_t span = 1u + (uint32_t)s->gen_range * 7u / 127u, base = s->sound / FAMSIZE * FAMSIZE;
+                uint32_t span = 1u + (uint32_t)idm_gen_rng(t) * 7u / 127u, base = s->sound / FAMSIZE * FAMSIZE;
                 uint32_t snd = base + (s->sound % FAMSIZE + gv * span / 256u) % FAMSIZE;
                 if (snd != s->sound && snd < NSOUND) {
                     s->lock[k] = (uint8_t)(snd + 1u);
@@ -923,7 +934,7 @@ static uint32_t idm_gen_print(uint32_t to)
                         s->sknob[k][q] = KNOB_FREE;
                 }
             } else if (gd >= GD_P1 && gd < GD_P1 + 16u && !s->lock[k]) {
-                int32_t d = ((int32_t)gv - 128) * s->gen_range / 128;
+                int32_t d = ((int32_t)gv - 128) * idm_gen_rng(t) / 128;
                 if (idm_eng(s)) {
                     uint32_t pp = (gd - GD_P1) & 15u;
                     idm_lock_set(s, k, pp, (uint32_t)clamp((int32_t)idm_ep_at(s, k, pp) + d, 0, 127));
@@ -987,7 +998,7 @@ static void idm_fire(uint32_t t, uint32_t k, float x, int32_t loop)
         uint32_t snd = idm_step_knobs(s, k, r->kn), q, gv = gen_v[t][k % MAXSTEPS], gd = s->gen_dest;
         int32_t note;
         if (gd == GD_SOUND && !s->lock[k % MAXSTEPS]) {   /* (0.27) GEN: another of the family's, RANGE how many */
-            uint32_t span = 1u + (uint32_t)s->gen_range * 7u / 127u, base = s->sound / FAMSIZE * FAMSIZE;
+            uint32_t span = 1u + (uint32_t)idm_gen_rng(t) * 7u / 127u, base = s->sound / FAMSIZE * FAMSIZE;
             uint32_t to = base + (s->sound % FAMSIZE + gv * span / 256u) % FAMSIZE;
             if (to != s->sound && to < NSOUND) {
                 snd = to;
@@ -998,19 +1009,19 @@ static void idm_fire(uint32_t t, uint32_t k, float x, int32_t loop)
         note = idm_step_note(s, k, snd) + (int32_t)set.tune - 12
                + (int32_t)(lfo_mod[t][LD_PITCH] * 12.0f + (lfo_mod[t][LD_PITCH] >= 0.0f ? 0.5f : -0.5f));
         if (gd == GD_PITCH)
-            note += idm_gen_semis(s, gv);
+            note += idm_gen_semis(idm_gen_rng(t), gv);
         if (gd == GD_VOL)
-            vel *= 1.0f - (float)s->gen_range / 127.0f * (float)gv / 255.0f;
+            vel *= 1.0f - (float)idm_gen_rng(t) / 127.0f * (float)gv / 255.0f;
         for (q = 0; q < 4u; q++)         /* the LFOs on the sound's knobs */
             r->kn[q] = idm_mod7(r->kn[q], lfo_mod[t][LD_K1 + q], 64.0f, 0, 127);
         if (gd >= GD_P1 && gd < GD_P1 + 4u && !idm_eng(s))   /* GEN on a knob */
-            r->kn[gd - GD_P1] = (uint8_t)clamp((int32_t)r->kn[gd - GD_P1] + ((int32_t)gv - 128) * s->gen_range / 128, 0, 127);
+            r->kn[gd - GD_P1] = (uint8_t)clamp((int32_t)r->kn[gd - GD_P1] + ((int32_t)gv - 128) * idm_gen_rng(t) / 128, 0, 127);
         r->r = ((float)idm_sf(s, k, SF_RAMP) - 64.0f) / 64.0f;
         r->isep = (uint8_t)(idm_eng(s) && snd == s->sound);
         if (r->isep) {                   /* (0.21) its own sixteen: the step's, the LFOs' */
             idm_ep_play(t, s, k, r->ep);
             if (gd >= GD_P1 && gd < GD_P1 + 16u)   /* (0.27) GEN on one of them */
-                r->ep[gd - GD_P1] = (uint8_t)clamp((int32_t)r->ep[gd - GD_P1] + ((int32_t)gv - 128) * s->gen_range / 128, 0, 127);
+                r->ep[gd - GD_P1] = (uint8_t)clamp((int32_t)r->ep[gd - GD_P1] + ((int32_t)gv - 128) * idm_gen_rng(t) / 128, 0, 127);
             bank_hit_ep(t, snd, note, vel * idm_ramp(r->r, 0, n), r->ep);
         } else
             bank_hit(t, snd, note, vel * idm_ramp(r->r, 0, n), r->kn);
@@ -4449,13 +4460,13 @@ static const char *const LFO_DEST[NDEST] = {"OFF", "K1", "K2", "K3", "K4", "PITC
                                             "DRIVE", "ATTACK", "DECAY", "ENV>F", "EQ LO", "EQ MID", "EQ HI", "EQ FRQ", "WARP",
                                             "STEPS", "FILL", "SPEED", "PAN", "WIDTH", "DLY SND",
                                             "REV SND", "BITS", "RATE", "P1", "P2", "P3", "P4", "P5", "P6", "P7",
-                                            "P8", "P9", "P10", "P11", "P12", "P13", "P14", "P15", "P16"};
+                                            "P8", "P9", "P10", "P11", "P12", "P13", "P14", "P15", "P16", "GEN LOCK", "GEN RANGE"};
 static const char *const LFO_RATE[LFO_RATE_MAX - LFO_RATE_MIN + 1] = {
     "16 BAR", "8 BAR", "4 BAR", "2 BAR", "1 BAR", "1/2", "1/4", "1/8", "1/16", "1/32",
     "0.1HZ", "0.2HZ", "0.5HZ", "1HZ", "2HZ", "3HZ", "5HZ", "8HZ", "12HZ", "20HZ"};
 static const char *idm_dest_name(const track_t *s, uint32_t d)   /* a destination, the sound's knobs by name */
 {
-    if (d >= LD_P1 && d < NDEST && bank_eng(s->sound))
+    if (d >= LD_P1 && d < LD_P1 + 16u && bank_eng(s->sound))
         return EP_NAME[bank_eng(s->sound)][d - LD_P1];
     return d >= LD_K1 && d <= LD_K4 ? bank_engine(s->sound)->knob[d - LD_K1] : LFO_DEST[d < NDEST ? d : 0];
 }
@@ -4477,7 +4488,8 @@ static void idm_gen_page(void)
     const track_t *s = cur();
     uint32_t len = s->gen_len ? s->gen_len : 8u, rl = idm_gen_len(s), r = gen_reg[set.sel], i, n = trk_steps[set.sel] ? trk_steps[set.sel] : s->steps;
     uint16_t col = trk_col(set.sel), on = s->gen_dest ? col : K_DIM;
-    const char *how = s->gen_lock >= 120u ? "LOOPS" : s->gen_lock <= 8u ? "NEW EACH TIME" : "SLIPS";
+    int32_t lk = idm_gen_lock(set.sel), rg = idm_gen_rng(set.sel);   /* (0.31: as played, EVOLVE's LFO on them) */
+    const char *how = lk >= 120 ? "LOOPS" : lk <= 8 ? "NEW EACH TIME" : "SLIPS";
     char a[4][10];
     const char *vals[4] = {a[0], a[1], a[2], a[3]};
     static const char *const NAMES[4] = {"LOCK", "LENGTH", "DEST", "RANGE"};
@@ -4527,10 +4539,10 @@ static void idm_gen_page(void)
         a[2][i] = 0;
     }
     ui_num(a[3], s->gen_range, 3);
-    v[0] = (float)s->gen_lock / 127.0f;
+    v[0] = (float)lk / 127.0f;
     v[1] = (float)(len - 2u) / 14.0f;
     v[2] = s->gen_dest ? 1.0f : 0.0f;
-    v[3] = (float)s->gen_range / 127.0f;
+    v[3] = (float)rg / 127.0f;
     idm_gauge4(NAMES, vals, v, col);
 }
 
@@ -5127,6 +5139,10 @@ int app_expect(const char *what, int *got)
         *got = gen_reg[set.sel];
     else if (!strcmp(what, "genplay"))
         *got = gen_play[set.sel];
+    else if (!strcmp(what, "genlocknow"))   /* (0.31) GEN's LOCK and RANGE as played: EVOLVE's LFO on them */
+        *got = idm_gen_lock(set.sel);
+    else if (!strcmp(what, "genrngnow"))
+        *got = idm_gen_rng(set.sel);
     else if (!strcmp(what, "chopmode"))  /* (0.30) CHOP: 0 off, 1 jumped, 2 looped; its keys; the step it played last */
         *got = chop_mode;
     else if (!strcmp(what, "chopab"))

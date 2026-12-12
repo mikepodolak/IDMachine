@@ -1,0 +1,74 @@
+# 0.31: EVOLVE. The LFOs reach GEN's LOCK and RANGE (DEST's last two, after SPEED): a slow LFO on LOCK and GEN
+# loosens and settles by itself; on RANGE, it thins out and fills in. The GEN page shows them as played.
+# (T1: GEN on HITS, LOCK 127; LFO 1 SQUARE, 1 BAR, depth -63 on GEN LOCK: 0 for half the bar, 127 for the other.)
+wait 2400
+tap ARP
+wait 40
+spin K3 1
+spin K4 32
+spin K1 64
+wait 30
+expect gendest 1
+expect genlock 127
+expect genlocknow 127
+tap LFO
+wait 40
+spin SELECT -2
+wait 40
+expect page 0
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+spin K4 1
+wait 30
+expect lfo03 44
+spin K4 1
+wait 30
+expect lfo03 45
+spin K4 -1
+wait 30
+expect lfo03 44
+spin K1 1
+spin K1 1
+spin K1 1
+spin K1 1
+spin K3 -63
+wait 30
+expect lfo00 4
+expect lfo01 0
+expect lfo02 -63
+tap PLAY
+wait 500
+expect genlocknow 0
+expect genlock 127
+wait 1000
+expect genlocknow 127
+tap ARP
+wait 60
+shot gen_evolve.png
+wait 1000
+expect genlocknow 0
