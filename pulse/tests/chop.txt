@@ -1,0 +1,66 @@
+# 0.30: CHOP and ORDER. On the GEN page, playing, the keys held chop the beat: one key, the playhead jumps to that
+# 16th (its step plays at once) and plays on; two or more, the 16ths between the outer two loop; let go, back where
+# it would have been. Stopped, the keys do nothing. GEN's DEST ORDER (after HITS): GEN picks which step plays,
+# RANGE how far from the written order; printed, the steps are written again in the order GEN played them.
+# (T1: hits on 1 5 9 13 = 4369; ORDER at LOCK 127, RANGE 64, printed: 5 13 = 4112, steps repeated or skipped.)
+wait 2400
+tap ARP
+wait 40
+expect mask 4369
+key w4 down 100
+wait 40
+expect chopmode 0
+key w4 up
+wait 40
+tap PLAY
+wait 1000
+key w4 down 100
+wait 20
+expect chopmode 1
+expect lasthit 4
+wait 560
+expect lasthit 8
+key w4 up
+wait 20
+expect chopmode 0
+key w8 down 100
+key w9 down 100
+wait 20
+expect chopmode 2
+expect chopab 809
+expect lasthit 8
+wait 600
+expect lasthit 8
+shot chop_loop.png
+key w9 up
+key w8 up
+wait 20
+expect chopmode 0
+spin K3 1
+spin K3 1
+wait 20
+expect gendest 22
+spin K1 64
+spin K4 32
+wait 2400
+tap PLAY
+wait 100
+press SEL
+wait 30
+key w5 down 100
+wait 60
+key w5 up
+wait 30
+release SEL
+wait 100
+press HOME
+wait 30
+key w5 down 100
+wait 60
+key w5 up
+wait 30
+release HOME
+wait 100
+expect pat 5
+expect gendest 0
+expect mask 4112

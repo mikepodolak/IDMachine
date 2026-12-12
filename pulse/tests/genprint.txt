@@ -50,6 +50,7 @@ expect gendest 1
 tap ARP
 wait 40
 spin K3 1
+spin K3 1
 wait 30
 expect gendest 2
 tap PLAY
@@ -85,6 +86,7 @@ spin K3 1
 spin K3 1
 spin K3 1
 spin K3 1
+spin K3 1
 wait 30
 expect gendest 4
 spin K4 32
@@ -113,6 +115,7 @@ wait 60
 expect eng 1
 tap ARP
 wait 40
+spin K3 1
 spin K3 1
 spin K3 1
 spin K3 1
