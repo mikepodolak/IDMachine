@@ -37,6 +37,7 @@ spin K2 1
 wait 30
 expect genlen 12
 spin K3 1
+spin K3 1
 wait 30
 expect gendest 2
 wait 1000
@@ -59,6 +60,7 @@ expect genlen 12
 expect genrange 64
 tap ARP
 wait 40
+spin K3 -1
 spin K3 -1
 spin K3 -1
 spin K3 -1
