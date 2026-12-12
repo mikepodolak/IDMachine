@@ -34,7 +34,7 @@
 #endif
 
 #define IDM_ROLE "PULSE"
-#define IDM_VERSION "0.31 GEN EVOLVE"
+#define IDM_VERSION "0.31.1 GEN EVOLVE"
 #define NTRACK 8
 #define MAXSTEPS 16
 #define NPAT 16                          /* patterns A1 .. D4 */
@@ -394,6 +394,7 @@ static uint32_t bar_n;                   /* bars since PLAY */
 static float bar_frac;                   /* 0..1 within the bar */
 static volatile float trk_phase[NTRACK]; /* each ring's turn now, 0..1 (the screen draws from it) */
 static volatile float trk_pulse[NTRACK]; /* each track's last hit, falling */
+static volatile float trk_peak[NTRACK];  /* (0.31.1) each track's level out of its chain (the MIXER's meters), falling */
 static volatile uint32_t trk_hits[NTRACK];
 static volatile int8_t trk_last[NTRACK]; /* the step that fired last */
 static uint8_t trk_prev[NTRACK];         /* did the track's last hit play (the PREV conditions) */
@@ -599,6 +600,23 @@ static void idm_step_free(track_t *s, uint32_t k)   /* step k's own knobs cleare
     uint32_t i;
     for (i = 0; i < 4u; i++)
         s->sknob[k % MAXSTEPS][i] = KNOB_FREE;
+}
+static void idm_step_unsound(track_t *s, uint32_t k)   /* (0.31.1) step k's own sound and knobs cleared: the track's again */
+{
+    k %= MAXSTEPS;
+    idm_step_free(s, k);
+    s->lock[k] = 0;
+    s->slp[k][0] = s->slp[k][1] = 0;
+}
+static void idm_step_wipe(track_t *s, uint32_t k)   /* (0.31.1) SEL + EDIT: everything step k has of its own gone */
+{
+    uint32_t i;
+    k %= MAXSTEPS;
+    idm_step_unsound(s, k);
+    for (i = 0; i < NSF; i++)
+        s->st[k][i] = KNOB_FREE;
+    for (i = 0; i < 4u; i++)
+        s->sfx[k][i] = 0;
 }
 
 static int idm_step_owned(const track_t *s, uint32_t k)   /* has step k knobs of its own */
@@ -1416,7 +1434,7 @@ static void idm_chain(uint32_t t, float *ol, float *or, float *sd, float *sr, ui
         }
     }
     {                                    /* one pass: both sides together, every stage that's on, into the mix */
-        float e[CHUNK], pre = 1.0f, post = 1.0f, k = 1.0f, glo = 0.0f, gmid = 0.0f, ghi = 0.0f;
+        float e[CHUNK], pre = 1.0f, post = 1.0f, k = 1.0f, glo = 0.0f, gmid = 0.0f, ghi = 0.0f, pk = 0.0f;
         svf_c_t fc = svf_coef(0.1f, 1.0f), mc = fc;
         float lo0 = c->lo[0], lo1 = c->lo[1], hi0 = c->hi[0], hi1 = c->hi[1];
         int drive = s->f_drive != 0, filt = s->f_type != 0, elo = s->eq_lo != 0, emid = s->eq_mid != 0, ehi = s->eq_hi != 0;
@@ -1545,7 +1563,11 @@ static void idm_chain(uint32_t t, float *ol, float *or, float *sd, float *sr, ui
             }
             ol[i] += x0;
             or[i] += x1;
+            x0 = fm_fabsf(x0) > fm_fabsf(x1) ? fm_fabsf(x0) : fm_fabsf(x1);
+            pk = x0 > pk ? x0 : pk;
         }
+        if (pk > trk_peak[t])
+            trk_peak[t] = pk;
         c->lo[0] = lo0;
         c->lo[1] = lo1;
         c->hi[0] = hi0;
@@ -1637,8 +1659,10 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
             punch_post(buf_l, buf_r, n, &pp);
         }
     }
-    for (i = 0; i < NTRACK; i++)
+    for (i = 0; i < NTRACK; i++) {
         trk_pulse[i] *= 0.93f;
+        trk_peak[i] *= 0.975f;           /* (a meter's fall: about 38 dB a second) */
+    }
     out_peak[0] *= 0.97f;
     out_peak[1] *= 0.97f;
     if (filt)
@@ -2984,8 +3008,14 @@ static void idm_input(void)
         if (!ui.sel_used) {
             if (ui.ctx == CTX_EDIT && ui.step_edit >= 0) {   /* EDIT on a step: this page's own values cleared */
                 uint32_t w = (uint32_t)ui.step_edit, f;
-                if (idm_sp(ui.page[CTX_EDIT]) >= 0)
-                    idm_step_free(cur(), w);
+                int knobs = idm_step_owned(cur(), w) || cur()->slp[w][0] || cur()->slp[w][1];
+                if (idm_sp(ui.page[CTX_EDIT]) >= 0) {   /* (0.31.1: its knobs; none left, then its own sound) */
+                    if (knobs) {
+                        idm_step_free(cur(), w);
+                        cur()->slp[w][0] = cur()->slp[w][1] = 0;
+                    } else
+                        idm_step_unsound(cur(), w);
+                }
                 else if (ui.page[CTX_EDIT] == EP_FX)
                     for (f = 0; f < 4u; f++)
                         cur()->sfx[w][f] = 0;
@@ -2993,7 +3023,7 @@ static void idm_input(void)
                     for (f = 0; f < 4u; f++)
                         cur()->st[w][(ui.page[CTX_EDIT] - EP_TRIG) * 4u + f] = KNOB_FREE;
                 set_dirty = 1;
-                app_say(idm_sp(ui.page[CTX_EDIT]) >= 0 ? "STEP SOUND" : ui.page[CTX_EDIT] == EP_TRIG ? "STEP TRIG"
+                app_say(idm_sp(ui.page[CTX_EDIT]) >= 0 ? (knobs ? "STEP KNOBS" : "STEP SOUND") : ui.page[CTX_EDIT] == EP_TRIG ? "STEP TRIG"
                         : ui.page[CTX_EDIT] == EP_FX ? "STEP FX" : "STEP TIME",
                         "CLEARED");
             } else if (ui.ctx == CTX_LFO && ui.page[CTX_LFO] == 2u) {   /* (0.27) GEN: SEL, a new register */
@@ -3056,6 +3086,18 @@ static void idm_input(void)
             } else
                 app_say("SAVE", "FAILED");
         } else if (k == B_HOME || k == B_SEQ || k == B_EDIT || k == B_ENV || k == B_LFO || k == B_FX) {
+            if (k == B_EDIT && selh && (ui.step_edit >= 0 || (ui.ctx == CTX_SEQ && ui.step_held >= 0))) {
+                int32_t w = ui.step_edit >= 0 ? ui.step_edit : ui.step_held;   /* (0.31.1) SEL + EDIT: the step wiped */
+                char nm[10];
+                idm_step_wipe(cur(), (uint32_t)w);
+                ui.sel_used = 1;
+                ui.step_locked = 1;      /* (its key let go doesn't toggle it) */
+                set_dirty = 1;
+                snprintf(nm, sizeof nm, "STEP %d", (int)w + 1);
+                app_say(nm, "WIPED");
+                ui.redraw = 1;
+                continue;
+            }
             if (k == B_EDIT && ui.ctx == CTX_SEQ && ui.step_held >= 0) {   /* a step held: EDIT that step's sound */
                 ui.step_edit = ui.step_held;
                 ui.step_locked = 1;      /* (its key let go doesn't toggle it) */
@@ -3375,7 +3417,9 @@ static void idm_home_clock(void)
 
 static void idm_home_mixer(void)
 {
-    uint32_t bank = set.sel / 4u, i, d;
+    static float hold[NTRACK];           /* (0.31.1) each meter's peak, held a moment, then falling */
+    static uint32_t held_at[NTRACK];
+    uint32_t bank = set.sel / 4u, i, d, now = plat_ms();
     for (i = 0; i < 4u; i++) {
         uint32_t t = bank * 4u + i;
         const track_t *s = &set.trk[t];
@@ -3386,9 +3430,24 @@ static void idm_home_mixer(void)
             ui_brackets(x - 6, 26, 52, 172, 6, K_CYAN);
         ui_text(x, 32, 1, tt, col);
         ui_text(x, 44, 1, SOUND[s->sound].name, K_MID);
-        for (d = 0; d < 14u; d++) {
-            int on = (int32_t)d * 9 < (int32_t)s->level;
-            ui_disc(x + 20, 178 - 8 * (int32_t)d, 3, on ? (idm_audible(t) ? col : K_DIM) : K_FAINT);
+        {                                /* (0.31.1) the meter: 14 dots, 36 dB (2.6 dB a dot), lit by what the track plays;
+                                          * the LEVEL as dim dots and a tick; the peak a white dot, held a second */
+            float pk = trk_peak[t], db = pk > 0.0001f ? 6.0206f * fm_log2f(pk) : -99.0f;
+            int32_t lit_n = (int32_t)((db + 36.0f) / 36.0f * 14.0f + 0.5f), lv = 0, hd;
+            if (pk >= hold[t]) {
+                hold[t] = pk;
+                held_at[t] = now;
+            } else if (now - held_at[t] > 1000u)
+                hold[t] *= 0.85f;
+            hd = hold[t] > 0.0001f ? (int32_t)((6.0206f * fm_log2f(hold[t]) + 36.0f) / 36.0f * 14.0f + 0.5f) - 1 : -1;
+            for (d = 0; d < 14u; d++) {
+                int on = (int32_t)d * 9 < (int32_t)s->level;
+                if (on)
+                    lv = (int32_t)d;
+                ui_disc(x + 20, 178 - 8 * (int32_t)d, 3,
+                        (int32_t)d < lit_n ? (d >= 12u ? K_RED : col) : (int32_t)d == hd && hd >= lit_n ? K_INK : on ? K_DIM : K_FAINT);
+            }
+            cv_rect(x + 9, 178 - 8 * lv, 5, 1, lit(i) ? K_AMBER : K_MID);   /* (the LEVEL's tick) */
         }
         ui_num(v, s->level, 3);
         ui_text_c(x + 20, 190, 1, v, lit(i) ? K_AMBER : K_INK);
@@ -5006,6 +5065,9 @@ void app_frame(void)
         idm_each_bar();
     }
     alive |= fxb.peak > 0.002f || punch_held;   /* (the FX bus ringing: its meter falls; PUNCH held) */
+    if (ui.ctx == CTX_HOME && ui.page[CTX_HOME] == HP_MIXER)   /* (0.31.1: the MIXER's meters falling) */
+        for (i = 0; i < NTRACK; i++)
+            alive |= trk_peak[i] > 0.001f;
     for (i = 0; i < NTRACK; i++)         /* (a hit fading, or an LFO moving something the screen shows) */
         alive |= trk_pulse[i] > 0.02f || (set.trk[i].lfo[0].depth && set.trk[i].lfo[0].dest)
                  || (set.trk[i].lfo[1].depth && set.trk[i].lfo[1].dest);
@@ -5139,6 +5201,8 @@ int app_expect(const char *what, int *got)
         *got = gen_reg[set.sel];
     else if (!strcmp(what, "genplay"))
         *got = gen_play[set.sel];
+    else if (!strcmp(what, "trkpk"))   /* (0.31.1) the selected track's meter, x1000 */
+        *got = (int)(trk_peak[set.sel] * 1000.0f);
     else if (!strcmp(what, "genlocknow"))   /* (0.31) GEN's LOCK and RANGE as played: EVOLVE's LFO on them */
         *got = idm_gen_lock(set.sel);
     else if (!strcmp(what, "genrngnow"))
