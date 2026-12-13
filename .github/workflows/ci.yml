@@ -41,7 +41,7 @@ jobs:
             mkdir -p out/$r
             $r/build/host/idmachine-${r}_host $r/tests/basic.txt out/$r
           done
-          for t in song steps glo trig env lfo motion steplfo fx punch pads songs demos fmlab sound16 voices steppreset punchseq punchsong gen genprint chop evolve stepwipe cut names; do   # PULSE: patterns and the song, a step's own sound, GLO, TRIG and TIME, the LFOs on the ring and PAN, the FX bus, a step's FX and PUNCH, the song slots, the built-in songs, the new engines
+          for t in song steps glo trig env lfo motion steplfo fx punch pads songs demos fmlab sound16 voices steppreset punchseq punchsong gen genprint chop evolve stepwipe cut names backup; do   # PULSE: patterns and the song, a step's own sound, GLO, TRIG and TIME, the LFOs on the ring and PAN, the FX bus, a step's FX and PUNCH, the song slots, the built-in songs, the new engines
             pulse/build/host/idmachine-pulse_host pulse/tests/$t.txt out/pulse
           done
           IDM_NO_DEMO= pulse/build/host/idmachine-pulse_host pulse/tests/firstboot.txt out/pulse   # a first start: the demo song
@@ -160,6 +160,7 @@ jobs:
             v="$(tr -d '[:space:]' < $r/VERSION)"
             python3 base/tools/make_site.py $r "release/idmachine-$r-$v.fwsc" "$v" "/tmp/site-$r"
             cp -r "/tmp/site-$r/install" "/tmp/site-$r/firmware" "_site/$r/"
+            if [ -d "/tmp/site-$r/backup" ]; then cp -r "/tmp/site-$r/backup" "_site/$r/"; fi   # (0.34: PULSE's backup page)
             cp -rn "/tmp/site-$r/fonts" "_site/" || true
           done
           ls -R _site | head -80

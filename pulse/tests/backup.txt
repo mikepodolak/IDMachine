@@ -1,0 +1,24 @@
+# 0.34: backup and restore over USB (fm1-base's device/backup.c; the site's pulse/backup/ page): the patterns, the
+# songs and the settings to a file (stopped: what isn't saved, saved first) and back; refused while playing.
+wait 2400
+tap SEQ
+wait 30
+spin K1 -4
+wait 30
+expect steps 12
+tap SAVE
+wait 100
+backup out:mine.idm
+wait 100
+spin K1 4
+wait 30
+expect steps 16
+restore out:mine.idm
+wait 300
+expect restore_rc 0
+expect steps 12
+tap PLAY
+wait 200
+restore out:mine.idm
+wait 100
+expect restore_rc 10
