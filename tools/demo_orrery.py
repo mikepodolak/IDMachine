@@ -2,7 +2,7 @@
 """IDMachine PULSE: ORRERY, the sizzle reel's song (not built into the firmware). 112 BPM, in song mode. The reel
 alternates a card (a bar, the screen hidden, a drum fill under it) with a demo (the screen, the pattern written for
 that feature), so what you hear is what is on the screen. No bell voices: BLIP leads, FOLDER for the LFOs,
-RUBBER's bass, STUTTR's glitch. tools/sizzle_orrery.py adds the tour; SEGMENTS is the reel's plan.
+RUBBER's bass, TOM's low tom (no glitch voices). tools/sizzle_orrery.py adds the tour; SEGMENTS is the reel's plan.
 
 Patterns: 0 FULL, 1 FILL A, 2 TWO TRACKS, 3 FIVE TRACKS, 4 SPEEDS, 5 6 7 ENGINES (classic, FM drum, noise),
 8 SHAPE, 9 LFOS, 10 PRESETS, 11 GEN, 12 BREAK, 13 BUILD, 14 FILL B, 15 INTRO."""
@@ -69,7 +69,7 @@ def build():
     s = Song(bpm=BPM)
     s.delay(time=7, fb=36, tone=50, spread=24)       # 1/8D
     s.reverb(size=70, decay=56, damp=90, d2r=8)
-    for t, snd in enumerate(["THUMP", "CRISP", "HATCL", "FMCHRD", "BLIP", "RUBBER", "STUTTR", "SINK"]):
+    for t, snd in enumerate(["THUMP", "CRISP", "HATCL", "FMCHRD", "BLIP", "RUBBER", "TOM", "SINK"]):
         s.sound(t, snd)
     for t in range(8):
         s.ring(t, steps=16)
@@ -106,8 +106,8 @@ def build():
     s.hits(5, [0, 3, 7, 10, 14])
     for st, p in ((7, 3), (10, -2), (14, 5)):
         s.step(5, st, pitch=p)
-    s.hits(6, [5, 13])
-    s.step(6, 13, vol=70)
+    s.hits(6, [13])                      # (the tom: one low hit before the turnaround)
+    s.step(6, 13, vol=84, pitch=-5)
     s.hits(7, [0])
 
     # ---- FILL A (1): no lead, the snare rolling into the next bar
@@ -116,17 +116,18 @@ def build():
     s.hits(1, [4, 9, 12, 13, 14, 15])
     for st, v in ((12, 70), (13, 84), (14, 98), (15, 112)):
         s.step(1, st, vol=v, ratchet=2)
-    # ---- FILL B (14): four on the floor, the glitch busier, a triplet roll at the end
+    # ---- FILL B (14): four on the floor, a tom fill, a triplet roll at the end
     from_full(s, 14)
     s.hits(4, [])
     s.hits(0, [0, 4, 8, 12])
     s.hits(1, [4, 12, 14, 15])
     s.step(1, 14, ratchet=3, vol=96)
     s.step(1, 15, ratchet=3, vol=118)
-    s.hits(6, [1, 5, 9, 13])
-    # ---- INTRO (15): the chord, the sub, the glitch
+    s.hits(6, [10, 13])
+    s.step(6, 10, vol=90)
+    # ---- INTRO (15): the chord and the sub
     from_full(s, 15)
-    only(s, (3, 6, 7))
+    only(s, (3, 7))
     s.hits(3, [0, 10])
     s.hits(7, [0, 10])
     s.step(7, 10, pitch=-4)
@@ -135,7 +136,7 @@ def build():
     only(s, (0, 7))
     from_full(s, 3)
     only(s, (0, 1, 2, 3, 7))
-    # ---- SPEEDS (4): kick at 1, ticks 6 steps at 3/2, BLIP 7 at 3/4, the glitch 5 at 1/2
+    # ---- SPEEDS (4): kick at 1, ticks 6 steps at 3/2, BLIP 7 at 3/4, TOM 5 at 1/2
     from_full(s, 4)
     only(s, (0, 2, 4, 6))
     s.hits(0, [0, 4, 8, 12])
@@ -152,8 +153,8 @@ def build():
     s.ring(6, steps=5)
     s.motion(6, speed="1/2")
     s.hits(6, [0, 3])
-    s.step(6, 0, vol=110)
-    s.step(6, 3, vol=110)
+    s.step(6, 0, vol=100, pitch=0)
+    s.step(6, 3, vol=100, pitch=0)
     # ---- ENGINES (5, 6, 7): one rhythm on T5: BLIP (classic), RUBBER (FM drum), SMEAR (noise); kick and hats under
     RH = [0, 2, 3, 6, 8, 10, 11, 14]
     PITCH = {2: 7, 3: 3, 6: 10, 10: 7, 11: 3, 14: 5}

@@ -64,9 +64,8 @@ at(d + 2, 0, *go(4, "EDIT", 0))
 # presets: SEL + PRESET on T5 every two beats, from before its first hit
 d = demo("presets")
 at(d, 0.5, "press SEL")
-for b in (d, d + 1):
-    for x in (1, 9):
-        at(b, x, "spin PRESET 1")
+for (b, x), n in zip(((d, 1), (d, 9), (d + 1, 1), (d + 1, 9)), (1, 1, 3, 3)):   # zaps, pings, tones, bodies
+    at(b, x, f"spin PRESET {n}")
 at(d + 1, 15, "release SEL")
 # GEN on T5: the page found under the card, then set up as the demo starts; locked a bar, opened over the next
 at(card("gen"), 8, *cmds(lambda: s.sel(4)), "tap ARP")
