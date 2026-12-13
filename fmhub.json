@@ -6,5 +6,6 @@
   "image": "docs/img/pulse.png",
   "color": "#ff5a3c",
   "play": "https://mikepodolak.github.io/IDMachine/pulse/",
-  "sounds": "own"
+  "sounds": "own",
+  "cheat": "https://mikepodolak.github.io/IDMachine/cheat/IDMachine_PULSE_cheatsheet.pdf"
 }

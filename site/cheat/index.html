@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>IDMachine PULSE cheatsheet</title>
+<meta name="description" content="Every control of IDMachine PULSE for the M-VAVE FM-1 on two pages: the buttons and encoders, each page's knobs, steps, patterns, songs, GEN, CHOP and PUNCH.">
+<style>
+@font-face{font-family:Archivo;src:url(../fonts/archivo.woff2) format("woff2");font-weight:100 900;font-stretch:62% 125%}
+@font-face{font-family:Silkscreen;src:url(../fonts/silkscreen.woff2) format("woff2")}
+@page{size:11in 8.5in;margin:0}
+:root{--ink:#0a1322;--mid:#4a5a72;--line:#c9d2de;--soft:#eef2f7;--coral:#e8452a}
+*{box-sizing:border-box}
+html{background:#d9dee6}
+body{margin:0;font:400 9.6pt/1.32 Archivo,system-ui,sans-serif;font-stretch:96%;color:var(--ink)}
+.sheet{width:11in;height:8.5in;margin:24px auto;background:#fff;padding:.42in .45in;display:grid;grid-template-rows:auto 1fr auto;gap:.16in;overflow:hidden;box-shadow:0 2px 18px rgb(0 0 0/.15)}
+@media print{html{background:none}.sheet{margin:0;box-shadow:none;break-after:page}}
+header{display:flex;align-items:baseline;gap:.22in;border-bottom:2px solid var(--ink);padding-bottom:.08in}
+header h1{margin:0;font:400 24pt/1 Silkscreen,monospace;letter-spacing:-.02em}
+header h1 b{color:var(--coral);font-weight:400}
+header p{margin:0;color:var(--mid);font-stretch:100%}
+header .pg{margin-left:auto;font:400 9pt Silkscreen,monospace;color:var(--mid)}
+.cols{display:grid;gap:.2in;align-content:start}
+.p1 .cols{grid-template-columns:1fr 1.85fr}
+.p1{font-size:8.7pt}
+.p1 td,.p1 th{padding:.022in .045in}
+.pages td.kn{white-space:nowrap}
+.p2 .cols{grid-template-columns:1fr 1fr 1fr}
+h2{margin:0 0 .05in;font:400 10.5pt/1.1 Silkscreen,monospace;color:var(--coral)}
+section+section{margin-top:.14in}
+table{width:100%;border-collapse:collapse}
+td,th{padding:.028in .05in;border-bottom:1px solid var(--line);vertical-align:top;text-align:left}
+th{font-weight:700;white-space:nowrap}
+tr:last-child td,tr:last-child th{border-bottom:0}
+.k{font:400 7.6pt/1.2 Silkscreen,monospace;letter-spacing:.01em;background:var(--ink);color:#fff;border-radius:3px;padding:.012in .04in;white-space:nowrap}
+.pages th{width:.62in}
+.pages td.n{width:.68in;font-weight:600}
+.pages td.kn{font:400 7.2pt/1.35 Silkscreen,monospace;color:var(--ink)}
+.pages tr.btn th{border-top:2px solid var(--ink)}
+.pages tr.first td,.pages tr.first th{border-top:2px solid var(--ink)}
+.note{color:var(--mid)}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:3px;margin:.04in 0 .06in}
+.grid span{border:1px solid var(--ink);border-radius:3px;text-align:center;font:400 7.4pt/1 Silkscreen,monospace;padding:.06in 0}
+.grid span i{display:block;font:400 6.4pt Archivo;font-style:normal;color:var(--mid);margin-top:2px}
+ul{margin:0;padding:0;list-style:none}
+li{padding:.026in 0;border-bottom:1px solid var(--line)}
+li:last-child{border-bottom:0}
+footer{display:flex;justify-content:space-between;color:var(--mid);font-size:8pt;border-top:1px solid var(--line);padding-top:.06in}
+</style>
+</head>
+<body>
+
+<div class="sheet p1">
+<header><h1>IDMachine<b>_</b>PULSE</h1><p>Cheatsheet for the M-VAVE FM-1. An IDM groovebox: eight tracks, each a ring.</p><span class="pg">0.37 · 1/2</span></header>
+<div class="cols">
+<div>
+<section>
+<h2>Encoders, the same everywhere</h2>
+<table>
+<tr><th><span class="k">SELECT</span></th><td>Turns the page</td></tr>
+<tr><th><span class="k">ALGO</span></th><td>Picks the track (T1–T8)</td></tr>
+<tr><th><span class="k">PRESET</span></th><td>Picks its sound. With <span class="k">SEL</span>: a family at a time</td></tr>
+<tr><th><span class="k">K1–K4</span></th><td>Whatever the page shows</td></tr>
+</table>
+</section>
+<section>
+<h2>Buttons</h2>
+<table>
+<tr><th><span class="k">HOME</span></th><td>The whole machine</td></tr>
+<tr><th><span class="k">SEQ</span></th><td>The track's pattern</td></tr>
+<tr><th><span class="k">EDIT</span></th><td>The track's sound. <span class="k">SEL</span> here solos the track</td></tr>
+<tr><th><span class="k">ENV</span></th><td>Envelope, filter, EQ, pan</td></tr>
+<tr><th><span class="k">LFO</span></th><td>Two LFOs per track, then GEN</td></tr>
+<tr><th><span class="k">ARP</span></th><td>Straight to GEN</td></tr>
+<tr><th><span class="k">FX</span></th><td>Sends, delay, reverb, PUNCH</td></tr>
+<tr><th><span class="k">GLO</span></th><td>Songs, MIDI, audio, CPU, user sounds, help</td></tr>
+<tr><th><span class="k">PLAY</span></th><td>Start, stop</td></tr>
+<tr><th><span class="k">REC</span></th><td>Records PUNCH (in song mode, over the song)</td></tr>
+<tr><th><span class="k">SAVE</span></th><td>Keeps everything. With <span class="k">SEL</span>: the sound, as a user sound</td></tr>
+<tr><th><span class="k">OCT-</span> <span class="k">OCT+</span></th><td>Undo, redo the last edit</td></tr>
+</table>
+</section>
+<section>
+<h2>Patterns</h2>
+<table>
+<tr><th>Hold <span class="k">HOME</span> + key</th><td>That pattern next (A1–D4), at the bar's end</td></tr>
+<tr><th><span class="k">SEL</span>+<span class="k">HOME</span> + key</th><td>Copies this pattern there</td></tr>
+<tr><th>Top right</th><td>A1 playing; A1&gt;B2: B2 next</td></tr>
+</table>
+</section>
+<section>
+<h2>Kept per pattern</h2>
+<p style="margin:0">Everything on a track, except its level, mute and solo: those are the same in every pattern.</p>
+</section>
+</div>
+
+<div>
+<section>
+<h2>Every page, and its K1 · K2 · K3 · K4</h2>
+<table class="pages">
+<tr class="first"><th rowspan="5"><span class="k">HOME</span></th><td class="n">Orbits</td><td class="kn">DENSITY · GROOVE · MUTATE · FILTER</td><td>The whole song. Keys play the track</td></tr>
+<tr><td class="n">Clock</td><td class="kn">TEMPO · SWING · TUNE · VOLUME</td><td></td></tr>
+<tr><td class="n">Mixer</td><td class="kn">FOUR TRACKS' LEVELS</td><td>Keys mute, <span class="k">SEL</span>+key solos. Meters live</td></tr>
+<tr><td class="n">Chance</td><td class="kn">DEPTH · WHAT · WHO · DRIFT</td><td>A key rolls, <span class="k">SEL</span> undoes</td></tr>
+<tr><td class="n">Song</td><td class="kn">CURSOR · PATTERN · REPEATS · LENGTH</td><td>See page 2</td></tr>
+<tr class="btn"><th rowspan="2"><span class="k">SEQ</span></th><td class="n">Pattern</td><td class="kn">STEPS · FILL · ROTATE · WARP</td><td>White keys are the steps</td></tr>
+<tr><td class="n">Motion</td><td class="kn">SPEED · TURN · CHANCE · SNAP</td><td>Speed from 1/4 to 4 turns a bar</td></tr>
+<tr class="btn"><th rowspan="4"><span class="k">EDIT</span></th><td class="n">Sound</td><td class="kn">THE ENGINE'S FOUR KNOBS</td><td>FM DRUM: 3 more pages, 16 in all</td></tr>
+<tr><td class="n">Trig</td><td class="kn">PITCH · VOLUME · CHANCE · RATCHET</td><td>A key sets the pitch</td></tr>
+<tr><td class="n">Time</td><td class="kn">CONDITION · OFFSET · TRIGGER · RAMP</td><td>TRIGGER: CUT T1–T8 chokes a track</td></tr>
+<tr><td class="n">FX</td><td class="kn">DLY SND · REV SND · PAN · BITS</td><td></td></tr>
+<tr class="btn"><th rowspan="4"><span class="k">ENV</span></th><td class="n">Amp</td><td class="kn">ATTACK · HOLD · DECAY · ENV&gt;FILT</td><td>Decay off: the sound's own</td></tr>
+<tr><td class="n">Filter</td><td class="kn">TYPE · CUTOFF · RESO · DRIVE</td><td>Off, LP, HP, BP</td></tr>
+<tr><td class="n">EQ</td><td class="kn">LOW · MID · HIGH · MID FREQ</td><td>±12 dB; all at 0 is off</td></tr>
+<tr><td class="n">Pan</td><td class="kn">PAN · WIDTH</td><td></td></tr>
+<tr class="btn"><th rowspan="2"><span class="k">LFO</span></th><td class="n">LFO 1, 2</td><td class="kn">SHAPE · RATE · DEPTH · DEST</td><td><span class="k">SEL</span>: free, retrig, once</td></tr>
+<tr><td class="n">GEN</td><td class="kn">LOCK · LENGTH · DEST · RANGE</td><td>See page 2</td></tr>
+<tr class="btn"><th rowspan="4"><span class="k">FX</span></th><td class="n">Send</td><td class="kn">DELAY · REVERB · BITS · RATE</td><td>The track's sends and crush</td></tr>
+<tr><td class="n">Delay</td><td class="kn">TIME · FEEDBACK · TONE · SPREAD</td><td></td></tr>
+<tr><td class="n">Reverb</td><td class="kn">SIZE · DECAY · DAMP · DLY&gt;REV</td><td></td></tr>
+<tr><td class="n">Punch</td><td class="kn">SWEEP · RESO · CRUSH · THROW FB</td><td>See page 2</td></tr>
+<tr class="btn"><th rowspan="4"><span class="k">GLO</span></th><td class="n">Songs</td><td class="kn">K2 ROLLS A NAME · K3 K4 SPELL</td><td>Keys 1–3: load, save, clear</td></tr>
+<tr><td class="n">MIDI</td><td class="kn">CLOCK · NOTE IN · NOTE OUT · PUNCH IN</td><td>Clock off, out or in</td></tr>
+<tr><td class="n">CPU</td><td class="kn">—</td><td>Each track's cost, worst moment held</td></tr>
+<tr><td class="n">User</td><td class="kn">K1 SLOT · K3 K4 SPELL</td><td>Keys 1–3: load, keep, clear</td></tr>
+</table>
+</section>
+</div>
+</div>
+<footer><span>mikepodolak.github.io/IDMachine</span><span>Help is on the instrument too: GLO, then SELECT past the last page.</span></footer>
+</div>
+
+<div class="sheet p2">
+<header><h1>IDMachine<b>_</b>PULSE</h1><p>Steps, songs, GEN, CHOP and PUNCH.</p><span class="pg">0.37 · 2/2</span></header>
+<div class="cols">
+<div>
+<section>
+<h2>Steps (in SEQ)</h2>
+<table>
+<tr><th>Key</th><td>Toggles a step</td></tr>
+<tr><th>Hold key + <span class="k">PRESET</span></th><td>Locks that step to another sound (turn back to clear)</td></tr>
+<tr><th>Hold key + <span class="k">EDIT</span></th><td>Edits that step alone: its own Sound, Trig, Time and FX</td></tr>
+<tr><th>…then <span class="k">SEL</span></th><td>Clears its knobs; again, its sound lock. <span class="k">SEL</span>+<span class="k">EDIT</span> wipes it</td></tr>
+<tr><th>Hold key + key</th><td>Copies the step there</td></tr>
+<tr><th><span class="k">SEL</span> + key</th><td>Pastes the step held last</td></tr>
+<tr><th>Ring, dot</th><td>A ringed step plays another sound; a dot has its own settings</td></tr>
+</table>
+</section>
+<section>
+<h2>Sounds</h2>
+<table>
+<tr><th>104 presets</th><td>13 families of 8, from three engines: classic voices, FM DRUM, NOISE2. Every one editable</td></tr>
+<tr><th>User</th><td>32 slots between GRAINS and KICKS. <span class="k">SEL</span>+<span class="k">SAVE</span> keeps a sound; name it in GLO User</td></tr>
+</table>
+</section>
+<section>
+<h2>LFO destinations</h2>
+<p style="margin:0">The sound's knobs (FM DRUM: all 16), pitch, volume, chance, cutoff, reso, drive, attack, decay, ENV&gt;F, the EQ, warp, the ring's steps, fill and speed, pan, width, the sends, bits, rate, GEN's lock and range. Rate: 16 bars to 1/32, or Hz.</p>
+</section>
+</div>
+
+<div>
+<section>
+<h2>Songs (HOME, last page)</h2>
+<table>
+<tr><th>Key</th><td>Writes that pattern at the cursor</td></tr>
+<tr><th><span class="k">SEL</span> + key</th><td>Inserts it at the cursor</td></tr>
+<tr><th>K1 · K2</th><td>Cursor, pattern</td></tr>
+<tr><th>K3 · K4</th><td>Repeats, length (up to 32 entries)</td></tr>
+<tr><th><span class="k">SEL</span>+K4</th><td>Right copies, left cuts</td></tr>
+<tr><th><span class="k">SEL</span></th><td>Song mode on, off</td></tr>
+<tr><th><span class="k">PLAY</span></th><td>Runs the chain, looped; from the cursor on this page</td></tr>
+</table>
+</section>
+<section>
+<h2>GEN (LFO, page 3, or ARP)</h2>
+<table>
+<tr><th>LOCK</th><td>127 loops what it wrote; 0 is new each time; between, it slips</td></tr>
+<tr><th>LENGTH</th><td>The register, 2–16 steps</td></tr>
+<tr><th>DEST</th><td>Hits, order (GEN picks the step), pitch, sound, volume, or a sound knob</td></tr>
+<tr><th>RANGE</th><td>How far it reaches</td></tr>
+<tr><th><span class="k">SEL</span> + key</th><td>Prints what GEN plays to that pattern</td></tr>
+</table>
+</section>
+<section>
+<h2>CHOP (GEN page, playing)</h2>
+<table>
+<tr><th>Hold 1 key</th><td>Jumps the beat there, plays on from it</td></tr>
+<tr><th>Hold 2+</th><td>Loops between the outer two</td></tr>
+<tr><th>Let go</th><td>Back in time, as if nothing happened</td></tr>
+</table>
+</section>
+</div>
+
+<div>
+<section>
+<h2>PUNCH (FX, page 4)</h2>
+<p style="margin:0 0 .02in">Hold the white keys.</p>
+<div class="grid">
+<span>1/8<i>repeat</i></span><span>1/16<i>repeat</i></span><span>1/32<i>repeat</i></span><span>1/64<i>repeat</i></span>
+<span>STOP<i>tape stop</i></span><span>LP<i>sweep</i></span><span>HP<i>sweep</i></span><span>CRUSH<i>bits</i></span>
+<span>THROW<i>into the delay</i></span><span>WASH<i>into the reverb</i></span><span>REVRS<i>last 1/8 back</i></span><span>GATE<i>1/16 gate</i></span>
+<span>OCT DN<i>half speed</i></span><span>OCT UP<i>double speed</i></span><span>WOBBL<i>LP each 1/8</i></span><span>ROLL<i>1/8 to 1/64</i></span>
+</div>
+<table>
+<tr><th>Several at once</th><td>They stack</td></tr>
+<tr><th><span class="k">REC</span></th><td>Records them into the pattern's lane; in song mode, over the whole song</td></tr>
+<tr><th>MIDI</th><td>PUNCH IN (GLO MIDI) plays them from pads</td></tr>
+</table>
+</section>
+<section>
+<h2>MIDI and USB</h2>
+<table>
+<tr><th>Clock</th><td>Out, or in from another box</td></tr>
+<tr><th>Notes</th><td>In plays the tracks; out sends each track's hits</td></tr>
+<tr><th>USB audio</th><td>The FM-1's output, straight into a computer</td></tr>
+<tr><th>Backup</th><td>Patterns, songs, settings and user sounds, from the browser: mikepodolak.github.io/IDMachine/pulse/backup/</td></tr>
+</table>
+</section>
+</div>
+</div>
+<footer><span>Free and open source · github.com/mikepodolak/IDMachine</span><span>CPU spikes? GLO, CPU shows which track and setting.</span></footer>
+</div>
+
+</body>
+</html>
