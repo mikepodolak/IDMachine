@@ -34,7 +34,7 @@
 #endif
 
 #define IDM_ROLE "PULSE"
-#define IDM_VERSION "0.31.1 GEN EVOLVE"
+#define IDM_VERSION "0.31.2 GEN EVOLVE"
 #define NTRACK 8
 #define MAXSTEPS 16
 #define NPAT 16                          /* patterns A1 .. D4 */
@@ -3088,12 +3088,16 @@ static void idm_input(void)
         } else if (k == B_HOME || k == B_SEQ || k == B_EDIT || k == B_ENV || k == B_LFO || k == B_FX) {
             if (k == B_EDIT && selh && (ui.step_edit >= 0 || (ui.ctx == CTX_SEQ && ui.step_held >= 0))) {
                 int32_t w = ui.step_edit >= 0 ? ui.step_edit : ui.step_held;   /* (0.31.1) SEL + EDIT: the step wiped */
-                char nm[10];
+                char nm[8] = {'S', 'T', 'E', 'P', ' ', 0, 0, 0};
                 idm_step_wipe(cur(), (uint32_t)w);
                 ui.sel_used = 1;
                 ui.step_locked = 1;      /* (its key let go doesn't toggle it) */
                 set_dirty = 1;
-                snprintf(nm, sizeof nm, "STEP %d", (int)w + 1);
+                if (w >= 9) {            /* (no snprintf on the FM-1) */
+                    nm[5] = '1';
+                    nm[6] = (char)('0' + (w + 1) % 10);
+                } else
+                    nm[5] = (char)('1' + w);
                 app_say(nm, "WIPED");
                 ui.redraw = 1;
                 continue;
