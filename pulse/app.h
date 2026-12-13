@@ -36,6 +36,21 @@ enum { OBJ_SETTINGS, OBJ_PANEL, OBJ_V08_A, OBJ_V08_B, OBJ_V08_C, OBJ_V08_D,   /*
 #define APP_STORE_POOL_OBJ0 OBJ_SONG_0
 #define APP_STORE_POOL_OBJN (NSONG * SONG_PARTS)
 
+/* (0.34) backup and restore over USB (fm1.toml backup = true; the site's pulse/backup/ page): everything a song is
+ * made of, in this order: the settings, the song's PUNCH track, the 16 patterns, the 8 song slots' parts */
+#define APP_BACKUP_OBJS {OBJ_SETTINGS, OBJ_SPK,\
+                         OBJ_PAT_0 + 0, OBJ_PAT_0 + 1, OBJ_PAT_0 + 2, OBJ_PAT_0 + 3, OBJ_PAT_0 + 4, OBJ_PAT_0 + 5, OBJ_PAT_0 + 6, OBJ_PAT_0 + 7,\
+                         OBJ_PAT_0 + 8, OBJ_PAT_0 + 9, OBJ_PAT_0 + 10, OBJ_PAT_0 + 11, OBJ_PAT_0 + 12, OBJ_PAT_0 + 13, OBJ_PAT_0 + 14, OBJ_PAT_0 + 15,\
+                         OBJ_SONG_0 + 0, OBJ_SONG_0 + 1, OBJ_SONG_0 + 2, OBJ_SONG_0 + 3, OBJ_SONG_0 + 4, OBJ_SONG_0 + 5, OBJ_SONG_0 + 6, OBJ_SONG_0 + 7, OBJ_SONG_0 + 8, OBJ_SONG_0 + 9, OBJ_SONG_0 + 10, OBJ_SONG_0 + 11,\
+                         OBJ_SONG_0 + 12, OBJ_SONG_0 + 13, OBJ_SONG_0 + 14, OBJ_SONG_0 + 15, OBJ_SONG_0 + 16, OBJ_SONG_0 + 17, OBJ_SONG_0 + 18, OBJ_SONG_0 + 19, OBJ_SONG_0 + 20, OBJ_SONG_0 + 21, OBJ_SONG_0 + 22, OBJ_SONG_0 + 23}
+#define APP_BACKUP_MAGIC 0x504D4449u      /* "IDMP" */
+#define APP_BACKUP_VERSION 1
+#define APP_BACKUP_WHAT "replaces all songs"
+int app_backup_playing(void);           /* (the hooks, declared: the device's backup.c calls them first) */
+void app_backup_flush(void);
+void app_backup_hold(int on);
+void app_backup_restored(void);
+
 void app_init(void);
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12);
 void app_panic(void);

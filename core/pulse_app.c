@@ -34,7 +34,7 @@
 #endif
 
 #define IDM_ROLE "PULSE"
-#define IDM_VERSION "0.33 CUT, NAMES"
+#define IDM_VERSION "0.34 BACKUP"
 #define NTRACK 8
 #define MAXSTEPS 16
 #define NPAT 16                          /* patterns A1 .. D4 */
@@ -395,6 +395,8 @@ static float bar_frac;                   /* 0..1 within the bar */
 static volatile float trk_phase[NTRACK]; /* each ring's turn now, 0..1 (the screen draws from it) */
 static volatile float trk_pulse[NTRACK]; /* each track's last hit, falling */
 static volatile float trk_peak[NTRACK];  /* (0.31.1) each track's level out of its chain (the MIXER's meters), falling */
+static uint16_t cpu_hits;                /* (0.34, the CPU page) hits fired this block */
+static uint8_t cpu_bar;                  /* (0.34) a bar turned this block (2: and the pattern changed) */
 static volatile uint32_t trk_hits[NTRACK];
 static volatile int8_t trk_last[NTRACK]; /* the step that fired last */
 static uint8_t trk_prev[NTRACK];         /* did the track's last hit play (the PREV conditions) */
@@ -983,6 +985,7 @@ static void idm_fire(uint32_t t, uint32_t k, float x, int32_t loop)
     uint32_t chance = idm_mod7(idm_sf(s, k, SF_CHANCE), lfo_mod[t][LD_CHANCE], 127.0f, 0, 127), n, trg;
     int go = idm_cond(t, (uint32_t)idm_sf(s, k, SF_COND), loop)
              && !(chance < 127u && (idm_rand() & 127u) >= chance) && !(set.density < 127u && (idm_rand() & 127u) >= set.density);
+    cpu_hits++;                          /* (0.34: the CPU page counts them) */
     trk_prev[t] = (uint8_t)go;           /* CONDITION, CHANCE and DENSITY: 127 always plays */
     if (!go)
         return;
@@ -1176,6 +1179,7 @@ static int32_t idm_song16(float frac)    /* the song's 16th now (-1: not in song
 /* a bar's end (audio interrupt): the song moves on, or a queued pattern comes in */
 static void idm_bar_turn(void)
 {
+    uint8_t was = set.pat;
     if (set.song_on && set.song_len) {
         if (!song_started) {
             song_started = 1;
@@ -1192,6 +1196,7 @@ static void idm_bar_turn(void)
         idm_load_pattern((uint32_t)pat_next);
         pat_next = -1;
     }
+    cpu_bar = (uint8_t)(set.pat != was ? 2u : 1u);   /* (0.34: the CPU page's worst moment says so) */
 }
 
 static uint32_t idm_sum(const void *p, uint32_t n)   /* FNV-1a: has this half changed since it was saved */
@@ -1203,10 +1208,13 @@ static uint32_t idm_sum(const void *p, uint32_t n)   /* FNV-1a: has this half ch
     return h;
 }
 
+static volatile uint8_t backup_hold;     /* (0.34) a backup streaming: no saving meanwhile */
 static int idm_save_all(void)            /* SAVE: the settings, and each bank of patterns that changed */
 {
     uint32_t i, sz = sizeof pat / NBANK;
     int r;
+    if (backup_hold)
+        return 1;
     for (i = 0; i < NTRACK; i++) {
         pat[set.pat][i] = set.trk[i];
         set.mix_level[i] = set.trk[i].level;
@@ -1583,9 +1591,11 @@ static void idm_chain(uint32_t t, float *ol, float *or, float *sd, float *sr, ui
  * cpu_avg: each track's (its voices, its chain), the FX bus's, the rest's, smoothed; cpu_spk: the worst block lately,
  * each track's share of it then (held 4 s, then the next worst takes its place) */
 #define CPU_BUDGET ((float)APP_BLOCK / 44100.0f * 1e6f * (float)PLAT_TICKS_PER_US)
-enum { CPU_FX = NTRACK, CPU_REST, NCPU };
+enum { CPU_FX = NTRACK, CPU_CLOCK, CPU_LFO, CPU_REST, NCPU };   /* (0.34: the clock and the LFOs apart from the mix) */
 static float cpu_avg_v[NTRACK], cpu_avg_c[NTRACK], cpu_avg[NCPU], cpu_tot, cpu_spk[NCPU], cpu_spk_v[NTRACK], cpu_spk_tot;
-static uint32_t cpu_spk_at, cpu_chain[NTRACK], cpu_fx;
+static uint32_t cpu_spk_at, cpu_chain[NTRACK], cpu_fx, cpu_clock, cpu_lfo;
+static uint16_t cpu_spk_hits, cpu_spk_voices;   /* (0.34) the worst block's hits, and its voices at its end */
+static uint8_t cpu_spk_bar;
 static void idm_cpu_block(uint32_t t0)   /* the block's end: its costs into the monitor */
 {
     float tot = (float)(plat_ticks24() - t0) / CPU_BUDGET * 100.0f, sum = 0.0f, v[NCPU], vv[NTRACK];
@@ -1601,7 +1611,9 @@ static void idm_cpu_block(uint32_t t0)   /* the block's end: its costs into the 
         cpu_chain[t] = 0;
     }
     v[CPU_FX] = (float)cpu_fx / CPU_BUDGET * 100.0f;
-    v[CPU_REST] = fm_maxf(tot - sum - v[CPU_FX], 0.0f);
+    v[CPU_CLOCK] = (float)cpu_clock / CPU_BUDGET * 100.0f;
+    v[CPU_LFO] = (float)cpu_lfo / CPU_BUDGET * 100.0f;
+    v[CPU_REST] = fm_maxf(tot - sum - v[CPU_FX] - v[CPU_CLOCK] - v[CPU_LFO], 0.0f);
     for (t = 0; t < NCPU; t++)
         cpu_avg[t] += (v[t] - cpu_avg[t]) * 0.02f;
     cpu_tot += (tot - cpu_tot) * 0.02f;
@@ -1612,9 +1624,14 @@ static void idm_cpu_block(uint32_t t0)   /* the block's end: its costs into the 
             cpu_spk[t] = v[t];
         for (t = 0; t < NTRACK; t++)
             cpu_spk_v[t] = vv[t];
+        cpu_spk_hits = cpu_hits;
+        cpu_spk_bar = cpu_bar;
+        cpu_spk_voices = (uint16_t)bank_voices();
     }
     dsp_cost[DSP_NBUS] = 0;
-    cpu_fx = 0;
+    cpu_fx = cpu_clock = cpu_lfo = 0;
+    cpu_hits = 0;
+    cpu_bar = 0;
 }
 
 static float lim_g = 1.0f;               /* the master limiter's gain now */
@@ -1647,6 +1664,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     }
     for (c = 0; c < n; c += CHUNK) {     /* the clock and the voices, a chunk at a time: hits land within 0.7 ms */
         uint32_t m = n - c < CHUNK ? n - c : CHUNK, b, j;
+        cpu_u = plat_ticks24();
         for (b = 0; b < NTRACK; b++) {   /* the LFOs, once a chunk */
             if (set.trk[b].lfo[0].depth || set.trk[b].lfo[1].depth) {
                 idm_lfo_step(b, 0, m);
@@ -1656,8 +1674,11 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
             if (!playing)
                 idm_seq_idle(b);
         }
+        cpu_lfo += plat_ticks24() - cpu_u;
+        cpu_u = plat_ticks24();
         if (playing)
             idm_clock_chunk(m);
+        cpu_clock += plat_ticks24() - cpu_u;
         for (b = 0; b < DSP_NBUS; b++) { /* each track's bus, then its chain into the mix */
             for (j = 0; j < m; j++)
                 tb_l[b][j] = tb_r[b][j] = 0.0f;
@@ -1811,6 +1832,19 @@ void app_init(void)
         set.pk_crush = 80;
         set.pk_throw = 100;
     }
+}
+/* (0.34) backup and restore over USB (fm1-base's device/backup.c; the site's pulse/backup/ page) */
+int app_backup_playing(void) { return playing != 0; }   /* (no restore while playing: STOP FIRST) */
+void app_backup_flush(void)              /* a backup starts: what isn't saved yet, saved */
+{
+    if (idm_save_all() == 0)
+        set_dirty = 0;
+}
+void app_backup_hold(int on) { backup_hold = (uint8_t)(on != 0); }
+void app_backup_restored(void)           /* everything from the flash again */
+{
+    app_init();
+    set_dirty = 0;
 }
 static int idm_song_load(int slot);
 static void idm_init(void)
@@ -5020,7 +5054,7 @@ static void idm_glo_cpu(void)            /* (0.32) CPU: who spends the render's 
     ui_num(a, (int32_t)plat_xruns(), 1);
     ui_text_r(232, 36, 2, a, plat_xruns() ? K_RED : K_INK);
     for (t = 0; t < NCPU; t++) {         /* a row each: its share now (voices solid, its chain dim), the worst's a tick */
-        int32_t y = 62 + 15 * (int32_t)t, wv, wc, ws;
+        int32_t y = 58 + 13 * (int32_t)t, wv, wc, ws;
         uint16_t col = t < NTRACK ? trk_col(t) : K_MID;
         float av = t < NTRACK ? cpu_avg_v[t] : cpu_avg[t], ac = t < NTRACK ? cpu_avg_c[t] : 0.0f;
         if (t < NTRACK) {
@@ -5028,7 +5062,7 @@ static void idm_glo_cpu(void)            /* (0.32) CPU: who spends the render's 
             ui_text(8, y, 1, tn, col);
             ui_text(26, y, 1, SOUND[set.trk[t].sound].name, idm_audible(t) ? K_MID : K_FAINT);
         } else
-            ui_text(8, y, 1, t == CPU_FX ? "FX BUS" : "CLOCK, MIX", K_MID);
+            ui_text(8, y, 1, t == CPU_FX ? "FX BUS" : t == CPU_CLOCK ? "CLOCK, HITS" : t == CPU_LFO ? "LFOS" : "MIX, OTHER", K_MID);
         cv_rect(84, y + 2, 112, 3, K_FAINT);
         wv = (int32_t)(fm_minf(av, 40.0f) * 2.8f);
         wc = (int32_t)(fm_minf(av + ac, 40.0f) * 2.8f) - wv;
@@ -5044,7 +5078,12 @@ static void idm_glo_cpu(void)            /* (0.32) CPU: who spends the render's 
             top = t;
     }
     if (spk > 1.0f) {                    /* the worst moment's biggest share, and what in it */
-        const char *who = top == CPU_FX ? "THE FX BUS" : top == CPU_REST ? "CLOCK, MIX" : SOUND[set.trk[top].sound].name;
+        const char *who = top == CPU_FX ? "THE FX BUS" : top == CPU_CLOCK ? "THE CLOCK" : top == CPU_LFO ? "THE LFOS"
+                        : top == CPU_REST ? "MIX, OTHER" : SOUND[set.trk[top].sound].name;
+        char ctx[40], nb[6];
+        uint32_t c = 0, q;                 /* (0.34) what was happening then: a pattern change, the hits, the voices */
+        const char *bits[3];
+        bits[0] = cpu_spk_bar == 2u ? "NEW PATTERN, " : cpu_spk_bar ? "BAR TURN, " : "";
         const char *what = "";
         if (top < NTRACK) {
             const track_t *s = &set.trk[top];
@@ -5060,8 +5099,24 @@ static void idm_glo_cpu(void)            /* (0.32) CPU: who spends the render's 
         why[j] = 0;
         ui_text(8, 216, 1, "WORST:", K_DIM);
         ui_text(50, 216, 1, why, K_AMBER);
+        for (q = 0; bits[0][q]; q++)
+            ctx[c++] = bits[0][q];
+        ui_num(nb, cpu_spk_hits, 1);
+        bits[1] = nb;
+        for (q = 0; bits[1][q]; q++)
+            ctx[c++] = bits[1][q];
+        bits[2] = " HITS, ";
+        for (q = 0; bits[2][q]; q++)
+            ctx[c++] = bits[2][q];
+        ui_num(nb, cpu_spk_voices, 1);
+        for (q = 0; nb[q]; q++)
+            ctx[c++] = nb[q];
+        bits[2] = " VOICES";
+        for (q = 0; bits[2][q] && c < sizeof ctx - 1u; q++)
+            ctx[c++] = bits[2][q];
+        ctx[c] = 0;
+        ui_text(50, 228, 1, ctx, K_MID);   /* (0.34: what the worst moment had going on) */
     }
-    ui_text(8, 228, 1, "BARS: VOICES + CHAIN; TICK: WORST", K_FAINT);
 }
 
 static void idm_glo_about(void)
