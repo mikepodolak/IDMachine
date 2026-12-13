@@ -7,5 +7,6 @@
   "color": "#ff5a3c",
   "play": "https://mikepodolak.github.io/IDMachine/pulse/",
   "sounds": "own",
-  "cheat": "https://mikepodolak.github.io/IDMachine/cheat/IDMachine_PULSE_cheatsheet.pdf"
+  "cheat": "https://mikepodolak.github.io/IDMachine/cheat/IDMachine_PULSE_cheatsheet.pdf",
+  "verify": "hub-e05bfff1"
 }
