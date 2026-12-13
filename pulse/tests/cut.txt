@@ -1,0 +1,51 @@
+# 0.33: CUT. EDIT's TIME page, TRIGGER past T8: CUT T1 .. T8. When this track (or step) hits, that track's voices
+# stop (in ~10 ms), a choke: an open hat cut by a closed one, or a long sound kept from piling up voices.
+# (T2 on BOWL, hits on 3 and 11, rings on; T1, hits on 1 5 9 13, CUT T2: fewer voices sounding at the same moments.)
+wait 2400
+spin ALGO 1
+wait 30
+expect sel 1
+spin PRESET 55
+wait 60
+expect sound 63
+tap SEQ
+wait 30
+key w2 down 100
+wait 40
+key w2 up
+key w10 down 100
+wait 40
+key w10 up
+wait 40
+expect mask 1028
+tap PLAY
+wait 2700
+expect voices 3
+wait 150
+expect voices 4
+tap PLAY
+wait 2000
+spin ALGO -1
+wait 30
+tap EDIT
+wait 30
+spin SELECT 2
+wait 30
+expect page 2
+spin K3 1
+spin K3 1
+spin K3 1
+spin K3 1
+spin K3 1
+spin K3 1
+spin K3 1
+spin K3 1
+spin K3 1
+spin K3 1
+wait 30
+shot cut_t2.png
+tap PLAY
+wait 2700
+expect voices 1
+wait 150
+expect voices 2

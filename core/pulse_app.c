@@ -34,7 +34,7 @@
 #endif
 
 #define IDM_ROLE "PULSE"
-#define IDM_VERSION "0.32 CPU"
+#define IDM_VERSION "0.33 CUT"
 #define NTRACK 8
 #define MAXSTEPS 16
 #define NPAT 16                          /* patterns A1 .. D4 */
@@ -283,14 +283,14 @@ static int idm_track_ok(const track_t *s)
     for (k = 0; k < MAXSTEPS * 4u; k++)
         if (s->sknob[k / 4u][k % 4u] > 127u && s->sknob[k / 4u][k % 4u] != KNOB_FREE)
             return 0;
-    if (s->ratchet < 1u || s->ratchet > 8u || s->cond >= NCOND || s->offset > 127u || s->trig > NTRACK || s->ramp > 127u)
+    if (s->ratchet < 1u || s->ratchet > 8u || s->cond >= NCOND || s->offset > 127u || s->trig > 2u * NTRACK || s->ramp > 127u)
         return 0;
     for (k = 0; k < MAXSTEPS * NSF; k++) {
         uint32_t v = s->st[k / NSF][k % NSF], f = k % NSF;
         if (v == KNOB_FREE)
             continue;
         if ((f == SF_PITCH && (v < 40u || v > 88u)) || (f == SF_RATCHET && (v < 1u || v > 8u)) || (f == SF_COND && v >= NCOND)
-            || (f == SF_TRIG && v > NTRACK) || v > 127u)
+            || (f == SF_TRIG && v > 2u * NTRACK) || v > 127u)
             return 0;
     }
     return 1;
@@ -991,7 +991,9 @@ static void idm_fire(uint32_t t, uint32_t k, float x, int32_t loop)
     trk_last[t] = (int8_t)k;
     idm_lfo_retrig(t);
     trg = (uint32_t)idm_sf(s, k, SF_TRIG);
-    if (trg && trg - 1u != t && idm_audible(trg - 1u)) {   /* TRIGGER: that track's sound too, as it is set */
+    if (trg > NTRACK && trg - 1u - NTRACK != t)   /* (0.33) CUT: that track's voices out, the moment this one hits */
+        bank_cut(trg - 1u - NTRACK);
+    else if (trg && trg <= NTRACK && trg - 1u != t && idm_audible(trg - 1u)) {   /* TRIGGER: that track's sound too, as it is set */
         const track_t *o = &set.trk[trg - 1u];
         idm_hit_trk(trg - 1u, o, MAXSTEPS, o->sound, (int32_t)o->note + (int32_t)set.tune - 12, 0.78f * (float)o->level / 127.0f, o->knob);
         env_trig[trg - 1u] = 1;
@@ -2411,7 +2413,7 @@ static void idm_tt_turn(track_t *s, uint32_t f, int32_t e)
     } else if (f == SF_COND)
         hi = NCOND - 1;
     else if (f == SF_TRIG)
-        hi = NTRACK;
+        hi = 2 * NTRACK;                 /* (0.33: 1-8 trigger that track, 9-16 cut it) */
     if (f == SF_RATCHET || f == SF_COND || f == SF_TRIG)
         e = e > 0 ? 1 : -1;
     if (ui.step_edit >= 0) {
@@ -2446,7 +2448,7 @@ static void idm_tt_turn(track_t *s, uint32_t f, int32_t e)
         s->offset = (uint8_t)clamp((int32_t)s->offset + e * 2, 0, 127);
         break;
     case SF_TRIG:
-        s->trig = (uint8_t)clamp((int32_t)s->trig + e, 0, NTRACK);
+        s->trig = (uint8_t)clamp((int32_t)s->trig + e, 0, 2 * NTRACK);
         break;
     default:
         s->ramp = (uint8_t)clamp((int32_t)s->ramp + e * 4, 0, 127);
@@ -3927,16 +3929,22 @@ static void idm_edit_tt(uint32_t page)
         cv_rect(mx - 2, 92, 5, 9, off ? K_AMBER : col);
         ui_text(132, 106, 1, "EARLY", K_DIM);
         ui_text_r(220, 106, 1, "LATE", K_DIM);
-        if (sv[2]) {
-            char tt[6] = {'>', ' ', 'T', (char)('0' + sv[2]), 0, 0};
-            ui_text_c(176, 122, 1, tt, trk_col((uint32_t)sv[2] - 1u));
+        if (sv[2]) {                     /* (0.33: > T3 plays it too; CUTS T3 stops it) */
+            uint32_t o = ((uint32_t)sv[2] - 1u) % NTRACK;
+            char tt[9] = {'>', ' ', 'T', (char)('1' + o), 0, 0, 0, 0, 0};
+            if (sv[2] > NTRACK) {
+                tt[0] = 'C', tt[1] = 'U', tt[2] = 'T', tt[3] = 'S', tt[4] = ' ', tt[5] = 'T', tt[6] = (char)('1' + o);
+            }
+            ui_text_c(176, 122, 1, tt, sv[2] > NTRACK ? K_RED : trk_col(o));
         }
         ui_text_c(176, 34, 1, "PLAYS", K_DIM);
         for (i = 0; i < 10u; i++)
             a[0][i] = COND_NAME[sv[0]][i] && i < 7u ? COND_NAME[sv[0]][i] : 0;
         a[0][7] = 0;
         idm_signed(a[1], off * 100 / 64);
-        if (sv[2]) {
+        if (sv[2] > NTRACK) {
+            a[2][0] = 'C', a[2][1] = 'U', a[2][2] = 'T', a[2][3] = (char)('1' + sv[2] - 1 - NTRACK), a[2][4] = 0;
+        } else if (sv[2]) {
             a[2][0] = 'T';
             a[2][1] = (char)('0' + sv[2]);
             a[2][2] = 0;
@@ -3948,7 +3956,7 @@ static void idm_edit_tt(uint32_t page)
         idm_signed(a[3], (sv[3] - 64) * 100 / 64);
         v[0] = (float)sv[0] / (float)(NCOND - 1);
         v[1] = (float)sv[1] / 127.0f;
-        v[2] = (float)sv[2] / (float)NTRACK;
+        v[2] = (float)sv[2] / (float)(2 * NTRACK);
         v[3] = (float)sv[3] / 127.0f;
     }
     idm_gauge4(NAMES[page - EP_TRIG], vals, v, step ? K_MID : col);

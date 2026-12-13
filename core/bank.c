@@ -157,6 +157,22 @@ static void bank_choke(uint32_t bus)
     nzv_choke(bus, before);
 }
 
+static void bank_cut(uint32_t bus)       /* (0.33) CUT: every voice on bus out (in ~10 ms), a choke from another track */
+{
+    uint32_t before = dsp_stamp + 1u;
+    bus %= DSP_NBUS;
+    metal_choke(bus, before);
+    kicks_choke(bus, before);
+    noise_choke(bus, before);
+    laser_choke(bus, before);
+    fold_choke(bus, before);
+    ping_choke(bus, before);
+    modal_choke(bus, before);
+    glitch_choke(bus, before);
+    fmd_choke(bus, before);
+    nzv_choke(bus, before);
+}
+
 static uint32_t bank_voices(void)        /* the voices sounding now, every engine's */
 {
     uint32_t i, n = 0;
