@@ -98,6 +98,7 @@ static void modal_render(float *l0, float *r0, uint32_t n)   /* each voice into 
         float c[MODAL_MODES], g[MODAL_MODES], r2[MODAL_MODES], mx = 0.0f;
         if (!v->on)
             continue;
+        dsp_cost_to(v->bus);   /* (0.32: the CPU monitor) */
         float *l = bus_l[v->bus], *r = bus_r[v->bus];
         for (m = 0; m < MODAL_MODES; m++) {      /* the coefficients, once a block (the bend moves them) */
             float w = fm_minf(v->w[m] * (1.0f + v->bend * v->benv), 0.45f);

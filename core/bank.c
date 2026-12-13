@@ -9,6 +9,7 @@
  *
  * A family is a group of sounds by timbre (KICKS & THUDS, CLAPS & HATS ...), and each family has one form, the one
  * shape all its sounds draw in the track's colour (core/forms.c). PRESET scrolls the sounds in order, family by family. */
+#define DSP_COST_ON                      /* (0.32: the CPU monitor, dsp.h) */
 #include "dsp.h"
 
 enum { I_METAL, I_KICKS, I_NOISE, I_LASER, I_FOLD, I_PING, I_MODAL, I_GLITCH, I_FMD, I_NZV, NINST };
@@ -125,16 +126,14 @@ static const engine_t ENGINE[NENGINE] = {
 
 static void bank_render(float *l, float *r, uint32_t n)   /* audio interrupt: every engine's voices */
 {
-    metal_render(l, r, n);
-    kicks_render(l, r, n);
-    noise_render(l, r, n);
-    laser_render(l, r, n);
-    fold_render(l, r, n);
-    ping_render(l, r, n);
-    modal_render(l, r, n);
-    glitch_render(l, r, n);
-    fmd_render(l, r, n);
-    nzv_render(l, r, n);
+    static void (*const R[NENGINE])(float *, float *, uint32_t) = {metal_render, kicks_render, noise_render, laser_render,
+        fold_render, ping_render, modal_render, glitch_render, fmd_render, nzv_render};
+    uint32_t e;
+    for (e = 0; e < NENGINE; e++) {
+        dsp_cost_to(DSP_NBUS);           /* (0.32: each voice's time to its bus, the rest to none) */
+        R[e](l, r, n);
+    }
+    dsp_cost_to(DSP_NBUS);
 }
 
 /* a track plays at most two voices: a new hit fades out (in ~10 ms) every voice on its bus older than the hit before

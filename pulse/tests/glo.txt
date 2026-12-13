@@ -23,6 +23,10 @@ wait 100
 shot glo_about.png
 spin SELECT 1
 wait 100
+expect page 4
+shot glo_cpu.png
+spin SELECT 1
+wait 100
 shot help_basics.png
 spin SELECT 1
 wait 100

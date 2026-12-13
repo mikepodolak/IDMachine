@@ -87,6 +87,7 @@ static void metal_render(float *l0, float *r0, uint32_t n)   /* each voice into 
         float a1, a2;
         if (!v->on)
             continue;
+        dsp_cost_to(v->bus);   /* (0.32: the CPU monitor) */
         float *l = bus_l[v->bus], *r = bus_r[v->bus];
         a1 = 0.5f + 0.5f * v->spread;    /* the carriers panned apart */
         a2 = 0.5f - 0.5f * v->spread;

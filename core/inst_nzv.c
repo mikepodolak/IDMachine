@@ -81,6 +81,7 @@ static void nzv_render(float *l0, float *r0, uint32_t n)
         svf_c_t c, c2 = {0.0f, 0.0f, 0.0f, 1.0f};
         if (!v->on)
             continue;
+        dsp_cost_to(v->bus);   /* (0.32: the CPU monitor) */
         l = bus_l[v->bus];
         r = bus_r[v->bus];
         c = svf_coef(svf_g(v->hz * fm_exp2f(v->sweep * v->senv)), v->k);   /* (this block's cutoff) */
