@@ -1,0 +1,37 @@
+# 0.35: step copy and paste. SEQ: a step held, another tapped: a copy of it there (its hit, sound, knobs, TRIG and
+# TIME values, FX); a step held is a step copied, and SEL + a step pastes it, on any track or pattern (another
+# track's step keeps its sound: locked on).
+wait 2400
+tap SEQ
+wait 30
+expect mask 4369
+key w4 down 100
+wait 40
+spin PRESET 3
+wait 40
+key w4 up
+wait 40
+expect lock4 5
+key w4 down 100
+wait 40
+key w6 down 100
+wait 40
+key w6 up
+wait 30
+key w4 up
+wait 40
+expect lock6 5
+expect mask 4433
+spin ALGO 1
+wait 30
+expect sel 1
+press SEL
+wait 30
+key w10 down 100
+wait 40
+key w10 up
+wait 30
+release SEL
+wait 40
+expect lock10 5
+expect mask 1024

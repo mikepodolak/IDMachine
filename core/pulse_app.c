@@ -34,7 +34,7 @@
 #endif
 
 #define IDM_ROLE "PULSE"
-#define IDM_VERSION "0.34.1 BACKUP"
+#define IDM_VERSION "0.35 COPY, UNDO"
 #define NTRACK 8
 #define MAXSTEPS 16
 #define NPAT 16                          /* patterns A1 .. D4 */
@@ -597,6 +597,48 @@ static void idm_hit_trk(uint32_t t, const track_t *s, uint32_t k, uint32_t snd, 
         bank_hit(t, snd, note, vel, kn);
 }
 
+/* (0.35) a step copied: everything it has of its own, and what it plays (the sound and knobs of its track) */
+static struct {
+    uint8_t ok, sound, eng, lock, knob[4], sknob[4], st[8], sfx[4], slp[2];
+} clip;
+static void idm_step_copy(const track_t *s, uint32_t k)
+{
+    k %= MAXSTEPS;
+    clip.ok = 1;
+    clip.sound = s->sound;
+    clip.eng = (uint8_t)bank_eng(s->sound);
+    clip.lock = s->lock[k];
+    memcpy(clip.knob, s->knob, 4);
+    memcpy(clip.sknob, s->sknob[k], 4);
+    memcpy(clip.st, s->st[k], 8);
+    memcpy(clip.sfx, s->sfx[k], 4);
+    memcpy(clip.slp, s->slp[k], 2);
+}
+static void idm_step_paste(track_t *s, uint32_t k)   /* the copied step onto step k: a hit, sounding as it did */
+{
+    uint32_t i;
+    k %= MAXSTEPS;
+    if (!clip.ok)
+        return;
+    memcpy(s->st[k], clip.st, 8);
+    memcpy(s->sfx[k], clip.sfx, 4);
+    if (clip.lock || clip.sound != s->sound) {   /* (another track's: its sound, its knobs, locked on) */
+        uint32_t snd = clip.lock ? clip.lock - 1u : clip.sound;
+        s->lock[k] = snd == s->sound ? 0u : (uint8_t)(snd + 1u);
+        for (i = 0; i < 4u; i++)
+            s->sknob[k][i] = clip.sknob[i] != KNOB_FREE ? clip.sknob[i] : clip.lock ? KNOB_FREE : clip.knob[i];
+        if (bank_eng(snd) && bank_eng(snd) == clip.eng)
+            memcpy(s->slp[k], clip.slp, 2);
+        else
+            s->slp[k][0] = s->slp[k][1] = 0;
+    } else {
+        s->lock[k] = 0;
+        memcpy(s->sknob[k], clip.sknob, 4);
+        memcpy(s->slp[k], clip.slp, 2);
+    }
+    if (k < s->steps)
+        s->hits |= (uint16_t)(1u << k);
+}
 static void idm_step_free(track_t *s, uint32_t k)   /* step k's own knobs cleared */
 {
     uint32_t i;
@@ -1853,6 +1895,7 @@ void app_init(void)
         set.pk_throw = 100;
     }
 }
+static volatile uint8_t undo_reset = 1;   /* (0.35, UNDO below: a song or a backup loaded, nothing to undo) */
 /* (0.34) backup and restore over USB (fm1-base's device/backup.c; the site's pulse/backup/ page) */
 int app_backup_playing(void) { return playing != 0; }   /* (no restore while playing: STOP FIRST) */
 void app_backup_flush(void)              /* a backup starts: what isn't saved yet, saved */
@@ -1864,7 +1907,58 @@ void app_backup_hold(int on) { backup_hold = (uint8_t)(on != 0); }
 void app_backup_restored(void)           /* everything from the flash again */
 {
     app_init();
+    undo_reset = 1;
     set_dirty = 0;
+}
+/* (0.35) UNDO (OCT DN) and REDO (OCT UP): the live tracks as they were before the last edit. A frame watches them
+ * (idm_undo_watch): the first change after a still moment keeps the still state (undo_buf); once they've been still
+ * 0.7 s, that's the next still state (undo_shadow). Another pattern, a song loaded: nothing to undo */
+static track_t undo_buf[NTRACK] PLAT_POOL, undo_shadow[NTRACK] PLAT_POOL;
+static uint32_t undo_hash, undo_at;
+static uint8_t undo_ok, undo_editing, undo_done, undo_pat = 0xFFu;
+static uint32_t idm_sum(const void *p, uint32_t n);
+static void idm_undo_watch(void)
+{
+    uint32_t h = idm_sum(set.trk, sizeof set.trk), now = plat_ms();
+    if (undo_reset || set.pat != undo_pat) {
+        memcpy(undo_shadow, set.trk, sizeof undo_shadow);
+        undo_hash = h;
+        undo_pat = set.pat;
+        undo_ok = undo_editing = undo_done = 0;
+        undo_reset = 0;
+        return;
+    }
+    if (h != undo_hash) {
+        if (!undo_editing) {             /* an edit begins: what was there before it */
+            memcpy(undo_buf, undo_shadow, sizeof undo_buf);
+            undo_ok = 1;
+            undo_done = 0;
+            undo_editing = 1;
+        }
+        undo_hash = h;
+        undo_at = now;
+    } else if (undo_editing && now - undo_at > 700u) {
+        memcpy(undo_shadow, set.trk, sizeof undo_shadow);
+        undo_editing = 0;
+    }
+}
+static int idm_undo(int redo)            /* OCT DN: back to before the last edit; OCT UP: forward again. 1: done */
+{
+    static track_t tmp;
+    uint32_t t;
+    if (!undo_ok || undo_done != (uint8_t)redo)
+        return 0;
+    for (t = 0; t < NTRACK; t++) {
+        tmp = set.trk[t];
+        set.trk[t] = undo_buf[t];
+        undo_buf[t] = tmp;
+    }
+    memcpy(undo_shadow, set.trk, sizeof undo_shadow);
+    undo_hash = idm_sum(set.trk, sizeof set.trk);
+    undo_editing = 0;
+    undo_done = (uint8_t)!redo;
+    set_dirty = 1;
+    return 1;
 }
 static int idm_song_load(int slot);
 static void idm_init(void)
@@ -2152,6 +2246,7 @@ static int idm_song_info(int slot, song_hdr_t *h)
 #define SONG_LOAD_INIT (-100)
 static int idm_song_load(int slot)
 {
+    undo_reset = 1;                      /* (0.35: nothing to undo across a song) */
     song_hdr_t h;
     uint8_t clk = set.clk_out, ci = set.ch_in, co = set.ch_out, vol = set.volume, pc = set.pk_ch, pb = set.pk_base,
             uh = set.usb_host;
@@ -3085,9 +3180,31 @@ static void idm_input(void)
             app_say(idm_gen_print((uint32_t)w) ? "GEN PRINTED TO" : "NO GEN: COPIED TO", nm);
             ui.redraw = 1;
         } else if (ui.ctx == CTX_SEQ && w >= 0) {                   /* SEQ: the white keys are the steps (on release) */
-            if ((uint32_t)w < cur()->steps && ui.step_held < 0) {
+            char nm[12] = {'S', 'T', 'E', 'P', ' ', 0, 0, 0, 0, 0, 0, 0};
+            uint32_t q = (uint32_t)w + 1u, n = 5;
+            if (q >= 10u)
+                nm[n++] = '1';
+            nm[n++] = (char)('0' + q % 10u);
+            if ((uint32_t)w < cur()->steps && ui.step_held >= 0 && w != ui.step_held) {
+                idm_step_copy(cur(), (uint32_t)ui.step_held);   /* (0.35) a step held, another tapped: a copy of it */
+                idm_step_paste(cur(), (uint32_t)w);
+                ui.step_locked = 1;
+                set_dirty = 1;
+                app_say("COPIED TO", nm);
+                ui.redraw = 1;
+            } else if ((uint32_t)w < cur()->steps && selh && ui.step_held < 0) {
+                ui.sel_used = 1;                                  /* (0.35) SEL + a step: the copied step pasted */
+                if (clip.ok) {
+                    idm_step_paste(cur(), (uint32_t)w);
+                    set_dirty = 1;
+                    app_say("PASTED TO", nm);
+                } else
+                    app_say("NOTHING COPIED", "HOLD A STEP");
+                ui.redraw = 1;
+            } else if ((uint32_t)w < cur()->steps && ui.step_held < 0) {
                 ui.step_held = (int8_t)w;
                 ui.step_locked = 0;
+                idm_step_copy(cur(), (uint32_t)w);                /* (0.35: a step held is a step copied) */
                 ui.redraw = 1;
             }
         } else if (ui.ctx == CTX_HOME && ui.page[CTX_HOME] == HP_MIXER && w >= 0 && w < NTRACK) {
@@ -3258,6 +3375,12 @@ static void idm_input(void)
                 pk_on = 0;
                 app_say("PUNCH REC", !pk_rec ? "OFF" : set.song_on && set.song_len ? "OVER THE SONG" : "TO THE LANE");
             }
+            ui.redraw = 1;
+        } else if (k == B_OCTDN || k == B_OCTUP) {   /* (0.35) OCT DN: UNDO the last edit; OCT UP: REDO it */
+            if (idm_undo(k == B_OCTUP))
+                app_say(k == B_OCTUP ? "REDONE" : "UNDONE", "");
+            else
+                app_say(k == B_OCTUP ? "NOTHING TO REDO" : "NOTHING TO UNDO", "");
             ui.redraw = 1;
         } else if (k == B_ARP) {         /* (0.27) ARP: GEN, the selected track's (the LFO pages' third) */
             ui.ctx = CTX_LFO;
@@ -4234,16 +4357,16 @@ static void idm_splash(uint32_t t)
 static const char *const HELP[NHELP][10] = {
     {"SELECT|TURNS THE PAGE", "ALGO|PICKS THE TRACK", "PRESET|PICKS ITS SOUND", "K1-K4|WHAT THE PAGE SHOWS",
      "HOME|THE WHOLE MACHINE", "SEQ|THE TRACK'S PATTERN", "EDIT|THE TRACK'S SOUND", "PLAY|START, STOP",
-     "SAVE|KEEPS EVERYTHING", "KEYS|PLAY THE TRACK'S SOUND"},
+     "SAVE|KEEPS EVERYTHING", "OCT- OCT+|UNDO, REDO THE LAST EDIT"},
     {"PRESET|NEXT SOUND, BY FAMILY", "SEL+PRESET|JUMP A WHOLE FAMILY", "EDIT|SOUND: KNOBS (FM LAB: PAGES)",
      "|TRIG: PITCH VOLUME CHANCE", "|  RATCHET (A KEY: PITCH)", "|TIME: CONDITION OFFSET", "|  TRIGGER RAMP",
      "EDIT, SEL|SOLO THE TRACK", "MIXER|KEY MUTES, SEL+KEY SOLOS", "CHANCE|KEY ROLLS, SEL UNDOES"},
     {"KEY|TOGGLES A STEP", "HOLD KEY|+PRESET: LOCK A SOUND", "HOLD KEY|+EDIT: EDIT THAT STEP",
-     "|SOUND, TRIG, TIME: ITS OWN", "|PRESET: ITS SOUND", "|SEL CLEARS THE PAGE'S", "|SEQ GOES BACK",
-     "RING|A STEP ON ANOTHER SOUND", "DOT|A STEP WITH ITS OWN", 0},
+     "|SOUND, TRIG, TIME: ITS OWN", "|SEL CLEARS, SEL+EDIT WIPES", "HOLD KEY|+KEY: COPY IT THERE",
+     "SEL+KEY|PASTE THE STEP HELD LAST", "RING|A STEP ON ANOTHER SOUND", "DOT|A STEP WITH ITS OWN"},
     {"HOLD HOME|+KEY: NEXT PATTERN", "|16 KEYS: A1 TO D4", "|SWITCHES AT THE BAR'S END",
      "SEL+HOME|+KEY: COPY THIS ONE THERE", "TOP RIGHT|A1 PLAYING, A1>B2 NEXT", "SAVE|KEEPS ALL 16",
-     "GLO SONGS|INIT, 3 DEMOS, 8 SONGS", "|KEYS 1 2 3 LOAD SAVE CLEAR", "|K2 ROLLS A NAME FOR SAVE", 0},
+     "GLO SONGS|INIT, 3 DEMOS, 8 SONGS", "|KEYS 1 2 3 LOAD SAVE CLEAR", "|K2 ROLLS A NAME, K3 K4 SPELL", 0},
     {"KEY|WRITES AT THE CURSOR", "SEL+KEY|INSERTS AT THE CURSOR", "K1  K2|CURSOR, PATTERN", "K3  K4|REPEATS, LENGTH",
      "SEL+K4|RIGHT COPIES, LEFT CUTS", "SEL|SONG MODE ON, OFF", "PLAY|RUNS THE CHAIN, LOOPED",
      "|ON THE SONG PAGE: FROM", "|THE CURSOR", 0},
@@ -5302,6 +5425,7 @@ void app_frame(void)
     uint32_t now = plat_ms(), i;
     int alive = 0;
     idm_input();
+    idm_undo_watch();                    /* (0.35) */
     idm_usb_host();
     idm_midi_in();
     {                                    /* the CPU guard: near the render budget, a voice a track until it eases */
