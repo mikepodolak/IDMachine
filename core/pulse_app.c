@@ -34,7 +34,7 @@
 #endif
 
 #define IDM_ROLE "PULSE"
-#define IDM_VERSION "0.37 USER SOUNDS"
+#define IDM_VERSION "0.37.1 USER SOUNDS"
 #define NTRACK 8
 #define MAXSTEPS 16
 #define NPAT 16                          /* patterns A1 .. D4 */
@@ -257,10 +257,15 @@ static int32_t idm_usr_next(int32_t from, int32_t dir)   /* the next user sound 
             return i;
     return -1;
 }
+static int idm_usr_keep_at(const track_t *s, int32_t u);
 static int idm_usr_keep(const track_t *s)   /* SEL + SAVE: the track's sound kept (-1 the bank full; else the slot) */
 {
+    return idm_usr_keep_at(s, idm_usr_ok(s) ? (int32_t)s->usr - 1 : -1);
+}
+static int idm_usr_keep_at(const track_t *s, int32_t u)   /* into slot u (-1: the first free) */
+{
     usnd_t *x;
-    int32_t u = idm_usr_ok(s) ? (int32_t)s->usr - 1 : -1, i;
+    int32_t i;
     if (u < 0)
         for (i = 0; i < (int32_t)NUSER && u < 0; i++)
             if (!ubank[i].used)
@@ -2519,7 +2524,7 @@ static void idm_each_bar(void)           /* MUTATE moves a hit to a neighbouring
 #define SPLASH_MS 1800u
 enum { CTX_HOME, CTX_SEQ, CTX_EDIT, CTX_HELP, CTX_ENV, CTX_LFO, CTX_FX, NCTX };   /* CTX_HELP: GLO, Global then help */
 #define NHELP 8
-enum { GP_SONGS, GP_MIDI, GP_AUDIO, GP_ABOUT, GP_CPU, GP_HELP };   /* GLO's pages: these, then the help pages (0.32: CPU) */
+enum { GP_SONGS, GP_MIDI, GP_AUDIO, GP_ABOUT, GP_CPU, GP_USER, GP_HELP };   /* (0.37.1: USER, the user sounds) */   /* GLO's pages: these, then the help pages (0.32: CPU) */
 enum { HP_ORBITS, HP_CLOCK, HP_MIXER, HP_CHANCE, HP_SONG, NHOME };
 enum { SP_PATTERN, SP_MOTION, NSEQ };
 enum { EP_SOUND, EP_TRIG, EP_TIME, EP_FX, EP_P2, EP_P3, EP_P4, NEDIT };   /* EP_P2 ..: (0.21) more SOUND pages */
@@ -2528,7 +2533,7 @@ enum { FP_SEND, FP_DELAY, FP_REVERB, FP_PUNCH, NFX };   /* FX: the track's sends
 static const uint8_t NPAGE[NCTX] = {NHOME, NSEQ, NEDIT, GP_HELP + NHELP, NENV, 3, NFX};   /* LFO: 1, 2, GEN (0.27) */
 static const char *const PAGE_NAME[NCTX][GP_HELP + NHELP] = {
     {"ORBITS", "CLOCK", "MIXER", "CHANCE", "SONG"}, {"PATTERN", "MOTION"}, {"SOUND", "TRIG", "TIME", "FX", "SOUND 2", "SOUND 3", "SOUND 4"},
-    {"SONGS", "MIDI", "AUDIO", "ABOUT", "CPU", "BASICS", "SOUNDS", "STEPS", "PATTERNS", "SONG", "ENV", "LFO", "FX"}, {"AMP", "FILTER", "EQ", "PAN"},
+    {"SONGS", "MIDI", "AUDIO", "ABOUT", "CPU", "USER", "BASICS", "SOUNDS", "STEPS", "PATTERNS", "SONG", "ENV", "LFO", "FX"}, {"AMP", "FILTER", "EQ", "PAN"},
     {"LFO 1", "LFO 2", "GEN"}, {"SEND", "DELAY", "REVERB", "PUNCH"}};
 static struct {
     uint32_t keys, btn, boot;
@@ -2754,23 +2759,36 @@ static song_hdr_t song_list[NENTRY];
 static int8_t song_have[NENTRY];
 static char song_pend[SONG_NAME];        /* the name a SAVE gives (K2 rolls another; K3, K4 spell it, 0.33) */
 static uint8_t song_curs;                /* (0.33) the letter K4 turns */
-static void idm_spell(int32_t e)         /* K4: the letter at the cursor turned (a gap before it: spaces) */
+static void idm_spell_in(char *nm, uint32_t len, uint32_t c, int32_t e)   /* the letter at c of nm (len, 0-padded)
+                                                                           * turned; a gap before it spaces, none at
+                                                                           * the end (0.37.1: song and user names) */
 {
     static const char CH[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-";
-    uint32_t i, at = 0, n = sizeof CH - 1u, c = song_curs;
+    uint32_t i, at = 0, n = sizeof CH - 1u;
+    if (c >= len)
+        return;
     for (i = 0; i < c; i++)
-        if (!song_pend[i])
-            song_pend[i] = ' ';
+        if (!nm[i])
+            nm[i] = ' ';
     for (i = 0; i < n; i++)
-        if (CH[i] == (song_pend[c] ? song_pend[c] : ' '))
+        if (CH[i] == (nm[c] ? nm[c] : ' '))
             at = i;
-    song_pend[c] = CH[((int32_t)at + (e > 0 ? 1 : -1) + (int32_t)n) % (int32_t)n];
-    for (i = SONG_NAME - 1u; i > 0u && (song_pend[i - 1u] == ' ' || !song_pend[i - 1u]); i--)
-        song_pend[i - 1u] = 0;           /* (no spaces at the end) */
+    nm[c] = CH[((int32_t)at + (e > 0 ? 1 : -1) + (int32_t)n) % (int32_t)n];
+    for (i = len; i > 0u && (nm[i - 1u] == ' ' || !nm[i - 1u]); i--)
+        nm[i - 1u] = 0;
+}
+static void idm_spell(int32_t e)         /* K4: the letter at the cursor turned (a gap before it: spaces) */
+{
+    idm_spell_in(song_pend, SONG_NAME - 1u, song_curs, e);
     song_pend[SONG_NAME - 1u] = 0;
 }
+/* (0.37.1) GLO's USER page: the 32 user sounds, K1 one, K3 K4 its name spelled; keys 1 LOAD (onto the track), 2 KEEP
+ * (the track's sound into it), 3 CLEAR (twice when it replaces or empties one). The bank saved leaving the page */
+static uint8_t user_cur, user_curs, user_arm, user_dirty;
+static uint32_t user_arm_at;
 static void idm_songs_key(uint32_t w);
 static void idm_songs_pend(void);
+static void idm_user_key(uint32_t w);
 static void idm_knob(uint32_t i, int32_t e)
 {
     track_t *s = cur();
@@ -2797,6 +2815,20 @@ static void idm_knob(uint32_t i, int32_t e)
             song_cur = (uint8_t)clamp((int32_t)song_cur + (e > 0 ? 1 : -1), 0, (int32_t)NENTRY - 1);
             song_arm = 0;
             idm_songs_pend();
+            ui.redraw = 1;
+            return;
+        }
+        if (gp == GP_USER) {             /* (0.37.1) USER: K1 a sound, K3 the letter's place, K4 the letter */
+            if (i == 0u) {
+                user_cur = (uint8_t)clamp((int32_t)user_cur + (e > 0 ? 1 : -1), 0, (int32_t)NUSER - 1);
+                user_arm = 0;
+            } else if (i == 2u)
+                user_curs = (uint8_t)clamp((int32_t)user_curs + (e > 0 ? 1 : -1), 0, 6);
+            else if (i == 3u && ubank[user_cur].used) {
+                idm_spell_in(ubank[user_cur].name, 7u, user_curs, e);
+                ubank[user_cur].name[7] = 0;
+                user_dirty = 1;
+            }
             ui.redraw = 1;
             return;
         }
@@ -3323,6 +3355,9 @@ static void idm_input(void)
         if (ui.ctx == CTX_HELP && ui.page[CTX_HELP] == GP_SONGS && !homeh) {   /* SONGS: keys 1..3 LOAD, SAVE, CLEAR */
             if (w >= 0 && w < 3)
                 idm_songs_key((uint32_t)w);
+        } else if (ui.ctx == CTX_HELP && ui.page[CTX_HELP] == GP_USER && !homeh) {   /* (0.37.1) USER: LOAD, KEEP, CLEAR */
+            if (w >= 0 && w < 3)
+                idm_user_key((uint32_t)w);
         } else if (ui.ctx == CTX_HELP && ui.page[CTX_HELP] == GP_MIDI && !homeh) {   /* MIDI: key 1, the USB port */
             if (w == 0) {
                 set.usb_host = (uint8_t)!set.usb_host;
@@ -4584,7 +4619,7 @@ static const char *const HELP[NHELP][10] = {
      "SAVE|KEEPS EVERYTHING", "OCT- OCT+|UNDO, REDO THE LAST EDIT"},
     {"PRESET|NEXT SOUND, BY FAMILY", "SEL+PRESET|JUMP A WHOLE FAMILY", "EDIT|SOUND: KNOBS (FM LAB: PAGES)",
      "|TRIG: PITCH VOLUME CHANCE", "|  RATCHET (A KEY: PITCH)", "|TIME: CONDITION OFFSET", "|  TRIGGER RAMP",
-     "EDIT, SEL|SOLO THE TRACK", "SEL+SAVE|KEEP IT AS A USER SOUND", "CHANCE|KEY ROLLS, SEL UNDOES"},
+     "EDIT, SEL|SOLO THE TRACK", "SEL+SAVE|KEEP IT AS A USER SOUND", "GLO USER|NAME, LOAD, CLEAR THEM"},
     {"KEY|TOGGLES A STEP", "HOLD KEY|+PRESET: LOCK A SOUND", "HOLD KEY|+EDIT: EDIT THAT STEP",
      "|SOUND, TRIG, TIME: ITS OWN", "|SEL CLEARS, SEL+EDIT WIPES", "HOLD KEY|+KEY: COPY IT THERE",
      "SEL+KEY|PASTE THE STEP HELD LAST", "RING|A STEP ON ANOTHER SOUND", "DOT|A STEP WITH ITS OWN"},
@@ -5400,6 +5435,77 @@ static void idm_glo_songs(void)
         ui_text(8, 226, 1, "K1: CHOOSE", K_DIM);
 }
 
+static void idm_user_key(uint32_t w)     /* (0.37.1) USER's keys: 1 LOAD, 2 KEEP, 3 CLEAR */
+{
+    usnd_t *x = &ubank[user_cur % NUSER];
+    char nm[9];
+    uint32_t now = plat_ms();
+    int again = user_arm == w + 1u && now - user_arm_at < 3000u;
+    memcpy(nm, x->name, 8);
+    nm[8] = 0;
+    if (w == 0u) {
+        if (x->used) {
+            idm_usr_apply(cur(), user_cur);
+            set_dirty = 1;
+            app_say("LOADED", nm);
+        } else
+            app_say("EMPTY", "");
+        user_arm = 0;
+    } else if ((x->used || w == 2u) && !again && (w == 2u ? x->used : 1)) {
+        user_arm = (uint8_t)(w + 1u);    /* (replacing or emptying one: pressed again) */
+        user_arm_at = now;
+    } else if (w == 1u) {
+        if (x->used && cur()->usr != user_cur + 1u)
+            x->used = 0;                 /* (another sound into it: a new name) */
+        idm_usr_keep_at(cur(), user_cur);
+        cur()->usr = (uint8_t)(user_cur + 1u);
+        user_dirty = 1;
+        user_arm = 0;
+        memcpy(nm, x->name, 8);
+        app_say("KEPT AS", nm);
+    } else if (w == 2u && x->used) {
+        memset(x, 0, sizeof *x);
+        user_dirty = 1;
+        user_arm = 0;
+        app_say("CLEARED", nm);
+    }
+    ui.redraw = 1;
+}
+static void idm_glo_user(void)           /* (0.37.1) the 32 user sounds: twelve at a time, the chosen one's name spelled */
+{
+    uint32_t i, top = user_cur < 6u ? 0u : user_cur > NUSER - 6u ? NUSER - 12u : user_cur - 6u;
+    if (user_arm && plat_ms() - user_arm_at > 3000u)
+        user_arm = 0;
+    for (i = top; i < top + 12u; i++) {
+        int32_t y = 28 + (int32_t)(i - top) * 13;
+        int at = i == user_cur;
+        char lab[4], nm[9];
+        ui_num(lab, (int32_t)i + 1, 2);
+        if (at)
+            cv_rect(4, y - 3, 232, 13, K_FAINT);
+        ui_text(12, y, 1, lab, at ? K_INK : K_DIM);
+        if (ubank[i].used) {
+            memcpy(nm, ubank[i].name, 8);
+            nm[8] = 0;
+            ui_text(36, y, 1, nm, at ? K_INK : K_MID);
+            ui_text_r(232, y, 1, SOUND[ubank[i].sound % NSOUND].name, at ? K_DIM : K_FAINT);
+            if (at)
+                cv_rect(36 + 6 * (int32_t)user_curs, y + 8, 5, 1, K_AMBER);   /* (the letter K4 turns) */
+        } else
+            ui_text(36, y, 1, "EMPTY", at ? K_DIM : K_FAINT);
+    }
+    for (i = 0; i < 3u; i++) {           /* the keys */
+        static const char *const ACT[3] = {"LOAD", "KEEP", "CLEAR"};
+        static const char *const KEY[3] = {"KEY 1", "KEY 2", "KEY 3"};
+        int32_t x = 8 + (int32_t)i * 76;
+        int armed = user_arm == i + 1u;
+        cv_rect(x, 190, 72, 26, armed ? K_AMBER : K_FAINT);
+        ui_text_c(x + 36, 194, 1, armed ? "AGAIN" : ACT[i], armed ? K_BG : K_INK);
+        ui_text_c(x + 36, 205, 1, KEY[i], armed ? K_BG : K_DIM);
+    }
+    ui_text(8, 224, 1, "K1 CHOOSES, K3 K4 SPELL ITS NAME", K_DIM);
+}
+
 static void idm_glo_audio(void)
 {
     char a[8];
@@ -5573,6 +5679,8 @@ static void idm_screen(void)
             idm_glo_audio();
         else if (ui.page[CTX_HELP] == GP_CPU)
             idm_glo_cpu();
+        else if (ui.page[CTX_HELP] == GP_USER)
+            idm_glo_user();
         else if (ui.page[CTX_HELP] == GP_ABOUT)
             idm_glo_about();
         else
@@ -5650,6 +5758,10 @@ void app_frame(void)
     int alive = 0;
     idm_input();
     idm_undo_watch();                    /* (0.35) */
+    if (user_dirty && !(ui.ctx == CTX_HELP && ui.page[CTX_HELP] == GP_USER)) {   /* (0.37.1) the user sounds, once off USER */
+        user_dirty = 0;
+        plat_store_save(OBJ_USER, ubank, sizeof ubank);
+    }
     idm_clock_in_watch();                /* (0.36) */
     idm_usb_host();
     idm_midi_in();
@@ -5815,6 +5927,10 @@ int app_expect(const char *what, int *got)
         *got = set.clk_out;
     else if (!strcmp(what, "usr"))     /* (0.37) the user sound the track is on (1 + slot; 0 none), the bank's kept */
         *got = idm_usr_ok(s) ? s->usr : 0;
+    else if (!strcmp(what, "usercur"))
+        *got = user_cur;
+    else if (!strncmp(what, "username", 8))   /* (0.37.1) the chosen user sound's letter N, as a code */
+        *got = (unsigned char)ubank[user_cur].name[atoi(what + 8) & 7];
     else if (!strcmp(what, "nuser")) {
         uint32_t u;
         *got = 0;
