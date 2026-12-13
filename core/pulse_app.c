@@ -1261,8 +1261,9 @@ static void idm_load_pattern(uint32_t n)
     uint32_t t;
     n %= NPAT;
     for (t = 0; t < NTRACK; t++) {
-        track_t *s = &set.trk[t], in = pat[n][t];
-        pat[set.pat][t] = *s;
+        track_t *s = &set.trk[t], in;
+        pat[set.pat][t] = *s;            /* (0.37.2) stored before n is read: n the playing one keeps its edits */
+        in = pat[n][t];
         in.level = s->level;
         in.mute = s->mute;
         in.solo = s->solo;
