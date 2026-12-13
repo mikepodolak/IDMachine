@@ -7,6 +7,7 @@
 <meta name="description" content="Every control of IDMachine PULSE for the M-VAVE FM-1 on two pages: the buttons and encoders, each page's knobs, steps, patterns, songs, GEN, CHOP and PUNCH.">
 <style>
 @font-face{font-family:Archivo;src:url(../fonts/archivo.woff2) format("woff2");font-weight:100 900;font-stretch:62% 125%}
+@font-face{font-family:IDM5;src:url(../fonts/idm5.woff2) format("woff2"),url(../fonts/idm5.woff) format("woff")}
 @font-face{font-family:Silkscreen;src:url(../fonts/silkscreen.woff2) format("woff2"),url(../fonts/silkscreen.woff) format("woff"),url(../fonts/silkscreen.ttf) format("truetype")}
 @page{size:11in 8.5in;margin:0}
 :root{--ink:#0a1322;--mid:#4a5a72;--line:#c9d2de;--soft:#eef2f7;--coral:#e8452a}
@@ -16,31 +17,31 @@ body{margin:0;font:400 9.6pt/1.32 Archivo,system-ui,sans-serif;font-stretch:96%;
 .sheet{width:11in;height:8.5in;margin:24px auto;background:#fff;padding:.42in .45in;display:grid;grid-template-rows:auto 1fr auto;gap:.16in;overflow:hidden;box-shadow:0 2px 18px rgb(0 0 0/.15)}
 @media print{html{background:none}.sheet{margin:0;box-shadow:none;break-after:page}}
 header{display:flex;align-items:baseline;gap:.22in;border-bottom:2px solid var(--ink);padding-bottom:.08in}
-header h1{margin:0;font:400 24pt/1 Silkscreen,monospace;letter-spacing:-.02em}
+header h1{margin:0;font:400 24pt/1 IDM5,Silkscreen,monospace;letter-spacing:-.02em}
 header h1 b{color:var(--coral);font-weight:400}
 header p{margin:0;color:var(--mid);font-stretch:100%}
-header .pg{margin-left:auto;font:400 9pt Silkscreen,monospace;color:var(--mid)}
+header .pg{margin-left:auto;font:400 9pt IDM5,Silkscreen,monospace;color:var(--mid)}
 .cols{display:grid;gap:.2in;align-content:start}
 .p1 .cols{grid-template-columns:1fr 1.85fr}
 .p1{font-size:8.7pt}
 .p1 td,.p1 th{padding:.022in .045in}
 .pages td.kn{white-space:nowrap}
 .p2 .cols{grid-template-columns:1fr 1fr 1fr}
-h2{margin:0 0 .05in;font:400 10.5pt/1.1 Silkscreen,monospace;color:var(--coral)}
+h2{margin:0 0 .05in;font:400 10.5pt/1.1 IDM5,Silkscreen,monospace;color:var(--coral)}
 section+section{margin-top:.14in}
 table{width:100%;border-collapse:collapse}
 td,th{padding:.028in .05in;border-bottom:1px solid var(--line);vertical-align:top;text-align:left}
 th{font-weight:700;white-space:nowrap}
 tr:last-child td,tr:last-child th{border-bottom:0}
-.k{font:400 7.6pt/1.2 Silkscreen,monospace;letter-spacing:.01em;background:var(--ink);color:#fff;border-radius:3px;padding:.012in .04in;white-space:nowrap}
+.k{font:400 7.6pt/1.2 IDM5,Silkscreen,monospace;letter-spacing:.01em;background:var(--ink);color:#fff;border-radius:3px;padding:.012in .04in;white-space:nowrap}
 .pages th{width:.62in}
 .pages td.n{width:.68in;font-weight:600}
-.pages td.kn{font:400 7.2pt/1.35 Silkscreen,monospace;color:var(--ink)}
+.pages td.kn{font:400 7.2pt/1.35 IDM5,Silkscreen,monospace;color:var(--ink)}
 .pages tr.btn th{border-top:2px solid var(--ink)}
 .pages tr.first td,.pages tr.first th{border-top:2px solid var(--ink)}
 .note{color:var(--mid)}
 .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:3px;margin:.04in 0 .06in}
-.grid span{border:1px solid var(--ink);border-radius:3px;text-align:center;font:400 7.4pt/1 Silkscreen,monospace;padding:.06in 0}
+.grid span{border:1px solid var(--ink);border-radius:3px;text-align:center;font:400 7.4pt/1 IDM5,Silkscreen,monospace;padding:.06in 0}
 .grid span i{display:block;font:400 6.4pt Archivo;font-style:normal;color:var(--mid);margin-top:2px}
 ul{margin:0;padding:0;list-style:none}
 li{padding:.026in 0;border-bottom:1px solid var(--line)}
