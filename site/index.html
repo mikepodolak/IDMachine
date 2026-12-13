@@ -6,7 +6,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>IDMachine PULSE</title>
 <meta name="claude:search" content="Landing page for IDMachine PULSE, an open-source IDM groovebox and drum-synth firmware for the M&#8209;VAVE FM&#8209;1. Visitors hear three demo songs, see the instrument's screens, browse its sound families and install it from the browser. Dark screen-blue page with animated orbit rings and coral accents, like a hardware product page.">
-<meta name="description" content="IDMachine PULSE turns the M-VAVE FM-1 into an IDM groovebox: eight orbit tracks, 104 synthesized sounds, a sequenced punch-in effects track and a Turing machine on every track. Free and open source; installs from Chrome or Edge.">
+<meta name="description" content="IDMachine PULSE turns the M-VAVE FM-1 into an IDM groovebox: eight orbit tracks, 104 editable presets and 32 user sounds, step locks, LFOs, a Turing machine on every track, punch-in effects and songs. Free and open source; installs from Chrome or Edge.">
+<meta property="og:title" content="IDMachine PULSE">
+<meta property="og:description" content="Rhythm in orbit. Free, open-source IDM groovebox firmware for the M-VAVE FM-1.">
+<meta property="og:image" content="https://mikepodolak.github.io/IDMachine/video/sizzle.jpg">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
 <style>
 @font-face{font-family:Archivo;src:url(fonts/archivo.woff2) format("woff2");font-weight:100 900;font-stretch:62% 125%;font-display:swap}
 @font-face{font-family:Silkscreen;src:url(fonts/silkscreen.woff2) format("woff2");font-display:swap}
@@ -42,14 +47,17 @@ nav .btn{min-height:38px;padding:0 16px;font-size:14px}
 </style>
 <nav><div class="wrap">
   <a class="mark px" href="#top">IDMachine<b>_</b>PULSE</a>
-  <div class="links"><a href="#listen">Listen</a><a href="#tour">Tour</a><a href="#sounds">Sounds</a><a href="#perform">Perform</a><a href="https://github.com/mikepodolak/IDMachine">Source</a></div>
+  <div class="links"><a href="#watch">Watch</a><a href="#listen">Listen</a><a href="#features">Features</a><a href="#sounds">Sounds</a><a href="#tour">Screens</a><a href="https://github.com/mikepodolak/IDMachine">Source</a></div>
   <a class="btn go" href="#install">Install</a>
 </div></nav>
 
 <style>
 .hero{padding:clamp(40px,6vw,80px) 0 clamp(56px,7vw,96px);border-bottom:1px solid var(--line)}
 .hero .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);gap:clamp(24px,4vw,64px);align-items:center}
-.hero h1{font-size:clamp(40px,5.4vw,68px);text-wrap:balance}
+.hero h1{font:400 clamp(40px,5vw,72px)/1.02 Silkscreen,monospace;letter-spacing:-.02em}
+.hero h1 span{display:block;white-space:nowrap}
+.hero h1 b{color:var(--coral);font-weight:400}
+.hero .tag{font-size:clamp(24px,2.8vw,34px);font-stretch:125%;font-weight:700;line-height:1.15;margin-top:18px;max-width:20ch}
 .hero .cta{display:flex;flex-wrap:wrap;gap:12px;margin-top:32px}
 .hero .meta{margin-top:28px;color:var(--mid);font-size:14px}
 .orbit{position:relative;aspect-ratio:1;width:100%;max-width:620px;justify-self:center}
@@ -60,10 +68,11 @@ nav .btn{min-height:38px;padding:0 16px;font-size:14px}
 </style>
 <header class="hero" id="top"><div class="wrap">
   <div>
-    <h1>A groovebox that turns in circles</h1>
-    <p class="lede">IDMachine PULSE is free, open-source firmware for the M&#8209;VAVE FM&#8209;1. Eight tracks run as rings at their own ratios of the bar, so patterns drift, collide and come back around. It's built for the broken, detailed rhythms of IDM.</p>
+    <h1><span>IDMachine</span><span><b>_</b>PULSE</span></h1>
+    <p class="tag">Rhythm in orbit.</p>
+    <p class="lede">Free, open-source firmware that turns the M&#8209;VAVE FM&#8209;1 into an IDM groovebox. Eight tracks run as rings at their own ratios of the bar, so patterns drift, collide and come back around.</p>
     <div class="cta">
-      <button class="btn go" id="heroPlay" type="button" aria-pressed="false">▶ Play GLASSHOUSE</button>
+      <button class="btn go" id="heroPlay" type="button">▶ Watch it play</button>
       <a class="btn" href="pulse/">Try it in your browser</a>
     </div>
     <p class="meta">Installs from Chrome or Edge over USB · the stock firmware is one click away on the same page</p>
@@ -72,9 +81,27 @@ nav .btn{min-height:38px;padding:0 16px;font-size:14px}
 </div></header>
 
 <style>
+.watch{padding:clamp(48px,6vw,88px) 0 0}
+.reelv{position:relative;background:#000;border-radius:18px;border:1px solid var(--line);overflow:hidden}
+.reelv video{display:block;width:100%;aspect-ratio:16/9}
+.reelv button{position:absolute;inset:0;margin:auto;width:96px;height:96px;border-radius:50%;border:0;background:var(--coral);color:#140a06;font-size:30px;cursor:pointer}
+.reelv.on button{display:none}
+@media(max-width:600px){.reelv button{width:64px;height:64px;font-size:22px}}
+</style>
+<section class="watch" id="watch"><div class="wrap">
+  <div class="reelv" id="reelv"><video id="sizzle" playsinline preload="metadata" poster="video/sizzle.jpg" src="video/sizzle.mp4" aria-label="A minute of PULSE: its features, played live to SPLINTER"></video><button type="button" id="sizzlePlay" aria-label="Play the reel">▶</button></div>
+</div></section>
+
+<style>
 .listen h2{margin-bottom:12px}
-.tracks{margin-top:40px;display:grid;gap:12px}
-.trk{display:grid;grid-template-columns:52px 170px minmax(0,1fr) 5ch;align-items:center;gap:20px;padding:14px 20px 14px 14px;background:var(--panel);border-radius:14px;border:1px solid transparent}
+.stage{display:grid;grid-template-columns:minmax(0,480px) minmax(0,1fr);gap:clamp(20px,3vw,40px);align-items:start;margin-top:40px}
+.screen{background:#000;padding:12px;border-radius:16px;border:1px solid var(--line)}
+.screen video{display:block;width:100%;aspect-ratio:1;image-rendering:pixelated;border-radius:6px;background:#000}
+.screen p{margin:10px 2px 0;font-size:13px;color:var(--mid)}
+@media(max-width:900px){.stage{grid-template-columns:minmax(0,1fr)}.screen{max-width:520px}}
+.tracks{display:grid;gap:12px}
+.trk{display:grid;grid-template-columns:52px minmax(0,1fr) 5ch;grid-template-areas:"b t m" "w w w";align-items:center;column-gap:16px;row-gap:12px;padding:14px 18px 16px 14px;background:var(--panel);border-radius:14px;border:1px solid transparent}
+.trk button{grid-area:b}.trk h3{grid-area:t}.trk time{grid-area:m}.trk .wave{grid-area:w}
 .trk.on{border-color:var(--line)}
 .trk button{width:52px;height:52px;border-radius:50%;border:0;background:var(--ink);color:var(--bg);font-size:18px;cursor:pointer}
 .trk.on button{background:var(--coral)}
@@ -83,12 +110,15 @@ nav .btn{min-height:38px;padding:0 16px;font-size:14px}
 .wave i{flex:1;background:var(--line);border-radius:2px;min-height:3px}
 .wave i.p{background:var(--coral)}
 .trk time{color:var(--mid);font-size:14px;text-align:right;font-variant-numeric:tabular-nums}
-@media(max-width:640px){.trk{grid-template-columns:52px minmax(0,1fr) 5ch;grid-template-areas:"b t m" "w w w";row-gap:10px}.trk button{grid-area:b}.trk h3{grid-area:t}.trk time{grid-area:m}.wave{grid-area:w;height:40px}}
+.trk .wave{height:40px}
 </style>
 <section class="band listen" id="listen"><div class="wrap">
   <h2>Three songs, made entirely on the FM&#8209;1</h2>
-  <p class="lede">Every sound is synthesized live by the firmware: no samples. These were recorded straight from the instrument's own audio, punch-in effects and all.</p>
-  <div class="tracks" id="tracks"></div>
+  <p class="lede">Every sound is synthesized live by the firmware: no samples. Watch each one play on the instrument's own screens, punch-in effects and all.</p>
+  <div class="stage">
+    <div class="screen"><video id="vid" playsinline preload="metadata" poster="video/glasshouse.jpg" aria-label="The FM-1's screen while the song plays"></video><p>The firmware's screens as it plays, recorded from the emulator.</p></div>
+    <div class="tracks" id="tracks"></div>
+  </div>
 </div></section>
 
 <style>
@@ -121,13 +151,13 @@ nav .btn{min-height:38px;padding:0 16px;font-size:14px}
 .facts p{color:var(--mid);margin-top:10px;font-size:16px}
 </style>
 <section class="band sounds" id="sounds"><div class="wrap">
-  <h2>104 sounds in 13 families</h2>
-  <p class="lede">Each family has its own shape on screen, drawn in the track's colour, so you can tell a kick from a bell from across the room. Pick any sound for any track, then lock other sounds onto single steps.</p>
+  <h2>104 presets to start from, all yours to reshape</h2>
+  <p class="lede">Thirteen families, each with its own shape on screen. Every preset opens up completely: its synthesis parameters, envelope, filter, EQ, drive, crush and sends. Keep what you make in your own bank of 32 named user sounds, and call it up on any track or any single step.</p>
   <div class="grid" id="fams"></div>
   <div class="facts">
-    <div><strong>3</strong><p>Synthesis engines: the classic voices, an FM drum engine and a noise voice, each with up to 16 parameters to shape.</p></div>
+    <div><strong>3</strong><p>Synthesis engines: the classic voices, an FM drum engine and a noise voice, with up to 16 parameters each.</p></div>
+    <div><strong>32</strong><p>User sounds of your own, named letter by letter, saved with every edit you made to them.</p></div>
     <div><strong>4</strong><p>Parameter locks per step, plus a different sound on any step, so one track can play a whole kit.</p></div>
-    <div><strong>16</strong><p>Patterns, chained into songs of up to 32 entries with repeats. Eight named song slots save on the instrument.</p></div>
   </div>
 </div></section>
 
@@ -186,11 +216,13 @@ nav .btn{min-height:38px;padding:0 16px;font-size:14px}
 @media(max-width:900px){.box .grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.box .grid{grid-template-columns:minmax(0,1fr)}}
 .box h3{font-size:19px;font-stretch:115%;margin-bottom:8px}
+.box .tag2{font-size:clamp(20px,2.2vw,26px);font-stretch:115%;font-weight:600;color:var(--mid);margin-top:12px;max-width:none}
 .box p{color:var(--mid);font-size:16px;margin:0}
 .box b{color:var(--ink);font-weight:600}
 </style>
-<section class="box" id="more"><div class="wrap">
-  <h2>Built for making whole tracks</h2>
+<section class="box" id="features"><div class="wrap">
+  <h2>Features</h2>
+  <p class="tag2">Everything you need to make whole tracks, not just loops.</p>
   <div class="grid" id="more-grid"></div>
 </div></section>
 
@@ -226,9 +258,9 @@ footer p{margin:0}
 <script>
 {
 const SONGS=[
- {id:'glasshouse',name:'GLASSHOUSE',info:'100 BPM · glassy and patient',len:85.8,bpm:100},
- {id:'septet',name:'SEPTET',info:'137 BPM · rings in seven',len:95.3,bpm:137},
- {id:'splinter',name:'SPLINTER',info:'168 BPM · fast and broken',len:72.8,bpm:168}];
+ {id:'glasshouse',name:'GLASSHOUSE',info:'Glitch hop',len:85.6,bpm:100},
+ {id:'septet',name:'SEPTET',info:'IDM',len:95.1,bpm:137},
+ {id:'splinter',name:'SPLINTER',info:'Breaks / juke',len:72.6,bpm:168}];
 const PEAKS={"glasshouse":[10,79,83,12,15,72,86,89,87,88,89,78,89,96,86,92,89,85,90,77,88,98,87,84,88,84,87,74,45,62,87,74,85,91,88,94,100,85,89,92,100,97,90,83,91,90,89,85,75,65,90,52,88,72,95,79,59,45,96,79,86,88,88,87,91,87,91,94,100,94,89,92,94,92,86,90,77,78,89,87,83,45,94,84,54,32,95,88,59,26,96,76,50,9,6,6],"septet":[100,49,24,41,25,38,23,98,58,41,48,42,45,44,59,51,59,77,38,45,46,50,44,47,83,38,45,31,88,40,52,61,82,54,36,86,45,55,60,82,57,24,68,49,100,66,62,72,96,80,49,49,52,46,58,38,66,26,55,37,78,65,36,58,28,53,38,76,66,54,61,50,49,89,87,63,39,74,48,45,88,87,58,39,68,42,98,40,39,36,44,92,56,6,6,6],"splinter":[39,33,36,32,36,20,46,78,73,51,75,59,64,76,6,88,54,60,72,69,64,76,90,76,53,79,63,64,74,35,90,62,70,79,62,62,69,100,71,6,50,52,47,58,72,78,55,57,81,59,62,55,71,78,68,85,78,78,85,48,75,79,79,74,76,70,69,100,75,60,78,73,66,48,47,81,78,60,80,68,56,65,99,90,71,70,72,67,71,68,25,6,6,6,6,6]};
 const SHOTS=[
  ['firstboot_playing','Orbits','All eight tracks as rings. Hits light up as they pass the gate at the bottom.'],
@@ -241,12 +273,15 @@ const SHOTS=[
  ['song_playing','Song','Patterns A1 to D4 and the chain that plays them.'],
  ['mixer','Mixer','Live meters, levels, mutes and solos for all eight tracks.']];
 const MORE=[
- ['Your own sounds','Keep a track\'s whole sound, knobs, filter, EQ and all, as one of 32 user sounds. Name it letter by letter and call it up on any track.'],
- ['Copy, paste, undo','Hold a step and tap others to copy it, paste it onto any track, and undo or redo the last edit with the OCT keys.'],
- ['Songs that last','Chain the 16 patterns into a song, name it, and keep eight of them. Back everything up to a file from the browser.'],
- ['Chokes and cuts','Any track or step can cut another track off when it hits, like an open hi&#8209;hat choked by a closed one.'],
- ['Plays with others','MIDI clock out, or follow another machine\'s clock in. Notes in and out, and the FM-1 records straight into your computer over USB.'],
- ['See what it costs','A CPU page shows which track and which setting spends the processor, so a busy song stays clean.']];
+ ['Orbit sequencer','Eight tracks of 1 to 16 steps, each turning at its own speed against the bar for polyrhythms and odd meters. Fill, rotate and warp the ring; chance, conditions and ratchets on any step.'],
+ ['Step locks','Any step can have its own sound, pitch, volume, condition and up to four parameters. Copy a step onto others, paste it on any track, and undo or redo with the OCT keys.'],
+ ['Two LFOs a track','Sine, triangle, saw, square, sample-and-hold and drift, from 16 bars to 1/32 or free in Hz. Point them at any parameter, the ring itself (steps, fill, speed) or GEN.'],
+ ['GEN','A Turing machine on every track, driving hits, pitch, sound, the order of the steps or any parameter. Chop it live from the keys, let an LFO evolve it, print what you like into a pattern.'],
+ ['PUNCH','Sixteen performance effects, from 1/64 repeats to tape stop, reverse and roll. Hold several at once, record them over a pattern or a whole song, or play them from a USB pad controller.'],
+ ['Shape and mix','Envelope, filter with drive, three-band EQ, bit crush, pan and width, and delay and reverb sends on every track. Chokes between tracks, live meters and a master limiter.'],
+ ['Songs and backup','Chain the 16 patterns into songs of up to 32 steps, name them, keep eight. Back up everything to a file from the browser, and restore it on any FM-1.'],
+ ['MIDI and USB','Notes in and out, MIDI clock out or in from another machine, USB MIDI pads, and the FM-1 recorded straight into your computer over USB.'],
+ ['A CPU monitor','See which track and which setting spends the processor, and what was happening at the busiest moment, so a dense song stays clean.']];
 const FAMS=[['kicks','Kicks & thuds'],['claps','Claps & hats'],['metals','Metals & bells'],['zaps','Zaps & lasers'],['pings','Pings & bloops'],['strings','Ticks & strings'],['glitch','Glitch & texture'],['tones','Tones'],['fmlab','FM lab'],['lows','Lows'],['bodies','Bodies'],['ticks','Ticks'],['grains','Grains']];
 const $=s=>document.querySelector(s);
 const mmss=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
@@ -260,7 +295,7 @@ $('#prev').onclick=()=>step(-1);$('#next').onclick=()=>step(1);
 reel.addEventListener('keydown',e=>{if(e.key==='ArrowRight')step(1);if(e.key==='ArrowLeft')step(-1)});
 
 $('#tracks').innerHTML=SONGS.map((s,i)=>`<div class="trk" data-i="${i}"><button type="button" aria-label="Play ${s.name}">▶</button><h3>${s.name}<small>${s.info}</small></h3><div class="wave" role="slider" aria-label="${s.name} position" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">${PEAKS[s.id].map(p=>`<i style="height:${p}%"></i>`).join('')}</div><time>${mmss(s.len)}</time></div>`).join('');
-const audio=new Audio();audio.preload='none';
+const audio=$('#vid');
 let cur=-1;
 const rows=[...document.querySelectorAll('.trk')];
 function paint(){
@@ -275,12 +310,10 @@ function paint(){
     r.querySelector('.wave').setAttribute('aria-valuenow',Math.round(f*100));
     r.querySelector('time').textContent=i===cur&&audio.currentTime>0?mmss(audio.currentTime):mmss(SONGS[i].len);
   });
-  const hp=$('#heroPlay'),g=cur===0&&!audio.paused;
-  hp.textContent=g?'❚❚ Pause GLASSHOUSE':'▶ Play GLASSHOUSE';hp.setAttribute('aria-pressed',g);
   $('#now').innerHTML=!audio.paused&&cur>=0?`Now playing <b>${SONGS[cur].name}</b>`:'8 tracks · '+(cur>=0?SONGS[cur].bpm:100)+' BPM';
 }
 function play(i,at){
-  if(i!==cur){cur=i;audio.src='audio/'+SONGS[i].id+'.mp3';}
+  if(i!==cur){cur=i;audio.src='video/'+SONGS[i].id+'.mp4';audio.poster='video/'+SONGS[i].id+'.jpg';}
   const go=()=>{if(at!=null&&audio.duration)audio.currentTime=at*audio.duration;audio.play().catch(()=>{});};
   if(at!=null&&!audio.duration)audio.addEventListener('loadedmetadata',go,{once:true});
   go();
@@ -291,7 +324,13 @@ rows.forEach((r,i)=>{
   w.onclick=e=>{const b=w.getBoundingClientRect();play(i,(e.clientX-b.left)/b.width)};
   w.onkeydown=e=>{if(i!==cur||!audio.duration)return;if(e.key==='ArrowRight')audio.currentTime+=5;if(e.key==='ArrowLeft')audio.currentTime-=5};
 });
-$('#heroPlay').onclick=()=>{if(cur===0&&!audio.paused)audio.pause();else play(0)};
+const sz=$('#sizzle'),szw=$('#reelv');
+const szGo=()=>{audio.pause();sz.controls=true;szw.classList.add('on');sz.play().catch(()=>{})};
+$('#sizzlePlay').onclick=szGo;
+sz.addEventListener('play',()=>{audio.pause();szw.classList.add('on');sz.controls=true});
+audio.addEventListener('play',()=>sz.pause());
+$('#heroPlay').onclick=()=>{szGo();$('#watch').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'center'})};
+audio.addEventListener('click',()=>{if(cur<0)play(0);else if(audio.paused)audio.play().catch(()=>{});else audio.pause()});
 ['play','pause','timeupdate','ended','loadedmetadata'].forEach(ev=>audio.addEventListener(ev,paint));
 
 // the hero: eight rings at the firmware's ratios, hits flashing as they pass the gate

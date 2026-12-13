@@ -24,3 +24,8 @@ Before any of it: every screen on one sheet for a design pass on spacing, header
 ## SCAPE
 
 The melodic unit: its own firmware for a second FM-1, with PULSE hosting it over USB-C (a powered hub between them).
+
+## In the browser
+
+- **Bounce to WAV.** A page on the site that takes a backup (from the FM-1 over USB, or a file) and renders any of its songs to a WAV download, and stems once PULSE has them. It runs PULSE's own code in the browser, the same build as the emulator, so the file sounds exactly as the instrument plays.
+- **The live mirror** (fm1-base's `live.html`) on the site: the FM-1's own screen mirrored in the browser and recorded as video, for footage of the real instrument.
