@@ -1,0 +1,48 @@
+# IDMachine PULSE (0.37.2): picking the pattern already playing (HOME + its key) keeps its edits; picking another and
+# coming back finds them too.
+#   ./build.sh pulse --host && IDM_NO_DEMO=1 pulse/build/host/idmachine-pulse_host pulse/tests/reloadpat.txt OUTDIR
+wait 2200
+tap SEQ
+wait 60
+expect pat 0
+expect mask 4369
+key w2 down 100
+wait 60
+key w2 up
+wait 60
+expect mask 4373
+press HOME
+wait 30
+key w0 down 100
+wait 60
+key w0 up
+wait 30
+release HOME
+wait 60
+tap SEQ
+wait 60
+expect pat 0
+expect mask 4373
+press HOME
+wait 30
+key w1 down 100
+wait 60
+key w1 up
+wait 30
+release HOME
+wait 60
+tap SEQ
+wait 60
+expect pat 1
+press HOME
+wait 30
+key w0 down 100
+wait 60
+key w0 up
+wait 30
+release HOME
+wait 60
+tap SEQ
+wait 60
+expect pat 0
+expect mask 4373
