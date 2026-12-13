@@ -1,0 +1,17 @@
+# 0.34.1: the EQ's gains read honestly. A click is about 0.6 dB: under 2 dB they read in tenths (+0.6), never 0 unless
+# flat; all three flat, the curve reads OFF (the EQ then out of the chain, costing nothing).
+wait 2400
+tap ENV
+wait 30
+spin SELECT 2
+wait 30
+expect page 2
+expect eqlo 0
+shot eq_off.png
+spin K1 1
+wait 30
+expect eqlo 3
+shot eq_small.png
+spin K1 -1
+wait 30
+expect eqlo 0
