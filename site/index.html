@@ -14,7 +14,8 @@
 <meta name="twitter:card" content="summary_large_image">
 <style>
 @font-face{font-family:Archivo;src:url(fonts/archivo.woff2) format("woff2");font-weight:100 900;font-stretch:62% 125%;font-display:swap}
-@font-face{font-family:Silkscreen;src:url(fonts/silkscreen.woff2) format("woff2");font-display:swap}
+@font-face{font-family:IDM5;src:url(fonts/idm5.woff2) format("woff2"),url(fonts/idm5.woff) format("woff")}
+@font-face{font-family:Silkscreen;src:url(fonts/silkscreen.woff2) format("woff2"),url(fonts/silkscreen.woff) format("woff"),url(fonts/silkscreen.ttf) format("truetype");font-display:swap}
 :root{color-scheme:dark;--bg:#0a1322;--panel:#111f36;--line:#22344f;--ink:#e6ecf5;--mid:#93a3ba;--coral:#ff5a3c;--amber:#ffb000;--w:1240px}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:400 17px/1.55 Archivo,system-ui,sans-serif;font-stretch:100%;overflow-x:clip}
@@ -24,7 +25,7 @@ p{margin:0 0 1em;max-width:62ch}a{color:inherit}
 .wrap{max-width:var(--w);margin:0 auto;padding:0 clamp(16px,4vw,40px)}
 .band{padding:clamp(64px,9vw,120px) 0}
 .lede{color:var(--mid);font-size:19px;margin-top:20px}
-.px{font-family:Silkscreen,monospace;letter-spacing:0}
+.px{font-family:IDM5,Silkscreen,monospace;letter-spacing:0}
 img.scr{image-rendering:pixelated;display:block;width:100%;height:auto;border-radius:6px}
 :focus-visible{outline:2px solid var(--amber);outline-offset:3px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
@@ -54,7 +55,7 @@ nav .btn{min-height:38px;padding:0 16px;font-size:14px}
 <style>
 .hero{padding:clamp(40px,6vw,80px) 0 clamp(56px,7vw,96px);border-bottom:1px solid var(--line)}
 .hero .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);gap:clamp(24px,4vw,64px);align-items:center}
-.hero h1{font:400 clamp(40px,5vw,72px)/1.02 Silkscreen,monospace;letter-spacing:-.02em}
+.hero h1{font:400 clamp(40px,5vw,72px)/1.02 IDM5,Silkscreen,monospace;letter-spacing:-.02em}
 .hero h1 span{display:block;white-space:nowrap}
 .hero h1 b{color:var(--coral);font-weight:400}
 .hero .tag{font-size:clamp(24px,2.8vw,34px);font-stretch:125%;font-weight:700;line-height:1.15;margin-top:18px;max-width:20ch}
@@ -143,7 +144,7 @@ nav .btn{min-height:38px;padding:0 16px;font-size:14px}
 <style>
 .sounds .grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:12px;margin-top:40px}
 .fam.usr{background:none;border:2px dashed var(--line);display:flex;flex-direction:column;justify-content:center}
-.fam.usr strong{display:block;font:400 56px/84px Silkscreen,monospace;color:var(--coral);margin:0 auto 12px}
+.fam.usr strong{display:block;font:400 56px/84px IDM5,Silkscreen,monospace;color:var(--coral);margin:0 auto 12px}
 .fam{background:var(--panel);border-radius:14px;padding:18px 16px 16px;text-align:center}
 .fam img{width:84px;height:84px;image-rendering:pixelated;display:block;margin:0 auto 12px}
 .fam b{display:block;font-size:15px;font-stretch:115%}
@@ -222,7 +223,7 @@ nav .btn{min-height:38px;padding:0 16px;font-size:14px}
 @media(max-width:900px){.box .grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.box .grid{grid-template-columns:minmax(0,1fr)}}
 .box h3{font-size:19px;font-stretch:115%;margin-bottom:8px}
-.box .sub{font:400 20px/1 Silkscreen,monospace;color:var(--coral);margin:0 0 24px}
+.box .sub{font:400 20px/1 IDM5,Silkscreen,monospace;color:var(--coral);margin:0 0 24px}
 .box h2.show{font-size:clamp(26px,3.7vw,50px);line-height:1.12;max-width:none}
 .box h2.show span{display:block}
 @media(max-width:640px){.box h2.show span{margin-bottom:.3em}}

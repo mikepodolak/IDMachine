@@ -7,8 +7,8 @@ BG = (10, 19, 34); INK = (230, 236, 245); MID = (147, 163, 186); LINE = (34, 52,
 BAR = 240.0 / BPM; FPS = 1000 / 33.0
 SEG, NB = starts()
 SUB = ImageFont.truetype('/tmp/sz/archivo_body.ttf', 46)
-LBL = ImageFont.truetype('/tmp/sz/silkscreen.ttf', 54)
-BIG = ImageFont.truetype('/tmp/sz/silkscreen.ttf', 120)
+LBL = ImageFont.truetype('/tmp/sz/idm5.ttf', 54)
+BIG = ImageFont.truetype('/tmp/sz/idm5.ttf', 120)
 CARDS = {
  'title': (None, 'Rhythm in orbit.'),
  'tracks': ('Eight tracks.\nEach one a ring.', 'Watch them come in: two, five, then eight.'),
@@ -91,7 +91,7 @@ p = subprocess.Popen(['ffmpeg', '-y', '-v', 'error', '-f', 'rawvideo', '-pix_fmt
 base = Image.new('RGB', (W, H), BG); bd = ImageDraw.Draw(base)
 SX = (W - 960) // 2
 bd.rounded_rectangle((SX - 12, 48, SX + 972, 1032), radius=22, fill=(0, 0, 0), outline=LINE, width=2)
-mark = Image.new('RGBA', (500, 50), (0, 0, 0, 0)); ImageDraw.Draw(mark).text((0, 0), 'IDMachine_PULSE', font=ImageFont.truetype('/tmp/sz/silkscreen.ttf', 26), fill=LINE)
+mark = Image.new('RGBA', (500, 50), (0, 0, 0, 0)); ImageDraw.Draw(mark).text((0, 0), 'IDMachine_PULSE', font=ImageFont.truetype('/tmp/sz/idm5.ttf', 26), fill=LINE)
 cbase = Image.new('RGB', (W, H), BG)
 for i, f in enumerate(frames):
     t = 0.08 + i / FPS; b = t / BAR
