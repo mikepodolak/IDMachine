@@ -1,0 +1,51 @@
+# 0.37.1: GLO's USER page, the user sounds named. K1 chooses one, K3 the letter's place, K4 the letter (TIGHT1 to
+# UIFHT1 here); key 1 LOADs it onto the track, 2 KEEPs the track's sound into it (twice over one kept), 3 CLEARs it
+# (twice). Kept leaving the page; across a restart.
+wait 2400
+press SEL
+wait 30
+tap SAVE
+wait 30
+release SEL
+wait 100
+expect usr 1
+tap GLO
+wait 60
+spin SELECT 5
+wait 60
+expect page 5
+expect usercur 0
+spin K4 1
+wait 30
+expect username0 85
+spin K3 1
+spin K3 1
+wait 30
+spin K4 -1
+wait 30
+expect username2 70
+shot user_page.png
+spin K1 1
+wait 30
+key w1 down 100
+wait 40
+key w1 up
+wait 60
+expect nuser 2
+spin K1 -1
+wait 30
+key w2 down 100
+wait 40
+key w2 up
+wait 40
+expect nuser 2
+key w2 down 100
+wait 40
+key w2 up
+wait 60
+expect nuser 1
+tap HOME
+wait 100
+reboot
+wait 2400
+expect nuser 1

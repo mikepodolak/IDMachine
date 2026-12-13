@@ -27,6 +27,10 @@ expect page 4
 shot glo_cpu.png
 spin SELECT 1
 wait 100
+expect page 5
+shot glo_user.png
+spin SELECT 1
+wait 100
 shot help_basics.png
 spin SELECT 1
 wait 100
