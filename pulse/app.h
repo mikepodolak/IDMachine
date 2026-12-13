@@ -22,7 +22,8 @@ enum { OBJ_SETTINGS, OBJ_PANEL, OBJ_V08_A, OBJ_V08_B, OBJ_V08_C, OBJ_V08_D,   /*
  * the songs' pool; their entries a spare pair, never written; 0.25: OBJ_V08_A, the spare pair, the song's PUNCH
  * track, OBJ_SPK). The songs: pooled, 28 sectors from 0xC0000 */
 #define OBJ_SPK OBJ_V08_A
-#define APP_STORE_MAP {0xFC000u, 0xDC000u, 0xE5000u, 0xE5000u, 0xE5000u, 0xE5000u, \
+#define OBJ_USER OBJ_V08_B                /* (0.37) the USER sounds: 32 kept sounds, at 0x9E000 (the data area's free start) */
+#define APP_STORE_MAP {0xFC000u, 0xDC000u, 0xE5000u, 0x9E000u, 0xE5000u, 0xE5000u, \
                        0xE5000u, 0xE5000u, 0xE5000u, 0xE5000u, 0xE5000u, 0xE5000u, 0xE5000u, 0xE5000u, \
                        0xA0000u, 0xA2000u, 0xA4000u, 0xA6000u, 0xA8000u, 0xAA000u, 0xAC000u, 0xAE000u, \
                        0xB0000u, 0xB2000u, 0xB4000u, 0xB6000u, 0xB8000u, 0xBA000u, 0xBC000u, 0xBE000u, \
@@ -42,9 +43,10 @@ enum { OBJ_SETTINGS, OBJ_PANEL, OBJ_V08_A, OBJ_V08_B, OBJ_V08_C, OBJ_V08_D,   /*
                          OBJ_PAT_0 + 0, OBJ_PAT_0 + 1, OBJ_PAT_0 + 2, OBJ_PAT_0 + 3, OBJ_PAT_0 + 4, OBJ_PAT_0 + 5, OBJ_PAT_0 + 6, OBJ_PAT_0 + 7,\
                          OBJ_PAT_0 + 8, OBJ_PAT_0 + 9, OBJ_PAT_0 + 10, OBJ_PAT_0 + 11, OBJ_PAT_0 + 12, OBJ_PAT_0 + 13, OBJ_PAT_0 + 14, OBJ_PAT_0 + 15,\
                          OBJ_SONG_0 + 0, OBJ_SONG_0 + 1, OBJ_SONG_0 + 2, OBJ_SONG_0 + 3, OBJ_SONG_0 + 4, OBJ_SONG_0 + 5, OBJ_SONG_0 + 6, OBJ_SONG_0 + 7, OBJ_SONG_0 + 8, OBJ_SONG_0 + 9, OBJ_SONG_0 + 10, OBJ_SONG_0 + 11,\
-                         OBJ_SONG_0 + 12, OBJ_SONG_0 + 13, OBJ_SONG_0 + 14, OBJ_SONG_0 + 15, OBJ_SONG_0 + 16, OBJ_SONG_0 + 17, OBJ_SONG_0 + 18, OBJ_SONG_0 + 19, OBJ_SONG_0 + 20, OBJ_SONG_0 + 21, OBJ_SONG_0 + 22, OBJ_SONG_0 + 23}
+                         OBJ_SONG_0 + 12, OBJ_SONG_0 + 13, OBJ_SONG_0 + 14, OBJ_SONG_0 + 15, OBJ_SONG_0 + 16, OBJ_SONG_0 + 17, OBJ_SONG_0 + 18, OBJ_SONG_0 + 19, OBJ_SONG_0 + 20, OBJ_SONG_0 + 21, OBJ_SONG_0 + 22, OBJ_SONG_0 + 23, OBJ_USER}
 #define APP_BACKUP_MAGIC 0x504D4449u      /* "IDMP" */
-#define APP_BACKUP_VERSION 1
+#define APP_BACKUP_VERSION 2                /* (0.37: the USER sounds at the end) */
+#define APP_BACKUP_VERSION_MIN 1            /* (a 0.34 backup: everything but those) */
 #define APP_BACKUP_WHAT "replaces all songs"
 int app_backup_playing(void);           /* (the hooks, declared: the device's backup.c calls them first) */
 void app_backup_flush(void);
