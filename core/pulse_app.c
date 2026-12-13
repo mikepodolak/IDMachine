@@ -34,7 +34,7 @@
 #endif
 
 #define IDM_ROLE "PULSE"
-#define IDM_VERSION "0.33 CUT"
+#define IDM_VERSION "0.33 CUT, NAMES"
 #define NTRACK 8
 #define MAXSTEPS 16
 #define NPAT 16                          /* patterns A1 .. D4 */
@@ -2503,7 +2503,23 @@ static uint8_t song_cur = ENTRY_SLOT0, song_arm, song_seen;   /* the entry chose
 static uint32_t song_arm_at, song_seed;
 static song_hdr_t song_list[NENTRY];
 static int8_t song_have[NENTRY];
-static char song_pend[SONG_NAME];        /* the name a SAVE gives (K2 rolls another) */
+static char song_pend[SONG_NAME];        /* the name a SAVE gives (K2 rolls another; K3, K4 spell it, 0.33) */
+static uint8_t song_curs;                /* (0.33) the letter K4 turns */
+static void idm_spell(int32_t e)         /* K4: the letter at the cursor turned (a gap before it: spaces) */
+{
+    static const char CH[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-";
+    uint32_t i, at = 0, n = sizeof CH - 1u, c = song_curs;
+    for (i = 0; i < c; i++)
+        if (!song_pend[i])
+            song_pend[i] = ' ';
+    for (i = 0; i < n; i++)
+        if (CH[i] == (song_pend[c] ? song_pend[c] : ' '))
+            at = i;
+    song_pend[c] = CH[((int32_t)at + (e > 0 ? 1 : -1) + (int32_t)n) % (int32_t)n];
+    for (i = SONG_NAME - 1u; i > 0u && (song_pend[i - 1u] == ' ' || !song_pend[i - 1u]); i--)
+        song_pend[i - 1u] = 0;           /* (no spaces at the end) */
+    song_pend[SONG_NAME - 1u] = 0;
+}
 static void idm_songs_key(uint32_t w);
 static void idm_songs_pend(void);
 static void idm_knob(uint32_t i, int32_t e)
@@ -2516,6 +2532,14 @@ static void idm_knob(uint32_t i, int32_t e)
             if (i == 1u && song_cur >= ENTRY_SLOT0) {
                 song_seed += (uint32_t)(e > 0 ? 1 : -1);
                 idm_song_name(song_seed, song_pend);
+                ui.redraw = 1;
+                return;
+            }
+            if (i >= 2u && song_cur >= ENTRY_SLOT0) {   /* (0.33) K3 the letter's place, K4 the letter */
+                if (i == 2u)
+                    song_curs = (uint8_t)clamp((int32_t)song_curs + (e > 0 ? 1 : -1), 0, (int32_t)SONG_NAME - 2);
+                else
+                    idm_spell(e);
                 ui.redraw = 1;
                 return;
             }
@@ -4944,8 +4968,10 @@ static void idm_glo_songs(void)
         char nm[SONG_NAME + 1];
         memcpy(nm, song_pend, SONG_NAME);
         nm[SONG_NAME] = 0;
-        ui_text(8, 226, 1, "K2 NAME", K_DIM);
-        ui_text(56, 226, 1, nm, K_AMBER);
+        ui_text(8, 221, 1, "NAME", K_DIM);
+        ui_text(56, 221, 1, nm, K_AMBER);
+        cv_rect(56 + 6 * (int32_t)song_curs, 229, 5, 1, K_INK);   /* (0.33: the letter K4 turns) */
+        ui_text(8, 232, 1, "K2 ROLLS ONE, K3 K4 SPELL IT", K_FAINT);
     } else
         ui_text(8, 226, 1, "K1: CHOOSE", K_DIM);
 }
@@ -5330,6 +5356,10 @@ int app_expect(const char *what, int *got)
         *got = gen_play[set.sel];
     else if (!strcmp(what, "trkpk"))   /* (0.31.1) the selected track's meter, x1000 */
         *got = (int)(trk_peak[set.sel] * 1000.0f);
+    else if (!strncmp(what, "songpend", 8))   /* (0.33) the name a SAVE gives: its letter N, as a code (0: none) */
+        *got = (unsigned char)song_pend[atoi(what + 8) % (int)SONG_NAME];
+    else if (!strcmp(what, "songcurs"))
+        *got = song_curs;
     else if (!strcmp(what, "genlocknow"))   /* (0.31) GEN's LOCK and RANGE as played: EVOLVE's LFO on them */
         *got = idm_gen_lock(set.sel);
     else if (!strcmp(what, "genrngnow"))
