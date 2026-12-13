@@ -149,6 +149,10 @@ jobs:
           IDM_NO_DEMO=1 pulse/build/host/idmachine-pulse_host pulse/tests/demo.txt _site/shots/pulse
           cp _site/shots/pulse/demo_orbits.png _site/shots/pulse/cover.png
           cp _site/shots/scape/overview.png _site/shots/scape/cover.png
+          # the emulator page's name: fm1-base writes the build name (idmachine-pulse); the page says IDMachine PULSE
+          # (the storage keys, idmachine-pulse-emu-*, keep the build name, so saved sessions stay)
+          python3 -c "import re,sys; p=sys.argv[1]; s=open(p).read(); open(p,'w').write(re.sub(r'idmachine-pulse(?![-\w.])', 'IDMachine PULSE', s))" _site/pulse/index.html
+          grep -q '<title>IDMachine PULSE in the browser</title>' _site/pulse/index.html
           rm -f _site/shots/*/*.wav
       - uses: actions/download-artifact@v4
         with:
