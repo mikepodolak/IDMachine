@@ -1,0 +1,49 @@
+# 0.33: a song's name spelled. GLO's SONGS page, a slot chosen: K2 rolls a made-up name as before; K3 moves to a
+# letter (11 places), K4 turns it (space, A-Z, 0-9, -); a gap before it fills with spaces, spaces at the end go. SAVE
+# keeps it. (The rolled name here: 11 letters, R first, a space at 6, Z at 10 and A at 11.)
+wait 2400
+tap GLO
+wait 60
+expect page 0
+expect songsize 0
+expect songcurs 0
+expect songpend0 82
+expect songpend5 32
+spin K4 1
+wait 30
+expect songpend0 83
+spin K4 -1
+wait 30
+expect songpend0 82
+spin K3 1
+spin K3 1
+spin K3 1
+spin K3 1
+spin K3 1
+spin K3 1
+spin K3 1
+spin K3 1
+spin K3 1
+spin K3 1
+spin K3 1
+spin K3 1
+wait 30
+expect songcurs 10
+spin K4 1
+wait 30
+expect songpend10 66
+expect songpend9 90
+shot songs_spell.png
+spin K4 -1
+wait 30
+expect songpend10 65
+spin K4 -1
+wait 30
+expect songpend10 0
+expect songpend9 90
+key w1 down 100
+wait 50
+key w1 up
+wait 150
+expect songslot 1
+shot songs_named.png
