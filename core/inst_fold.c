@@ -70,6 +70,7 @@ static void fold_render(float *l0, float *r0, uint32_t n)   /* each voice into i
         fold_voice_t *v = &fold_v[j];
         if (!v->on)
             continue;
+        dsp_cost_to(v->bus);   /* (0.32: the CPU monitor) */
         float *l = bus_l[v->bus], *r = bus_r[v->bus];
         for (i = 0; i < n; i++) {
             float x = dsp_sin(v->ph) * (1.0f + v->fold * v->fenv), s;

@@ -93,6 +93,7 @@ static void fmd_render(float *l0, float *r0, uint32_t n)   /* each voice into it
         float *l, *r, dg;
         if (!v->on)
             continue;
+        dsp_cost_to(v->bus);   /* (0.32: the CPU monitor) */
         l = bus_l[v->bus];
         r = bus_r[v->bus];
         dg = 1.0f + v->drive * 5.0f;

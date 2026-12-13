@@ -69,6 +69,7 @@ static void ping_render(float *l0, float *r0, uint32_t n)   /* each voice into i
         float inc = 0.0f;
         if (!v->on)
             continue;
+        dsp_cost_to(v->bus);   /* (0.32: the CPU monitor) */
         float *l = bus_l[v->bus], *r = bus_r[v->bus];
         for (i = 0; i < n; i++) {
             float s;

@@ -68,6 +68,7 @@ static void kicks_render(float *l0, float *r0, uint32_t n)   /* each voice into 
         kicks_voice_t *v = &kicks_v[j];
         if (!v->on)
             continue;
+        dsp_cost_to(v->bus);   /* (0.32: the CPU monitor) */
         float *l = bus_l[v->bus], *r = bus_r[v->bus];
         for (i = 0; i < n; i++) {
             float s = dsp_sin(v->ph) + v->harm * dsp_sin(2.0f * v->ph), c, nz = dsp_noise(&v->noise);

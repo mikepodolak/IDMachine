@@ -11,6 +11,18 @@
  * shape all its sounds draw in the track's colour (core/forms.c). PRESET scrolls the sounds in order, family by family. */
 #include "dsp.h"
 
+/* (0.32) the CPU monitor: the render's time (plat_ticks24's) each bus's voices took. Each engine's loop charges a voice's
+ * time to its bus (dsp_cost_to as it starts one); what is no voice's goes to DSP_NBUS. The app reads and zeroes it */
+static uint32_t dsp_cost[DSP_NBUS + 1], dsp_cost_t0;
+static uint8_t dsp_cost_bus = DSP_NBUS;
+static inline void dsp_cost_to(uint32_t bus)
+{
+    uint32_t now = plat_ticks24();
+    dsp_cost[dsp_cost_bus] += now - dsp_cost_t0;
+    dsp_cost_t0 = now;
+    dsp_cost_bus = (uint8_t)(bus < DSP_NBUS ? bus : DSP_NBUS);
+}
+
 enum { I_METAL, I_KICKS, I_NOISE, I_LASER, I_FOLD, I_PING, I_MODAL, I_GLITCH, I_FMD, I_NZV, NINST };
 static volatile uint32_t inst_hits;      /* every hit of every engine: the screens see new ones */
 static volatile float inst_level[NINST]; /* each engine's summed envelope now, for the screens */
@@ -125,16 +137,14 @@ static const engine_t ENGINE[NENGINE] = {
 
 static void bank_render(float *l, float *r, uint32_t n)   /* audio interrupt: every engine's voices */
 {
-    metal_render(l, r, n);
-    kicks_render(l, r, n);
-    noise_render(l, r, n);
-    laser_render(l, r, n);
-    fold_render(l, r, n);
-    ping_render(l, r, n);
-    modal_render(l, r, n);
-    glitch_render(l, r, n);
-    fmd_render(l, r, n);
-    nzv_render(l, r, n);
+    static void (*const R[NENGINE])(float *, float *, uint32_t) = {metal_render, kicks_render, noise_render, laser_render,
+        fold_render, ping_render, modal_render, glitch_render, fmd_render, nzv_render};
+    uint32_t e;
+    for (e = 0; e < NENGINE; e++) {
+        dsp_cost_to(DSP_NBUS);           /* (0.32: each voice's time to its bus, the rest to none) */
+        R[e](l, r, n);
+    }
+    dsp_cost_to(DSP_NBUS);
 }
 
 /* a track plays at most two voices: a new hit fades out (in ~10 ms) every voice on its bus older than the hit before

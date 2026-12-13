@@ -34,7 +34,7 @@
 #endif
 
 #define IDM_ROLE "PULSE"
-#define IDM_VERSION "0.31.2 GEN EVOLVE"
+#define IDM_VERSION "0.32 CPU"
 #define NTRACK 8
 #define MAXSTEPS 16
 #define NPAT 16                          /* patterns A1 .. D4 */
@@ -1577,6 +1577,44 @@ static void idm_chain(uint32_t t, float *ol, float *or, float *sd, float *sr, ui
     }
 }
 
+/* (0.32) the CPU monitor (GLO's CPU page): each block's time, by who spent it, in % of the block's budget (5.8 ms).
+ * cpu_avg: each track's (its voices, its chain), the FX bus's, the rest's, smoothed; cpu_spk: the worst block lately,
+ * each track's share of it then (held 4 s, then the next worst takes its place) */
+#define CPU_BUDGET ((float)APP_BLOCK / 44100.0f * 1e6f * (float)PLAT_TICKS_PER_US)
+enum { CPU_FX = NTRACK, CPU_REST, NCPU };
+static float cpu_avg_v[NTRACK], cpu_avg_c[NTRACK], cpu_avg[NCPU], cpu_tot, cpu_spk[NCPU], cpu_spk_v[NTRACK], cpu_spk_tot;
+static uint32_t cpu_spk_at, cpu_chain[NTRACK], cpu_fx;
+static void idm_cpu_block(uint32_t t0)   /* the block's end: its costs into the monitor */
+{
+    float tot = (float)(plat_ticks24() - t0) / CPU_BUDGET * 100.0f, sum = 0.0f, v[NCPU], vv[NTRACK];
+    uint32_t t, now = plat_ms();
+    for (t = 0; t < NTRACK; t++) {
+        float c = (float)cpu_chain[t] / CPU_BUDGET * 100.0f;
+        vv[t] = (float)dsp_cost[t] / CPU_BUDGET * 100.0f;
+        v[t] = vv[t] + c;
+        cpu_avg_v[t] += (vv[t] - cpu_avg_v[t]) * 0.02f;
+        cpu_avg_c[t] += (c - cpu_avg_c[t]) * 0.02f;
+        sum += v[t];
+        dsp_cost[t] = 0;
+        cpu_chain[t] = 0;
+    }
+    v[CPU_FX] = (float)cpu_fx / CPU_BUDGET * 100.0f;
+    v[CPU_REST] = fm_maxf(tot - sum - v[CPU_FX], 0.0f);
+    for (t = 0; t < NCPU; t++)
+        cpu_avg[t] += (v[t] - cpu_avg[t]) * 0.02f;
+    cpu_tot += (tot - cpu_tot) * 0.02f;
+    if (tot > cpu_spk_tot || now - cpu_spk_at > 4000u) {   /* (the worst lately: its shares kept) */
+        cpu_spk_tot = tot;
+        cpu_spk_at = now;
+        for (t = 0; t < NCPU; t++)
+            cpu_spk[t] = v[t];
+        for (t = 0; t < NTRACK; t++)
+            cpu_spk_v[t] = vv[t];
+    }
+    dsp_cost[DSP_NBUS] = 0;
+    cpu_fx = 0;
+}
+
 static float lim_g = 1.0f;               /* the master limiter's gain now */
 static float idm_soft(float x)           /* straight to 0.8, then bending to 0.98 (only a limiter's slip gets there) */
 {
@@ -1592,6 +1630,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     uint32_t i, c;
     float gain = (float)master_q12 / 4096.0f * 8300000.0f * (float)set.volume / 110.0f, g = 0.0f;
     int filt = set.cutoff < 127u;
+    uint32_t cpu_t0 = plat_ticks24(), cpu_u;
     if (n > APP_BLOCK)
         n = APP_BLOCK;
     for (i = 0; i < n; i++)
@@ -1624,13 +1663,17 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
             bus_r[b] = tb_r[b];
         }
         bank_render(buf_l + c, buf_r + c, m);
-        for (b = 0; b < NTRACK; b++)
+        for (b = 0; b < NTRACK; b++) {
+            cpu_u = plat_ticks24();
             idm_chain(b, buf_l + c, buf_r + c, fx_snd_d + c, fx_snd_r + c, m);
+            cpu_chain[b] += plat_ticks24() - cpu_u;
+        }
         for (j = 0; j < m; j++) {        /* (the bus with no track) */
             buf_l[c + j] += tb_l[NTRACK][j];
             buf_r[c + j] += tb_r[NTRACK][j];
         }
     }
+    cpu_u = plat_ticks24();
     {                                    /* the FX bus: its returns into the mix */
         fx_par_t fp;
         float fr = FX_TIME_BARS[set.dly_time] * 240.0f / (float)set.bpm * FX_SR;
@@ -1659,6 +1702,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
             punch_post(buf_l, buf_r, n, &pp);
         }
     }
+    cpu_fx = plat_ticks24() - cpu_u;
     for (i = 0; i < NTRACK; i++) {
         trk_pulse[i] *= 0.93f;
         trk_peak[i] *= 0.975f;           /* (a meter's fall: about 38 dB a second) */
@@ -1708,6 +1752,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         lr[2 * i + 1] = (int32_t)(r * gain_now);
     }
     }
+    idm_cpu_block(cpu_t0);
 }
 
 void app_panic(void)
@@ -2223,7 +2268,7 @@ static void idm_each_bar(void)           /* MUTATE moves a hit to a neighbouring
 #define SPLASH_MS 1800u
 enum { CTX_HOME, CTX_SEQ, CTX_EDIT, CTX_HELP, CTX_ENV, CTX_LFO, CTX_FX, NCTX };   /* CTX_HELP: GLO, Global then help */
 #define NHELP 8
-enum { GP_SONGS, GP_MIDI, GP_AUDIO, GP_ABOUT, GP_HELP };   /* GLO's pages: these, then the help pages */
+enum { GP_SONGS, GP_MIDI, GP_AUDIO, GP_ABOUT, GP_CPU, GP_HELP };   /* GLO's pages: these, then the help pages (0.32: CPU) */
 enum { HP_ORBITS, HP_CLOCK, HP_MIXER, HP_CHANCE, HP_SONG, NHOME };
 enum { SP_PATTERN, SP_MOTION, NSEQ };
 enum { EP_SOUND, EP_TRIG, EP_TIME, EP_FX, EP_P2, EP_P3, EP_P4, NEDIT };   /* EP_P2 ..: (0.21) more SOUND pages */
@@ -2232,7 +2277,7 @@ enum { FP_SEND, FP_DELAY, FP_REVERB, FP_PUNCH, NFX };   /* FX: the track's sends
 static const uint8_t NPAGE[NCTX] = {NHOME, NSEQ, NEDIT, GP_HELP + NHELP, NENV, 3, NFX};   /* LFO: 1, 2, GEN (0.27) */
 static const char *const PAGE_NAME[NCTX][GP_HELP + NHELP] = {
     {"ORBITS", "CLOCK", "MIXER", "CHANCE", "SONG"}, {"PATTERN", "MOTION"}, {"SOUND", "TRIG", "TIME", "FX", "SOUND 2", "SOUND 3", "SOUND 4"},
-    {"SONGS", "MIDI", "AUDIO", "ABOUT", "BASICS", "SOUNDS", "STEPS", "PATTERNS", "SONG", "ENV", "LFO", "FX"}, {"AMP", "FILTER", "EQ", "PAN"},
+    {"SONGS", "MIDI", "AUDIO", "ABOUT", "CPU", "BASICS", "SOUNDS", "STEPS", "PATTERNS", "SONG", "ENV", "LFO", "FX"}, {"AMP", "FILTER", "EQ", "PAN"},
     {"LFO 1", "LFO 2", "GEN"}, {"SEND", "DELAY", "REVERB", "PUNCH"}};
 static struct {
     uint32_t keys, btn, boot;
@@ -4917,6 +4962,74 @@ static void idm_glo_audio(void)
     idm_gauge4(NAMES, vals, v, K_CYAN);
 }
 
+static void idm_cpu_pct(char *o, float v)   /* "12%" */
+{
+    uint32_t n;
+    ui_num(o, (int32_t)(v + 0.5f), 1);
+    for (n = 0; o[n]; n++)
+        ;
+    o[n] = '%';
+    o[n + 1] = 0;
+}
+static void idm_glo_cpu(void)            /* (0.32) CPU: who spends the render's time; the worst moment lately */
+{
+    char a[8], b[8], why[40];
+    uint32_t t, top = 0, j;
+    float spk = cpu_spk_tot;
+    ui_text(8, 26, 1, "NOW", K_DIM);
+    idm_cpu_pct(a, cpu_tot);
+    ui_text(8, 36, 2, a, cpu_tot > 80.0f ? K_RED : K_INK);
+    ui_text(84, 26, 1, "WORST, 4 S", K_DIM);
+    idm_cpu_pct(b, spk);
+    ui_text(84, 36, 2, b, spk > 95.0f ? K_RED : spk > 80.0f ? K_AMBER : K_INK);
+    ui_text_r(232, 26, 1, "DROPOUTS", K_DIM);
+    ui_num(a, (int32_t)plat_xruns(), 1);
+    ui_text_r(232, 36, 2, a, plat_xruns() ? K_RED : K_INK);
+    for (t = 0; t < NCPU; t++) {         /* a row each: its share now (voices solid, its chain dim), the worst's a tick */
+        int32_t y = 62 + 15 * (int32_t)t, wv, wc, ws;
+        uint16_t col = t < NTRACK ? trk_col(t) : K_MID;
+        float av = t < NTRACK ? cpu_avg_v[t] : cpu_avg[t], ac = t < NTRACK ? cpu_avg_c[t] : 0.0f;
+        if (t < NTRACK) {
+            char tn[3] = {'T', (char)('1' + t), 0};
+            ui_text(8, y, 1, tn, col);
+            ui_text(26, y, 1, SOUND[set.trk[t].sound].name, idm_audible(t) ? K_MID : K_FAINT);
+        } else
+            ui_text(8, y, 1, t == CPU_FX ? "FX BUS" : "CLOCK, MIX", K_MID);
+        cv_rect(84, y + 2, 112, 3, K_FAINT);
+        wv = (int32_t)(fm_minf(av, 40.0f) * 2.8f);
+        wc = (int32_t)(fm_minf(av + ac, 40.0f) * 2.8f) - wv;
+        ws = (int32_t)(fm_minf(cpu_spk[t], 40.0f) * 2.8f);
+        cv_rect(84, y, wv, 7, col);
+        if (wc > 0)
+            cv_rect(84 + wv, y + 1, wc, 5, K_DIM);
+        if (ws > 0)
+            cv_rect(84 + ws, y - 1, 2, 9, K_INK);
+        idm_cpu_pct(a, av + ac);
+        ui_text_r(232, y, 1, a, av + ac > 15.0f ? K_AMBER : K_DIM);
+        if (cpu_spk[t] > cpu_spk[top])
+            top = t;
+    }
+    if (spk > 1.0f) {                    /* the worst moment's biggest share, and what in it */
+        const char *who = top == CPU_FX ? "THE FX BUS" : top == CPU_REST ? "CLOCK, MIX" : SOUND[set.trk[top].sound].name;
+        const char *what = "";
+        if (top < NTRACK) {
+            const track_t *s = &set.trk[top];
+            what = cpu_spk_v[top] >= cpu_spk[top] * 0.5f ? ": ITS VOICES"
+                 : s->f_type ? ": ITS FILTER" : s->eq_lo || s->eq_mid || s->eq_hi ? ": ITS EQ"
+                 : s->crush_bits || s->crush_rate ? ": ITS CRUSH" : ": ITS CHAIN";
+        }
+        for (j = 0; who[j] && j < 20u; j++)
+            why[j] = who[j];
+        why[j] = 0;
+        for (t = 0; what[t] && j < sizeof why - 1u; t++)
+            why[j++] = what[t];
+        why[j] = 0;
+        ui_text(8, 216, 1, "WORST:", K_DIM);
+        ui_text(50, 216, 1, why, K_AMBER);
+    }
+    ui_text(8, 228, 1, "BARS: VOICES + CHAIN; TICK: WORST", K_FAINT);
+}
+
 static void idm_glo_about(void)
 {
     char cpu[12] = {'C', 'P', 'U', ' ', ' ', 0}, vo[16] = {'V', 'O', 'I', 'C', 'E', 'S', ' ', 0};
@@ -4979,6 +5092,8 @@ static void idm_screen(void)
             idm_glo_midi();
         else if (ui.page[CTX_HELP] == GP_AUDIO)
             idm_glo_audio();
+        else if (ui.page[CTX_HELP] == GP_CPU)
+            idm_glo_cpu();
         else if (ui.page[CTX_HELP] == GP_ABOUT)
             idm_glo_about();
         else
