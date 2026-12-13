@@ -141,11 +141,17 @@ nav .btn{min-height:38px;padding:0 16px;font-size:14px}
 </div></section>
 
 <style>
-.sounds .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin-top:40px}
+.sounds .grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:12px;margin-top:40px}
+.fam.usr{background:none;border:2px dashed var(--line);display:flex;flex-direction:column;justify-content:center}
+.fam.usr strong{display:block;font:400 56px/84px Silkscreen,monospace;color:var(--coral);margin:0 auto 12px}
 .fam{background:var(--panel);border-radius:14px;padding:18px 16px 16px;text-align:center}
 .fam img{width:84px;height:84px;image-rendering:pixelated;display:block;margin:0 auto 12px}
 .fam b{display:block;font-size:15px;font-stretch:115%}
 .fam span{font-size:13px;color:var(--mid)}
+@media(max-width:1000px){.sounds .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ .fam{display:grid;grid-template-columns:auto 1fr;column-gap:14px;align-items:center;text-align:left;padding:12px 14px}
+ .fam img{width:52px;height:52px;margin:0;grid-row:span 2}.fam b{align-self:end}.fam span{align-self:start}}
+@media(max-width:1000px){.fam.usr{display:grid}.fam.usr strong{font-size:30px;line-height:52px;width:52px;text-align:center;margin:0;grid-row:span 2}}
 .facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:32px;margin-top:56px;border-top:1px solid var(--line);padding-top:40px}
 .facts strong{display:block;font-size:clamp(40px,5vw,60px);font-stretch:125%;font-weight:800;line-height:1;color:var(--coral)}
 .facts p{color:var(--mid);margin-top:10px;font-size:16px}
@@ -216,13 +222,18 @@ nav .btn{min-height:38px;padding:0 16px;font-size:14px}
 @media(max-width:900px){.box .grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.box .grid{grid-template-columns:minmax(0,1fr)}}
 .box h3{font-size:19px;font-stretch:115%;margin-bottom:8px}
+.box .sub{font:400 20px/1 Silkscreen,monospace;color:var(--coral);margin:0 0 24px}
+.box h2.show{font-size:clamp(26px,3.7vw,50px);line-height:1.12;max-width:none}
+.box h2.show span{display:block}
+@media(max-width:640px){.box h2.show span{margin-bottom:.3em}}
+.box h2.show span:nth-child(even){color:var(--mid)}
 .box .tag2{font-size:clamp(20px,2.2vw,26px);font-stretch:115%;font-weight:600;color:var(--mid);margin-top:12px;max-width:none}
 .box p{color:var(--mid);font-size:16px;margin:0}
 .box b{color:var(--ink);font-weight:600}
 </style>
 <section class="box" id="features"><div class="wrap">
-  <h2>Features</h2>
-  <p class="tag2">Everything you need to make whole tracks, not just loops.</p>
+  <p class="sub">Features</p>
+  <h2 class="show"><span>Rings that orbit at their own speed.</span> <span>Locks on every step.</span> <span>LFOs mapped to nearly everything.</span> <span>A Turing machine on every track.</span> <span>Effects you punch in and record.</span></h2>
   <div class="grid" id="more-grid"></div>
 </div></section>
 
@@ -275,7 +286,7 @@ const SHOTS=[
 const MORE=[
  ['Orbit sequencer','Eight tracks of 1 to 16 steps, each turning at its own speed against the bar for polyrhythms and odd meters. Fill, rotate and warp the ring; chance, conditions and ratchets on any step.'],
  ['Step locks','Any step can have its own sound, pitch, volume, condition and up to four parameters. Copy a step onto others, paste it on any track, and undo or redo with the OCT keys.'],
- ['Two LFOs a track','Sine, triangle, saw, square, sample-and-hold and drift, from 16 bars to 1/32 or free in Hz. Point them at any parameter, the ring itself (steps, fill, speed) or GEN.'],
+ ['LFOs on nearly everything','Two a track: sine, triangle, saw, square, sample-and-hold and drift, from 16 bars to 1/32 or free in Hz. Map them to any sound parameter, pitch, volume, filter, EQ, pan, sends, crush, the ring itself (steps, fill, speed) or GEN.'],
  ['GEN','A Turing machine on every track, driving hits, pitch, sound, the order of the steps or any parameter. Chop it live from the keys, let an LFO evolve it, print what you like into a pattern.'],
  ['PUNCH','Sixteen performance effects, from 1/64 repeats to tape stop, reverse and roll. Hold several at once, record them over a pattern or a whole song, or play them from a USB pad controller.'],
  ['Shape and mix','Envelope, filter with drive, three-band EQ, bit crush, pan and width, and delay and reverb sends on every track. Chokes between tracks, live meters and a master limiter.'],
@@ -287,7 +298,7 @@ const $=s=>document.querySelector(s);
 const mmss=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
 
 $('#more-grid').innerHTML=MORE.map(([h,t])=>`<div><h3>${h}</h3><p>${t}</p></div>`).join('');
-$('#fams').innerHTML=FAMS.map(([k,n])=>`<div class="fam"><img src="img/fam-${k}.png" alt="" width="200" height="200" loading="lazy"><b>${n}</b><span>8 sounds</span></div>`).join('');
+$('#fams').innerHTML=FAMS.map(([k,n])=>`<div class="fam"><img src="img/fam-${k}.png" alt="" width="200" height="200" loading="lazy"><b>${n}</b><span>8 sounds</span></div>`).join('')+`<div class="fam usr"><strong>32</strong><b>Your sounds</b><span>named slots</span></div>`;
 $('#reel').innerHTML=SHOTS.map(([f,t,c])=>`<figure><div class="frame"><img class="scr" src="img/${f}.png" alt="${t} screen" width="240" height="240" loading="lazy"></div><figcaption><b>${t}</b>${c}</figcaption></figure>`).join('');
 const reel=$('#reel');
 const step=d=>reel.scrollBy({left:d*(reel.querySelector('figure').offsetWidth+20),behavior:'smooth'});
