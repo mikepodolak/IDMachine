@@ -596,7 +596,7 @@ class Song:
         self.a(f"expect songlen {len(entries)}")
         self.a("expect page 4")
         for i, (_, r) in enumerate(entries):
-            for _ in range(20):
+            for _ in range(max(20, len(entries))):   # (the cursor to the first entry, however long the chain)
                 self.a("spin K1 -1")
             self.w(30)
             for _ in range(i):
