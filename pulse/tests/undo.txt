@@ -1,0 +1,41 @@
+# 0.35: UNDO (OCT-) and REDO (OCT+): the live tracks as they were before the last edit (an edit: changes until 0.7 s
+# still). Nothing to undo at first; undo twice: still the one; redo; a burst of turns undone as one.
+wait 2400
+tap OCT-
+wait 40
+tap SEQ
+wait 30
+expect mask 4369
+key w2 down 100
+wait 40
+key w2 up
+wait 40
+expect mask 4373
+wait 900
+key w6 down 100
+wait 40
+key w6 up
+wait 40
+expect mask 4437
+wait 900
+tap OCT-
+wait 40
+expect mask 4373
+tap OCT-
+wait 40
+expect mask 4373
+tap OCT+
+wait 40
+expect mask 4437
+tap OCT-
+wait 40
+expect mask 4373
+spin K1 -4
+wait 100
+expect steps 12
+spin K1 4
+wait 30
+tap OCT-
+wait 40
+expect steps 16
+expect mask 4373
