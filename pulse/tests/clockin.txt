@@ -1,0 +1,33 @@
+# 0.36: MIDI clock in. GLO MIDI, K1 CLOCK: OFF, OUT, IN. IN: another machine leads: START plays from the top,
+# STOP stops; its clocks set the tempo (a beat's span, smoothed) and the place (PULSE nudged, 8% at most, to the bar
+# its clocks say). Clocks 21 ms apart: 119 BPM, then 25: 100; the place exact (96 a bar); none for 0.5 s: its own.
+wait 2400
+tap GLO
+wait 40
+spin SELECT 1
+wait 40
+expect page 1
+spin K1 1
+spin K1 1
+wait 30
+expect clkmode 2
+shot midi_clockin.png
+midi FA
+wait 5
+clock 96 21
+expect playing 1
+expect extbpm 1192
+expect bpm 120
+expect clkpos 96
+clock 288 21
+expect clkpos 384
+expect extbpm 1192
+clock 192 25
+expect clkpos 576
+expect extbpm 1002
+shot midi_locked.png
+midi FC
+wait 10
+expect playing 0
+wait 800
+expect extbpm 0

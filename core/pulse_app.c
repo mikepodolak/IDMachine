@@ -34,7 +34,7 @@
 #endif
 
 #define IDM_ROLE "PULSE"
-#define IDM_VERSION "0.35 COPY, UNDO"
+#define IDM_VERSION "0.36 CLOCK IN"
 #define NTRACK 8
 #define MAXSTEPS 16
 #define NPAT 16                          /* patterns A1 .. D4 */
@@ -397,6 +397,8 @@ static volatile float trk_pulse[NTRACK]; /* each track's last hit, falling */
 static volatile float trk_peak[NTRACK];  /* (0.31.1) each track's level out of its chain (the MIXER's meters), falling */
 static uint16_t cpu_hits;                /* (0.34, the CPU page) hits fired this block */
 static uint8_t cpu_bar;                  /* (0.34) a bar turned this block (2: and the pattern changed) */
+#define CLK_IN 2u                        /* (0.36, clock in) set.clk_out: 0 off, 1 out, 2 in */
+static volatile float ext_bpm, ext_trim = 1.0f;   /* (the audio's: the tempo it plays, 0 its own) */
 static volatile uint32_t trk_hits[NTRACK];
 static volatile int8_t trk_last[NTRACK]; /* the step that fired last */
 static uint8_t trk_prev[NTRACK];         /* did the track's last hit play (the PREV conditions) */
@@ -1292,14 +1294,14 @@ static float step_last[NTRACK] = {-1.0f, -1.0f, -1.0f, -1.0f, -1.0f, -1.0f, -1.0
 
 static void idm_clock_chunk(uint32_t n)  /* audio interrupt: n samples on; fire every hit that crossed the gate */
 {
-    float spb = SR * 240.0f / (float)set.bpm, f0 = bar_frac, f1 = bar_frac + (float)n / spb, m0, m1;
+    float spb = SR * 240.0f / (ext_bpm > 0.0f ? ext_bpm * ext_trim : (float)set.bpm), f0 = bar_frac, f1 = bar_frac + (float)n / spb, m0, m1;
     uint32_t b0 = bar_n, b1 = bar_n, t, k;
     if (f1 >= 1.0f) {
         f1 -= 1.0f;
         b1++;
         idm_bar_turn();                  /* the song, or a queued pattern: before this chunk's hits */
     }
-    if (set.clk_out) {                   /* MIDI clock out: 24 a beat, 96 a bar, by the straight time */
+    if (set.clk_out == 1u) {             /* MIDI clock out: 24 a beat, 96 a bar, by the straight time */
         uint32_t t0 = (uint32_t)(f0 * 96.0f), t1 = (uint32_t)((b1 != b0 ? f1 + 1.0f : f1) * 96.0f);
         while (t0 < t1) {
             idm_midi_rt(0xF8u);
@@ -2701,8 +2703,8 @@ static void idm_knob(uint32_t i, int32_t e)
             return;
         }
         if (gp == GP_MIDI) {
-            if (i == 0u)
-                set.clk_out = (uint8_t)(e > 0);
+            if (i == 0u)                 /* (0.36) CLOCK: OFF, OUT, IN */
+                set.clk_out = (uint8_t)clamp((int32_t)set.clk_out + (e > 0 ? 1 : -1), 0, (int32_t)CLK_IN);
             else if (i == 1u)
                 set.ch_in = stepu(set.ch_in, e > 0 ? 1 : -1, 1, 0, 16);
             else if (i == 2u)
@@ -2988,6 +2990,88 @@ static void idm_pads_in(uint32_t st, uint32_t n, uint32_t v)
     ui.redraw = 1;
 }
 
+/* (0.36) MIDI clock in (GLO MIDI, K1 CLOCK: IN): another machine's clock plays PULSE. START from the top, CONTINUE,
+ * STOP; its 24 a beat give the tempo (their spacing, smoothed) and the place: the bar PULSE should be at, each one,
+ * and the clock sped up or slowed a little (8% at most) until it's there. No clock for half a second: its own tempo */
+static uint32_t ext_last_t, ext_last_ms, ext_ticks, ext_ring[24], ext_n;   /* (the last 24 clocks' times: a beat) */
+static float ext_dt;
+static uint8_t ext_run;                  /* START seen: the clocks count bars */
+static void idm_play_from_top(void)      /* PLAY from stopped: the bar's start, the song's */
+{
+    uint32_t e;
+    bar_n = 0;
+    bar_frac = 0.99999f;                 /* just before the gate: the first hits fire at once */
+    song_started = 0;                    /* the song from its start, or from the cursor on the SONG page */
+    for (e = 0; e < NTRACK; e++) {
+        trk_prev[e] = 1;
+        trk_rat[e].left = 0;
+    }
+    song_from = (ui.ctx == CTX_HOME && ui.page[CTX_HOME] == HP_SONG && ui.song_cur < set.song_len) ? ui.song_cur : 0u;
+}
+static uint32_t idm_midi_t24(void)       /* when the last MIDI message came (the simulator: its own clock) */
+{
+#ifdef PLAT_HOST
+    return plat_ms() * 24000u;
+#else
+    return plat_midi_in_t24();
+#endif
+}
+static void idm_clock_in(uint32_t st)    /* a real-time message, clock in on */
+{
+    uint32_t t = idm_midi_t24();
+    if (st == 0xFAu || st == 0xFBu) {    /* START (from the top) / CONTINUE */
+        if (st == 0xFAu) {
+            idm_play_from_top();
+            ext_ticks = 0;
+        }
+        ext_run = 1;
+        ext_trim = 1.0f;
+        playing = 1;
+        app_say(st == 0xFAu ? "CLOCK IN: START" : "CLOCK IN: CONTINUE", "");
+        ui.redraw = 1;
+    } else if (st == 0xFCu) {            /* STOP */
+        playing = 0;
+        ext_run = 0;
+        app_say("CLOCK IN: STOP", "");
+        ui.redraw = 1;
+    } else if (st == 0xF8u) {
+        if (!ext_last_ms || plat_ms() - ext_last_ms >= 500u)
+            ext_n = 0;                   /* (a clock after a gap: counting again) */
+        if (ext_n >= 24u) {              /* a beat's clocks: the tempo from their span, smoothed a little */
+            float dt = (float)(t - ext_ring[ext_n % 24u]) / 24.0f;
+            ext_dt = ext_dt > 0.0f ? ext_dt + (dt - ext_dt) * 0.25f : dt;
+            ext_bpm = fm_clampf(60.0f * 1e6f * (float)PLAT_TICKS_PER_US / 24.0f / ext_dt, 30.0f, 300.0f);
+        }
+        ext_ring[ext_n++ % 24u] = t;
+        ext_last_t = t;
+        ext_last_ms = plat_ms();
+        if (ext_run && playing) {        /* the place: where the clocks say, against where PULSE is */
+            float want = (float)ext_ticks / 96.0f, at = (float)bar_n - 1.0f + bar_frac, err = want - at;
+            ext_ticks++;
+            if (bar_n == 0u)             /* (the very first: it starts there) */
+                err = 0.0f;
+            ext_trim = 1.0f + fm_clampf(err * 4.0f, -0.08f, 0.08f);
+        }
+    }
+}
+static void idm_clock_in_watch(void)     /* (each frame) no clock lately: PULSE's own tempo again */
+{
+    if (ext_bpm > 0.0f && (set.clk_out != CLK_IN || plat_ms() - ext_last_ms > 500u)) {
+        ext_bpm = 0.0f;
+        ext_trim = 1.0f;
+        ext_dt = 0.0f;
+        ext_last_ms = 0;
+        ext_n = 0;
+    }
+    if (ext_bpm > 0.0f) {                /* (the tempo shown, rounded) */
+        uint8_t b = (uint8_t)clamp((int32_t)(ext_bpm + 0.5f), 60, 200);
+        if (b != set.bpm) {
+            set.bpm = b;
+            ui.redraw = 1;
+        }
+    }
+}
+
 static void idm_midi_in(void)            /* MIDI notes in on the channel: C2 .. G2 play T1 .. T8, the rest the track */
 {
     uint32_t pkt;
@@ -2998,6 +3082,11 @@ static void idm_midi_in(void)            /* MIDI notes in on the channel: C2 .. 
     }
     while (plat_midi_in(&pkt, &port)) {
         uint32_t st = pkt >> 8 & 0xFFu, n = pkt >> 16 & 0x7Fu, v = pkt >> 24 & 0x7Fu;
+        if (st >= 0xF8u && st <= 0xFCu) {   /* (0.36) real time: the clock in, if it's followed */
+            if (set.clk_out == CLK_IN)
+                idm_clock_in(st);
+            continue;
+        }
         if (set.pk_ch && st >= 0x80u && st < 0xF0u && (st & 15u) == set.pk_ch - 1u) {
             idm_pads_in(st, n, v);
             continue;
@@ -3306,19 +3395,13 @@ static void idm_input(void)
         }
         if (k == B_PLAY) {
             if (!playing) {
-                bar_n = 0;
-                bar_frac = 0.99999f;     /* just before the gate: the first hits fire at once */
-                song_started = 0;        /* the song from its start, or from the cursor on the SONG page */
-                for (e = 0; e < NTRACK; e++) {
-                    trk_prev[e] = 1;
-                    trk_rat[e].left = 0;
-                }
-                song_from = (ui.ctx == CTX_HOME && ui.page[CTX_HOME] == HP_SONG && ui.song_cur < set.song_len) ? ui.song_cur : 0u;
-                if (set.clk_out)
+                idm_play_from_top();
+                if (set.clk_out == 1u)
                     idm_midi_rt(0xFAu);  /* MIDI Start */
             }
             playing = (uint8_t)!playing;
-            if (!playing && set.clk_out)
+            ext_run = 0;                 /* (0.36: PLAY by hand: clock in gives the tempo, not the place) */
+            if (!playing && set.clk_out == 1u)
                 idm_midi_rt(0xFCu);      /* MIDI Stop */
             app_say(playing ? "PLAY" : "STOP", "");
         } else if (k == B_SAVE) {
@@ -4965,8 +5048,8 @@ static void idm_glo_midi(void)
 {
     char a[4][10];
     const char *vals[4] = {a[0], a[1], a[2], a[3]};
-    static const char *const NAMES[4] = {"CLK OUT", "NOTE IN", "NOTE OUT", "PUNCH IN"};
-    const char *L[6] = {0, "CLOCK OUT: 24 A BEAT, START, STOP", "NOTES IN: C2-G2 PLAY T1-T8,", "  THE REST PLAY THE TRACK",
+    static const char *const NAMES[4] = {"CLOCK", "NOTE IN", "NOTE OUT", "PUNCH IN"};
+    const char *L[6] = {0, "CLOCK: OUT, OR IN (ANOTHER LEADS)", "NOTES IN: C2-G2 PLAY T1-T8,", "  THE REST PLAY THE TRACK",
                         "NOTES OUT: T1-T8 SEND C2-G2", 0};
     char usb[40], pads[40];
     float v[4];
@@ -5002,7 +5085,7 @@ static void idm_glo_midi(void)
     ui_disc(68, 127, 3, out ? K_AMBER : K_FAINT);
     a[0][0] = 0;
     {
-        const char *t = set.clk_out ? "ON" : "OFF";
+        const char *t = set.clk_out == CLK_IN ? (ext_bpm > 0.0f ? "IN OK" : "IN") : set.clk_out ? "OUT" : "OFF";
         uint32_t i;
         for (i = 0; t[i]; i++)
             a[0][i] = t[i];
@@ -5034,7 +5117,7 @@ static void idm_glo_midi(void)
         ui_num(a[3] + 2, set.pk_ch, 2);
     } else
         idm_scpy(a[3], "OFF");
-    v[0] = set.clk_out ? 1.0f : 0.0f;
+    v[0] = (float)set.clk_out / (float)CLK_IN;
     v[1] = (float)set.ch_in / 16.0f;
     v[2] = (float)set.ch_out / 16.0f;
     v[3] = (float)set.pk_ch / 16.0f;
@@ -5426,6 +5509,7 @@ void app_frame(void)
     int alive = 0;
     idm_input();
     idm_undo_watch();                    /* (0.35) */
+    idm_clock_in_watch();                /* (0.36) */
     idm_usb_host();
     idm_midi_in();
     {                                    /* the CPU guard: near the render budget, a voice a track until it eases */
@@ -5582,6 +5666,12 @@ int app_expect(const char *what, int *got)
         *got = (unsigned char)song_pend[atoi(what + 8) % (int)SONG_NAME];
     else if (!strcmp(what, "songcurs"))
         *got = song_curs;
+    else if (!strcmp(what, "clkpos"))  /* (0.36) where the clock is, in 96ths of a bar since PLAY (the clock in's grain) */
+        *got = (int)(((float)bar_n - 1.0f + bar_frac) * 96.0f + 0.5f);
+    else if (!strcmp(what, "extbpm"))  /* the clock in's tempo, x10 (0: none) */
+        *got = (int)(ext_bpm * 10.0f + 0.5f);
+    else if (!strcmp(what, "clkmode"))
+        *got = set.clk_out;
     else if (!strcmp(what, "genlocknow"))   /* (0.31) GEN's LOCK and RANGE as played: EVOLVE's LFO on them */
         *got = idm_gen_lock(set.sel);
     else if (!strcmp(what, "genrngnow"))
