@@ -158,13 +158,14 @@ nav .btn{min-height:38px;padding:0 16px;font-size:14px}
   <div class="feat">
     <div>
       <h3>A Turing machine on every track</h3>
-      <p>GEN loops a shift register of up to 16 steps through any track. Leave it locked and it repeats; open it up and it mutates a little every pass. Send it to hits, pitch, sound, volume or any of the sound's parameters.</p>
+      <p>GEN loops a shift register of up to 16 steps through any track. Leave it locked and it repeats; open it up and it mutates a little every pass. Send it to hits, pitch, sound, volume, any of the sound's parameters, or the order the steps play in.</p>
       <ul>
-        <li><b>LOCK</b> sets how often a bit flips, from frozen to new every time.</li>
-        <li><b>RANGE</b> sets how far it reaches. SEL reseeds it.</li>
+        <li><b>Chop live.</b> On the GEN page, hold a key and the beat jumps there; hold two and it loops between them. Let go and it lands back in time.</li>
+        <li><b>Let it evolve.</b> Point a slow LFO at GEN's LOCK or RANGE and it loosens and settles on its own.</li>
+        <li><b>Keep what you like.</b> SEL plus a pattern key prints what GEN just played into a new pattern for your song.</li>
       </ul>
     </div>
-    <div class="shot"><img class="scr" src="img/gen_hits.png" alt="The GEN page: a looping register of red steps over a bar graph of values, sent to HITS" width="240" height="240" loading="lazy"></div>
+    <div class="shot"><img class="scr" src="img/gen_chop.png" alt="The GEN page: GEN on ORDER, with two keys held and the beat looped between them" width="240" height="240" loading="lazy"></div>
   </div>
   <div class="feat">
     <div>
@@ -222,8 +223,9 @@ const SHOTS=[
  ['step_edit_locked','Step sound','A different sound locked onto a single step.'],
  ['fx_punch_song','Punch track','Punch-in effects recorded over the song, played back in time.'],
  ['gen_hits','GEN','A Turing machine deciding which steps play.'],
+ ['gen_chop','Chop','Two keys held: the beat looped between them, live.'],
  ['song_playing','Song','Patterns A1 to D4 and the chain that plays them.'],
- ['mixer','Mixer','Levels, mutes and solos for all eight tracks.']];
+ ['mixer','Mixer','Live meters, levels, mutes and solos for all eight tracks.']];
 const FAMS=[['kicks','Kicks & thuds'],['claps','Claps & hats'],['metals','Metals & bells'],['zaps','Zaps & lasers'],['pings','Pings & bloops'],['strings','Ticks & strings'],['glitch','Glitch & texture'],['tones','Tones'],['fmlab','FM lab'],['lows','Lows'],['bodies','Bodies'],['ticks','Ticks'],['grains','Grains']];
 const $=s=>document.querySelector(s);
 const mmss=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
