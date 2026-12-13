@@ -1,0 +1,87 @@
+# (also the MIXER's meters, 0.31.1: T1's level out of its chain, x1000, at one moment)
+# 0.31.1: a step wiped. SEQ, a step held, SEL + EDIT (or SEL + EDIT while EDITing a step): its own sound, knobs,
+# parameters, TRIG and TIME values and FX all gone, the track's again; the hit stays. SEL on EDIT's SOUND page for a
+# step clears its own knobs; with none left, its own sound.
+wait 2400
+tap SEQ
+wait 40
+expect mask 4369
+key w0 down 100
+wait 40
+spin PRESET 3
+wait 40
+key w0 up
+wait 40
+expect lock0 5
+key w0 down 100
+wait 40
+tap EDIT
+wait 40
+key w0 up
+wait 40
+spin SELECT 1
+wait 40
+spin K1 5
+wait 40
+expect sf0 69
+press SEL
+wait 30
+tap EDIT
+wait 30
+release SEL
+wait 60
+expect lock0 0
+expect sf0 255
+expect mask 4369
+shot step_wiped.png
+tap SEQ
+wait 40
+key w4 down 100
+wait 40
+spin PRESET 2
+wait 40
+key w4 up
+wait 40
+expect lock4 4
+key w4 down 100
+wait 40
+tap EDIT
+wait 40
+key w4 up
+wait 40
+spin SELECT -1
+wait 40
+expect page 0
+tap SEL
+wait 60
+expect lock4 0
+expect mask 4369
+tap SEQ
+wait 40
+key w8 down 100
+wait 40
+spin PRESET 1
+wait 30
+press SEL
+wait 30
+tap EDIT
+wait 30
+release SEL
+wait 30
+key w8 up
+wait 60
+expect lock8 0
+expect ctx 1
+expect mask 4369
+# (0.31.1) the MIXER's meters: each track's level out of its chain
+tap HOME
+wait 40
+spin SELECT 2
+wait 40
+expect page 2
+spin ALGO -8
+wait 30
+tap PLAY
+wait 1200
+expect trkpk 81
+shot mixer_meters.png
