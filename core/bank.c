@@ -173,6 +173,17 @@ static void bank_cut(uint32_t bus)       /* (0.33) CUT: every voice on bus out (
     nzv_choke(bus, before);
 }
 
+#ifdef PLAT_HOST
+static void bank_bus_count(uint8_t *n)   /* (the simulator's CPU log) the voices sounding on each bus */
+{
+    uint32_t i;
+#define BBC(arr, N) for (i = 0; i < N; i++) if (arr[i].on) n[arr[i].bus % DSP_NBUS]++;
+    BBC(metal_v, METAL_VOICES) BBC(kicks_v, KICKS_VOICES) BBC(noise_v, NOISE_VOICES) BBC(laser_v, LASER_VOICES)
+    BBC(fold_v, FOLD_VOICES) BBC(ping_v, PING_VOICES) BBC(modal_v, MODAL_VOICES) BBC(glitch_v, GLITCH_VOICES)
+    BBC(fmd_v, FMD_VOICES) BBC(nzv_v, NZV_VOICES)
+#undef BBC
+}
+#endif
 static uint32_t bank_voices(void)        /* the voices sounding now, every engine's */
 {
     uint32_t i, n = 0;
