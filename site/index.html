@@ -127,7 +127,7 @@ nav .btn{min-height:38px;padding:0 16px;font-size:14px}
   <div class="facts">
     <div><strong>3</strong><p>Synthesis engines: the classic voices, an FM drum engine and a noise voice, each with up to 16 parameters to shape.</p></div>
     <div><strong>4</strong><p>Parameter locks per step, plus a different sound on any step, so one track can play a whole kit.</p></div>
-    <div><strong>16</strong><p>Patterns, chained into songs of up to 32 entries with repeats. Ten song slots save on the instrument.</p></div>
+    <div><strong>16</strong><p>Patterns, chained into songs of up to 32 entries with repeats. Eight named song slots save on the instrument.</p></div>
   </div>
 </div></section>
 
@@ -181,6 +181,20 @@ nav .btn{min-height:38px;padding:0 16px;font-size:14px}
 </div></section>
 
 <style>
+.box{padding:clamp(56px,7vw,96px) 0}
+.box .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:32px 48px;margin-top:40px}
+@media(max-width:900px){.box .grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.box .grid{grid-template-columns:minmax(0,1fr)}}
+.box h3{font-size:19px;font-stretch:115%;margin-bottom:8px}
+.box p{color:var(--mid);font-size:16px;margin:0}
+.box b{color:var(--ink);font-weight:600}
+</style>
+<section class="box" id="more"><div class="wrap">
+  <h2>Built for making whole tracks</h2>
+  <div class="grid" id="more-grid"></div>
+</div></section>
+
+<style>
 .install .steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:20px;margin:48px 0 0;padding:0;list-style:none;counter-reset:s}
 .install .steps li{counter-increment:s;background:var(--panel);border-radius:14px;padding:24px}
 .install .steps li::before{content:counter(s);display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--coral);color:#140a06;font-weight:800;margin-bottom:16px}
@@ -196,7 +210,7 @@ nav .btn{min-height:38px;padding:0 16px;font-size:14px}
     <li><b>Install PULSE</b><p>Press Install, pick the FM-1 and wait for the bar to fill. The instrument restarts into PULSE with three demo songs loaded.</p></li>
     <li><b>Play, or put it back</b><p>Press PLAY. To return to the stock firmware or another one, open the same page and choose it.</p></li>
   </ol>
-  <div class="cta"><a class="btn go" href="pulse/install/">Open the installer</a><a class="btn" href="pulse/">Try the emulator first</a></div>
+  <div class="cta"><a class="btn go" href="pulse/install/">Open the installer</a><a class="btn" href="pulse/">Try the emulator first</a><a class="btn" href="pulse/backup/">Back up your songs</a></div>
 </div></section>
 
 <style>
@@ -226,10 +240,18 @@ const SHOTS=[
  ['gen_chop','Chop','Two keys held: the beat looped between them, live.'],
  ['song_playing','Song','Patterns A1 to D4 and the chain that plays them.'],
  ['mixer','Mixer','Live meters, levels, mutes and solos for all eight tracks.']];
+const MORE=[
+ ['Your own sounds','Keep a track\'s whole sound, knobs, filter, EQ and all, as one of 32 user sounds. Name it letter by letter and call it up on any track.'],
+ ['Copy, paste, undo','Hold a step and tap others to copy it, paste it onto any track, and undo or redo the last edit with the OCT keys.'],
+ ['Songs that last','Chain the 16 patterns into a song, name it, and keep eight of them. Back everything up to a file from the browser.'],
+ ['Chokes and cuts','Any track or step can cut another track off when it hits, like an open hi&#8209;hat choked by a closed one.'],
+ ['Plays with others','MIDI clock out, or follow another machine\'s clock in. Notes in and out, and the FM-1 records straight into your computer over USB.'],
+ ['See what it costs','A CPU page shows which track and which setting spends the processor, so a busy song stays clean.']];
 const FAMS=[['kicks','Kicks & thuds'],['claps','Claps & hats'],['metals','Metals & bells'],['zaps','Zaps & lasers'],['pings','Pings & bloops'],['strings','Ticks & strings'],['glitch','Glitch & texture'],['tones','Tones'],['fmlab','FM lab'],['lows','Lows'],['bodies','Bodies'],['ticks','Ticks'],['grains','Grains']];
 const $=s=>document.querySelector(s);
 const mmss=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
 
+$('#more-grid').innerHTML=MORE.map(([h,t])=>`<div><h3>${h}</h3><p>${t}</p></div>`).join('');
 $('#fams').innerHTML=FAMS.map(([k,n])=>`<div class="fam"><img src="img/fam-${k}.png" alt="" width="200" height="200" loading="lazy"><b>${n}</b><span>8 sounds</span></div>`).join('');
 $('#reel').innerHTML=SHOTS.map(([f,t,c])=>`<figure><div class="frame"><img class="scr" src="img/${f}.png" alt="${t} screen" width="240" height="240" loading="lazy"></div><figcaption><b>${t}</b>${c}</figcaption></figure>`).join('');
 const reel=$('#reel');
