@@ -9,19 +9,8 @@
  *
  * A family is a group of sounds by timbre (KICKS & THUDS, CLAPS & HATS ...), and each family has one form, the one
  * shape all its sounds draw in the track's colour (core/forms.c). PRESET scrolls the sounds in order, family by family. */
+#define DSP_COST_ON                      /* (0.32: the CPU monitor, dsp.h) */
 #include "dsp.h"
-
-/* (0.32) the CPU monitor: the render's time (plat_ticks24's) each bus's voices took. Each engine's loop charges a voice's
- * time to its bus (dsp_cost_to as it starts one); what is no voice's goes to DSP_NBUS. The app reads and zeroes it */
-static uint32_t dsp_cost[DSP_NBUS + 1], dsp_cost_t0;
-static uint8_t dsp_cost_bus = DSP_NBUS;
-static inline void dsp_cost_to(uint32_t bus)
-{
-    uint32_t now = plat_ticks24();
-    dsp_cost[dsp_cost_bus] += now - dsp_cost_t0;
-    dsp_cost_t0 = now;
-    dsp_cost_bus = (uint8_t)(bus < DSP_NBUS ? bus : DSP_NBUS);
-}
 
 enum { I_METAL, I_KICKS, I_NOISE, I_LASER, I_FOLD, I_PING, I_MODAL, I_GLITCH, I_FMD, I_NZV, NINST };
 static volatile uint32_t inst_hits;      /* every hit of every engine: the screens see new ones */

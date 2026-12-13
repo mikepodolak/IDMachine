@@ -20,6 +20,23 @@ static float *bus_l[DSP_NBUS], *bus_r[DSP_NBUS];
 static uint8_t dsp_bus;
 static uint32_t dsp_stamp;               /* every hit's number (bank_hit): a voice keeps its own, to choke the old */
 
+/* (0.32) the CPU monitor: the render's time (plat_ticks24's) each bus's voices took. Each engine's loop charges a voice's
+ * time to its bus (dsp_cost_to as it starts one); what is no voice's goes to DSP_NBUS. The app reads and zeroes it.
+ * On with DSP_COST_ON (PULSE's bank.c); otherwise it is nothing */
+#ifdef DSP_COST_ON
+static uint32_t dsp_cost[DSP_NBUS + 1], dsp_cost_t0;
+static uint8_t dsp_cost_bus = DSP_NBUS;
+static inline void dsp_cost_to(uint32_t bus)
+{
+    uint32_t now = plat_ticks24();
+    dsp_cost[dsp_cost_bus] += now - dsp_cost_t0;
+    dsp_cost_t0 = now;
+    dsp_cost_bus = (uint8_t)(bus < DSP_NBUS ? bus : DSP_NBUS);
+}
+#else
+static inline void dsp_cost_to(uint32_t bus) { (void)bus; }
+#endif
+
 /* sin(2 pi ph), any ph: a parabola, corrected (error under 0.1 %, -60 dB): cheap enough for every operator of every
  * voice, where fm_sin_turns' 13th-degree fit costs several times as much */
 static inline float dsp_sin(float ph)
