@@ -34,7 +34,7 @@
 #endif
 
 #define IDM_ROLE "PULSE"
-#define IDM_VERSION "0.34 BACKUP"
+#define IDM_VERSION "0.34.1 BACKUP"
 #define NTRACK 8
 #define MAXSTEPS 16
 #define NPAT 16                          /* patterns A1 .. D4 */
@@ -1617,6 +1617,26 @@ static void idm_cpu_block(uint32_t t0)   /* the block's end: its costs into the 
     for (t = 0; t < NCPU; t++)
         cpu_avg[t] += (v[t] - cpu_avg[t]) * 0.02f;
     cpu_tot += (tot - cpu_tot) * 0.02f;
+#ifdef PLAT_HOST
+    {                                    /* (the simulator: IDM_CPU_LOG, a line a block: who spent it, the voices each) */
+        static FILE *lf;
+        static int tried;
+        if (!tried) {
+            tried = 1;
+            if (getenv("IDM_CPU_LOG") && *getenv("IDM_CPU_LOG"))
+                lf = fopen(getenv("IDM_CPU_LOG"), "w");
+        }
+        if (lf && playing) {
+            uint8_t nv[DSP_NBUS] = {0};
+            bank_bus_count(nv);
+            fprintf(lf, "%u %.2f %u %u", (unsigned)bar_n, bar_frac, (unsigned)cpu_hits, (unsigned)cpu_bar);
+            for (t = 0; t < NTRACK; t++)
+                fprintf(lf, " %.2f:%.2f:%u", vv[t], v[t] - vv[t], (unsigned)nv[t]);
+            fprintf(lf, " %.2f %.2f %.2f %.2f\n", (float)cpu_fx / CPU_BUDGET * 100.0f, (float)cpu_clock / CPU_BUDGET * 100.0f,
+                    (float)cpu_lfo / CPU_BUDGET * 100.0f, tot);
+        }
+    }
+#endif
     if (tot > cpu_spk_tot || now - cpu_spk_at > 4000u) {   /* (the worst lately: its shares kept) */
         cpu_spk_tot = tot;
         cpu_spk_at = now;
@@ -3473,6 +3493,27 @@ static void idm_signed(char *t, int32_t v)
         ui_num(t, v, 1);
 }
 
+static void idm_db(char *t, int32_t v)   /* (0.34.1) an EQ gain (-63..63) in dB: tenths under 2 dB, so never "0" unless flat */
+{
+    int32_t d10 = (v * 120 + (v > 0 ? 31 : -31)) / 63, a = d10 < 0 ? -d10 : d10, n = 0;
+    if (!v) {
+        t[0] = '0';
+        t[1] = 0;
+        return;
+    }
+    if (a >= 20) {
+        idm_signed(t, (v * 12 + (v > 0 ? 31 : -31)) / 63);
+        return;
+    }
+    if (!a)
+        a = 1;                           /* (the smallest step still says it's on) */
+    t[n++] = v > 0 ? '+' : '-';
+    t[n++] = (char)('0' + a / 10);
+    t[n++] = '.';
+    t[n++] = (char)('0' + a % 10);
+    t[n] = 0;
+}
+
 static void idm_home_orbits(void)
 {
     char a[8], b[8], c[8], d[8];
@@ -4207,7 +4248,7 @@ static const char *const HELP[NHELP][10] = {
      "SEL+K4|RIGHT COPIES, LEFT CUTS", "SEL|SONG MODE ON, OFF", "PLAY|RUNS THE CHAIN, LOOPED",
      "|ON THE SONG PAGE: FROM", "|THE CURSOR", 0},
     {"AMP|ATTACK, HOLD, DECAY", "|DECAY OFF: THE SOUND'S OWN", "|ENV>FILT: OPENS THE FILTER", "FILTER|LP HP BP, CUTOFF, RESO",
-     "|DRIVE: INTO A SOFT CLIP", "EQ|LOW, MID, HIGH: 12 DB", "|MID FREQ: WHERE THE MID IS", "PAN|PAN, WIDTH (0%: MONO)",
+     "|DRIVE: INTO A SOFT CLIP", "EQ|LOW, MID, HIGH: 12 DB (ALL 0: OFF)", "|MID FREQ: WHERE THE MID IS", "PAN|PAN, WIDTH (0%: MONO)",
      "|THE TRACK'S, PER PATTERN"},
     {"LFO 1, 2|TWO A TRACK (SELECT)", "SHAPE|SINE TRI SAW SQ S+H DRIFT", "RATE|16 BARS TO 1/32, OR HZ",
      "DEST|SOUND, ENV, EQ, PAN, RING", "SEL|MODE: FREE, RETRIG, ONCE", "ARP|GEN: LOCK LENGTH DEST RANGE",
@@ -4448,9 +4489,11 @@ static void idm_env(void)
             v[2] = (float)m->f_res / 127.0f;
             v[3] = (float)m->f_drive / 127.0f;
         } else {
-            idm_signed(a[0], (int32_t)m->eq_lo * 12 / 63);
-            idm_signed(a[1], (int32_t)m->eq_mid * 12 / 63);
-            idm_signed(a[2], (int32_t)m->eq_hi * 12 / 63);
+            idm_db(a[0], m->eq_lo);
+            idm_db(a[1], m->eq_mid);
+            idm_db(a[2], m->eq_hi);
+            if (!m->eq_lo && !m->eq_mid && !m->eq_hi)   /* (0.34.1: all three flat, the EQ off, costing nothing) */
+                ui_text_c(120, gm - 14, 1, "OFF", K_DIM);
             idm_hz(a[3], fm);
             v[0] = ((float)m->eq_lo + 63.0f) / 126.0f;
             v[1] = ((float)m->eq_mid + 63.0f) / 126.0f;
