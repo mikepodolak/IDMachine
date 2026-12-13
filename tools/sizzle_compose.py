@@ -12,21 +12,21 @@ BIG = ImageFont.truetype('/tmp/sz/silkscreen.ttf', 120)
 CARDS = {
  'title': (None, 'Rhythm in orbit.'),
  'tracks': ('Eight tracks.\nEach one a ring.', 'Watch them come in: two, five, then eight.'),
- 'speeds': ('Every ring turns\nat its own speed.', 'Four rings here, at 1, 3/2, 3/4 and 1/2.'),
+ 'speeds': ('Every ring turns\nat its own speed.', 'Here, the lead at 1, then 2, then 1/2,\nagainst a steady kick.'),
  'engines': ('Three synthesis\nengines.', 'One rhythm, played by each in turn.'),
  'shape': ('Shape every\ntrack.', 'Filter, drive, EQ, crush and sends.\nHere: a low-pass, by hand.'),
  'lfos': ('Two LFOs\nper track.', 'Mapped to nearly everything.\nHere: one on FOLD, one on DECAY.'),
  'presets': ('104 presets.', 'Thirteen families.\nEvery sound is yours to edit.'),
- 'gen': ('A Turing machine\non every track.', 'GEN writes the melody.\nLocked it loops; opened, it mutates.'),
- 'chop': ('Chop the beat\nfrom the keys.', 'Hold one to jump there.\nHold two to loop between them.'),
+ 'gen': ('A Turing machine\non every track.', 'GEN writes a four-note phrase.\nLocked, it repeats. Opened, it never does.'),
+ 'chop': ('Chop the beat\nfrom the keys.', 'Hold one key to jump there.\nHold two to loop between them.'),
  'punch': ('Punch in\neffects.', 'Sixteen of them, held from the keys.'),
  'songs': ('Chain patterns\ninto songs.', 'A break, a build, then back in.'),
- 'mixer': ('A live mixer.', 'A mute, a level, then a solo.'),
+ 'mixer': ('A live mixer.', 'Kick and snare muted, a level pulled,\nthen a solo.'),
  'more': ('And more.', '32 user sounds. MIDI clock in and out.\nUSB audio. Backup from the browser.'),
  'end': (None, 'Free for the M-VAVE FM-1.\nmikepodolak.github.io/IDMachine')}
-LABELS = {'tracks': ['2 TRACKS', '5 TRACKS', '8 TRACKS'], 'speeds': ['4 RINGS\n4 SPEEDS', 'LEAD\nAT 3/4'],
+LABELS = {'tracks': ['2 TRACKS', '5 TRACKS', '8 TRACKS'], 'speeds': ['SPEED 1', 'SPEED 2', 'SPEED 1/2', 'SPEED 1/2'], 'chop': ['JUMP', 'LOOP'],
           'engines': ['CLASSIC', 'FM DRUM', 'NOISE'], 'shape': ['CLOSING', 'OPENING'],
-          'lfos': ['LFO 1\n> FOLD', 'LFO 2\n> DECAY', 'BOTH'], 'gen': ['LOCKED', 'OPENED'],
+          'lfos': ['LFO 1\n> FOLD', 'LFO 2\n> DECAY', 'BOTH'], 'gen': ['LOCKED', 'LOCKED', 'OPEN', 'OPEN'],
           'songs': ['BREAK', 'BUILD', 'BACK IN'], 'mixer': ['MUTE', 'LEVEL', 'SOLO']}
 TX, TW = 150, 880
 def tfont(title):
@@ -107,7 +107,9 @@ for i, f in enumerate(frames):
         fr.paste(Image.open(f).convert('RGB').resize((960, 960), Image.NEAREST), (SX, 60))
         if k in LI:
             j = min(int(b - b0), len(LI[k]) - 1)
-            la = fade(LI[k][j], min(1.0, (b - b0 - j) * BAR / 0.15))
+            j0 = j
+            while j0 > 0 and LABELS[k][j0 - 1] == LABELS[k][j]: j0 -= 1
+            la = fade(LI[k][j], min(1.0, (b - b0 - j0) * BAR / 0.15))
             fr.paste(la, (SX + 960 + 60, 470), la)
         fr.paste(mark, (60, 1000), mark)
     p.stdin.write(fr.tobytes())

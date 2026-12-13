@@ -46,8 +46,11 @@ def demo(k):
     return B[(k, "demo")]
 
 
-# tracks: ORBITS, as it is. speeds: ORBITS a bar, then T5's MOTION (3 turns in 4 bars)
-at(demo("speeds") + 1, 0, *go(4, "SEQ", 1))
+# tracks: ORBITS, as it is. speeds: T5's MOTION, its SPEED 1 a bar, 2 a bar, 1/2 two bars
+at(card("speeds"), 8, *go(4, "SEQ", 1))
+d = demo("speeds")
+at(d + 1, 0.2, "spin K1 1", "spin K1 1", "spin K1 1")
+at(d + 2, 0.2, *["spin K1 -1"] * 6)
 # engines: T5's EDIT page, the pattern (and its sound) changing under it each bar
 at(card("engines"), 8, *go(4, "EDIT", 0))
 # shape: T6's FILTER, closed over a bar, opened over the next
@@ -67,28 +70,29 @@ at(d, 0.5, "press SEL")
 for (b, x), n in zip(((d, 1), (d, 9), (d + 1, 1), (d + 1, 9)), (1, 1, 3, 3)):   # zaps, pings, tones, bodies
     at(b, x, f"spin PRESET {n}")
 at(d + 1, 15, "release SEL")
-# GEN on T5: the page found under the card, then set up as the demo starts; locked a bar, opened over the next
+# GEN on T5: the page found under the card; at the demo's start PITCH, LENGTH 4, locked two bars, then opened
 at(card("gen"), 8, *cmds(lambda: s.sel(4)), "tap ARP")
 s.ctx = "GEN"
 d = demo("gen")
-at(d, 0.3, "spin K3 1", "spin K3 1", "spin K3 1", "spin K1 70", "spin K4 45")
-for i in range(8):
-    at(d + 1, 1 + i * 2, "spin K1 -4")
-# CHOP: keys held on the GEN page
+at(d, 0.2, "spin K3 1", "spin K3 1", "spin K3 1", *["spin K2 -1"] * 4, "spin K1 70", "spin K4 45")
+at(d + 2, 0.2, "spin K1 -70")
+# CHOP over the drums: T3's GEN page (HITS, locked) found under the card; a bar of jumps, a bar of loops
+at(card("chop"), 8, *cmds(lambda: s.sel(2)))
 d = demo("chop")
-at(d, 0, *keyhold(4, int(BAR / 2)))
-at(d, 8, "key w8 down 100", "key w11 down 100")
-at(d, 15, "key w11 up", "key w8 up")
-at(d + 1, 0, "key w0 down 100", "key w3 down 100")
-at(d + 1, 7, "key w3 up", "key w0 up")
-at(d + 1, 8, *keyhold(12, int(BAR / 3)))
+at(d, 0.2, "spin K3 1", "spin K1 70", "spin K4 50")
+at(d, 0.5, *keyhold(4, int(BAR / 16 * 7)))
+at(d, 8.5, *keyhold(12, int(BAR / 16 * 7)))
+at(d + 1, 0.3, "key w0 down 100", "key w3 down 100")
+at(d + 1, 7.5, "key w3 up", "key w0 up")
+at(d + 1, 8.3, "key w8 down 100", "key w9 down 100")
+at(d + 1, 15.5, "key w9 up", "key w8 up")
 # PUNCH over FULL, four bars
 at(card("punch"), 8, *go(4, "FX", 3))
 d = demo("punch")
-P = [(0, 4, 1, 4), (0, 12, 2, 2), (0, 14, 3, 2),          # (bar, 16th, PUNCH key 0-based, 16ths held)
-     (1, 4, 4, 4), (1, 10, 10, 6),
-     (2, 0, 7, 4), (2, 8, 12, 4), (2, 12, 13, 4),
-     (3, 0, 0, 4), (3, 6, 2, 2), (3, 8, 15, 8)]
+P = [(0, 0, 1, 4), (0, 8, 2, 4),                          # (bar, 16th, PUNCH key 0-based, 16ths held): one at a
+     (1, 0, 4, 4), (1, 8, 10, 4),                         # time, a gap after each: 1/16, 1/32; STOP, REVRS;
+     (2, 0, 7, 4), (2, 8, 13, 4),                         # CRUSH, OCT UP; 1/8, ROLL
+     (3, 0, 0, 4), (3, 8, 15, 6)]
 for b, x, k, n in P:
     at(d + b, x, *keyhold(k, int(BAR / 16 * n) - 10))
 # songs: the SONG page
@@ -96,8 +100,8 @@ at(card("songs"), 8, *go(0, "HOME", 4))
 # mixer: a bar each: T2 muted, T1's level down and up, T4 soloed
 at(card("mixer"), 8, *go(0, "HOME", 2))
 d = demo("mixer")
-at(d, 0.3, "key w1 down 100", "wait 30", "key w1 up")
-at(d + 1, 0, "key w1 down 100", "wait 30", "key w1 up")
+at(d, 0.3, "key w0 down 100", "key w1 down 100", "wait 30", "key w1 up", "key w0 up")
+at(d, 15.6, "key w0 down 100", "key w1 down 100", "wait 30", "key w1 up", "key w0 up")
 for i in range(6):
     at(d + 1, 0.5 + i, "spin K1 -6")
     at(d + 1, 8.5 + i, "spin K1 6")

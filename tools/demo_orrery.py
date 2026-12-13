@@ -5,7 +5,7 @@ that feature), so what you hear is what is on the screen. No bell voices: BLIP l
 RUBBER's bass, TOM's low tom (no glitch voices). tools/sizzle_orrery.py adds the tour; SEGMENTS is the reel's plan.
 
 Patterns: 0 FULL, 1 FILL A, 2 TWO TRACKS, 3 FIVE TRACKS, 4 SPEEDS, 5 6 7 ENGINES (classic, FM drum, noise),
-8 SHAPE, 9 LFOS, 10 PRESETS, 11 GEN, 12 BREAK, 13 BUILD, 14 FILL B, 15 INTRO."""
+8 SHAPE, 9 LFOS, 10 PRESETS, 11 GEN, 12 BREAK, 13 BUILD, 14 CHOP, 15 INTRO."""
 import os
 import sys
 sys.path.insert(0, os.path.dirname(__file__))
@@ -15,15 +15,15 @@ BPM = 112
 # (key, card or demo, [(pattern, repeats)])
 SEGMENTS = [("title", "card", [(15, 1)]),
             ("tracks", "card", [(1, 1)]), ("tracks", "demo", [(2, 1), (3, 1), (0, 1)]),
-            ("speeds", "card", [(14, 1)]), ("speeds", "demo", [(4, 2)]),
+            ("speeds", "card", [(1, 1)]), ("speeds", "demo", [(4, 4)]),
             ("engines", "card", [(1, 1)]), ("engines", "demo", [(5, 1), (6, 1), (7, 1)]),
-            ("shape", "card", [(14, 1)]), ("shape", "demo", [(8, 2)]),
+            ("shape", "card", [(1, 1)]), ("shape", "demo", [(8, 2)]),
             ("lfos", "card", [(1, 1)]), ("lfos", "demo", [(9, 3)]),
-            ("presets", "card", [(14, 1)]), ("presets", "demo", [(10, 2)]),
-            ("gen", "card", [(1, 1)]), ("gen", "demo", [(11, 2)]),
-            ("chop", "card", [(14, 1)]), ("chop", "demo", [(11, 2)]),
+            ("presets", "card", [(1, 1)]), ("presets", "demo", [(10, 2)]),
+            ("gen", "card", [(1, 1)]), ("gen", "demo", [(11, 4)]),
+            ("chop", "card", [(1, 1)]), ("chop", "demo", [(14, 2)]),
             ("punch", "card", [(1, 1)]), ("punch", "demo", [(0, 4)]),
-            ("songs", "card", [(14, 1)]), ("songs", "demo", [(12, 1), (13, 1), (0, 1)]),
+            ("songs", "card", [(1, 1)]), ("songs", "demo", [(12, 1), (13, 1), (0, 1)]),
             ("mixer", "card", [(1, 1)]), ("mixer", "demo", [(0, 3)]),
             ("more", "card", [(0, 1)]), ("end", "card", [(15, 2)])]
 
@@ -116,15 +116,9 @@ def build():
     s.hits(1, [4, 9, 12, 13, 14, 15])
     for st, v in ((12, 70), (13, 84), (14, 98), (15, 112)):
         s.step(1, st, vol=v, ratchet=2)
-    # ---- FILL B (14): four on the floor, a tom fill, a triplet roll at the end
+    # ---- CHOP (14): the drums, the bass, the tom and the sub, for CHOP to cut up
     from_full(s, 14)
-    s.hits(4, [])
-    s.hits(0, [0, 4, 8, 12])
-    s.hits(1, [4, 12, 14, 15])
-    s.step(1, 14, ratchet=3, vol=96)
-    s.step(1, 15, ratchet=3, vol=118)
-    s.hits(6, [10, 13])
-    s.step(6, 10, vol=90)
+    only(s, (0, 1, 2, 5, 6, 7))
     # ---- INTRO (15): the chord and the sub
     from_full(s, 15)
     only(s, (3, 7))
@@ -136,25 +130,14 @@ def build():
     only(s, (0, 7))
     from_full(s, 3)
     only(s, (0, 1, 2, 3, 7))
-    # ---- SPEEDS (4): kick at 1, ticks 6 steps at 3/2, BLIP 7 at 3/4, TOM 5 at 1/2
+    # ---- SPEEDS (4): the lead's ring alone against a steady kick and soft hats; the reel turns its SPEED
     from_full(s, 4)
-    only(s, (0, 2, 4, 6))
+    only(s, (0, 2, 4))
     s.hits(0, [0, 4, 8, 12])
-    s.sound(2, "PIN")
-    s.ring(2, steps=6)
-    s.trk(2).lock.clear()                # (the firmware drops the step sounds past a ring's end)
-    s.motion(2, speed="3/2")
-    s.hits(2, [0, 2, 3, 5])
-    for st in (0, 2, 3, 5):
-        s.step(2, st, vol=96)
-    s.ring(4, steps=7)
-    s.motion(4, speed="3/4")
-    s.hits(4, [0, 2, 3, 5])
-    s.ring(6, steps=5)
-    s.motion(6, speed="1/2")
-    s.hits(6, [0, 3])
-    s.step(6, 0, vol=100, pitch=0)
-    s.step(6, 3, vol=100, pitch=0)
+    s.hits(2, [2, 6, 10, 14])
+    s.hits(4, [0, 3, 6, 10, 12])
+    for st, p in ((0, 0), (3, 3), (6, 7), (10, 10), (12, 12)):
+        s.step(4, st, pitch=p)
     # ---- ENGINES (5, 6, 7): one rhythm on T5: BLIP (classic), RUBBER (FM drum), SMEAR (noise); kick and hats under
     RH = [0, 2, 3, 6, 8, 10, 11, 14]
     PITCH = {2: 7, 3: 3, 6: 10, 10: 7, 11: 3, 14: 5}
@@ -203,13 +186,12 @@ def build():
     s.fx(4, dly=10, rev=10)
     # ---- GEN (11): BLIP on every 16th for GEN's pitches; the drums, RUBBER
     from_full(s, 11)
-    only(s, (0, 1, 2, 4, 5))
+    only(s, (0, 2, 4, 7))
     s.hits(4, list(range(16)))
     for st in (3, 6, 8, 11, 14):
         s.step(4, st, pitch=0)
     for st in range(1, 16, 2):
         s.step(4, st, vol=80)
-    s.hits(5, [0, 10])
     # ---- BREAK (12): half time, the chord, RUBBER and the sub
     from_full(s, 12)
     only(s, (0, 1, 2, 3, 5, 7))
