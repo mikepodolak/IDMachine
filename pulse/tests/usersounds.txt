@@ -1,0 +1,46 @@
+# 0.37: USER sounds. SEL + SAVE keeps the selected track's whole sound (its sound, knobs or sixteen, ENV, FILTER, EQ,
+# PAN, sends, CRUSH) as a USER sound, named for its sound and slot (TIGHT1); PRESET finds the kept ones between the
+# last sound and the first (USER after GRAINS); kept across a restart, for every song.
+wait 2400
+expect sound 1
+expect knob0 70
+tap EDIT
+wait 30
+expect page 0
+spin K1 10
+wait 30
+expect knob0 90
+tap ENV
+wait 30
+spin SELECT 1
+wait 30
+expect page 1
+spin K1 1
+wait 30
+press SEL
+wait 30
+tap SAVE
+wait 30
+release SEL
+wait 100
+expect usr 1
+expect nuser 1
+shot user_kept.png
+spin PRESET 1
+wait 40
+expect usr 0
+expect sound 0
+expect knob0 50
+spin PRESET -1
+wait 40
+expect usr 1
+expect knob0 90
+expect sound 1
+shot user_back.png
+spin PRESET -1
+wait 40
+expect usr 0
+expect sound 103
+reboot
+wait 2400
+expect nuser 1

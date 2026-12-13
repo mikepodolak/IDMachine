@@ -34,7 +34,7 @@
 #endif
 
 #define IDM_ROLE "PULSE"
-#define IDM_VERSION "0.36 CLOCK IN"
+#define IDM_VERSION "0.37 USER SOUNDS"
 #define NTRACK 8
 #define MAXSTEPS 16
 #define NPAT 16                          /* patterns A1 .. D4 */
@@ -76,7 +76,8 @@ typedef struct {
                                           * (PUNCH i: bytes 2i, 2i + 1), any of them at once */
     uint8_t gen_dest, gen_lock, gen_len, gen_range;   /* (0.27) GEN, a Turing machine: what it drives (GD_*, 0 off),
                                           * LOCK (127 a loop, 0 new each time), LENGTH (2..16; 0: 8), RANGE */
-    uint8_t future[5];                   /* room for what comes, 0 its default: no conversion then */
+    uint8_t usr;                         /* (0.37) the user sound it's on (1 + its slot, 0 none: a sound of the bank) */
+    uint8_t future[4];                   /* room for what comes, 0 its default: no conversion then */
 } track_t;
 enum { LS_SINE, LS_TRI, LS_SAWUP, LS_SAWDN, LS_SQUARE, LS_SH, LS_DRIFT, NSHAPE };
 enum { LM_FREE, LM_RETRIG, LM_ONCE, NLMODE };
@@ -187,6 +188,7 @@ static const uint8_t TRACK_STEPS[NTRACK] = {16, 16, 12, 16, 5, 16, 6, 7};
 static void idm_set_sound(track_t *s, uint32_t snd)   /* a track takes a sound: its note and its knobs */
 {
     uint32_t k;
+    s->usr = 0;                          /* (0.37: a sound of the bank, not a user sound) */
     s->sound = (uint8_t)(snd % NSOUND);
     s->note = SOUND[s->sound].note;
     for (k = 0; k < 4u; k++)
@@ -196,6 +198,96 @@ static void idm_set_sound(track_t *s, uint32_t snd)   /* a track takes a sound: 
     for (k = 0; k < MAXSTEPS; k++)       /* the steps on the track's own sound: their own knobs meant the old one's */
         if (!s->lock[k])
             s->sknob[k][0] = s->sknob[k][1] = s->sknob[k][2] = s->sknob[k][3] = KNOB_FREE;
+}
+
+/* (0.37) the USER sounds: a track's whole sound kept (the sound, its knobs or sixteen, ENV, FILTER, EQ, PAN, the sends,
+ * CRUSH), 32 of them, named; SEL + SAVE keeps the selected track's (onto its own user sound, if it's on one), PRESET
+ * finds them after the last family. In the store (OBJ_USER), for every song */
+#define NUSER 32u
+typedef struct {
+    uint8_t used, sound, note, ep_on;
+    uint8_t knob[4], ep[16];
+    uint8_t env_a, env_h, env_d;
+    int8_t env_f;
+    uint8_t f_type, f_cut, f_res, f_drive;
+    int8_t eq_lo, eq_mid, eq_hi, eq_freq, pan, width;
+    uint8_t snd_dly, snd_rev, crush_bits, crush_rate;
+    char name[8];
+    uint8_t rsv[14];
+} usnd_t;                                /* (64 bytes) */
+static usnd_t ubank[NUSER] PLAT_POOL;
+typedef char usnd_size_ok[sizeof(usnd_t) == 64u ? 1 : -1];
+static int idm_usr_ok(const track_t *s)  /* on a user sound still (its sound the one it was kept on) */
+{
+    return s->usr && s->usr <= NUSER && ubank[s->usr - 1u].used && ubank[s->usr - 1u].sound == s->sound;
+}
+static const char *idm_tname(const track_t *s)   /* the track's sound's name: a user sound's own */
+{
+    static char nm[9];
+    if (!idm_usr_ok(s))
+        return SOUND[s->sound].name;
+    memcpy(nm, ubank[s->usr - 1u].name, 8);
+    nm[8] = 0;
+    return nm;
+}
+static const char *idm_sname(const track_t *s, uint32_t snd)   /* a sound by name: the track's own, a user sound's */
+{
+    return snd == s->sound ? idm_tname(s) : SOUND[snd % NSOUND].name;
+}
+static void idm_usr_apply(track_t *s, uint32_t u)   /* a track takes user sound u, everything it kept */
+{
+    const usnd_t *x = &ubank[u % NUSER];
+    idm_set_sound(s, x->sound);
+    s->note = x->note;
+    memcpy(s->knob, x->knob, 4);
+    memcpy(s->ep, x->ep, 16);
+    s->ep_on = x->ep_on;
+    s->env_a = x->env_a, s->env_h = x->env_h, s->env_d = x->env_d, s->env_f = x->env_f;
+    s->f_type = x->f_type, s->f_cut = x->f_cut, s->f_res = x->f_res, s->f_drive = x->f_drive;
+    s->eq_lo = x->eq_lo, s->eq_mid = x->eq_mid, s->eq_hi = x->eq_hi, s->eq_freq = x->eq_freq;
+    s->pan = x->pan, s->width = x->width;
+    s->snd_dly = x->snd_dly, s->snd_rev = x->snd_rev, s->crush_bits = x->crush_bits, s->crush_rate = x->crush_rate;
+    s->usr = (uint8_t)(u % NUSER + 1u);
+}
+static int32_t idm_usr_next(int32_t from, int32_t dir)   /* the next user sound kept, from slot from (-1: none) */
+{
+    int32_t i;
+    for (i = from + dir; i >= 0 && i < (int32_t)NUSER; i += dir)
+        if (ubank[i].used)
+            return i;
+    return -1;
+}
+static int idm_usr_keep(const track_t *s)   /* SEL + SAVE: the track's sound kept (-1 the bank full; else the slot) */
+{
+    usnd_t *x;
+    int32_t u = idm_usr_ok(s) ? (int32_t)s->usr - 1 : -1, i;
+    if (u < 0)
+        for (i = 0; i < (int32_t)NUSER && u < 0; i++)
+            if (!ubank[i].used)
+                u = i;
+    if (u < 0)
+        return -1;
+    x = &ubank[u];
+    if (!x->used || x->sound != s->sound) {   /* (a new one: its sound's name, and its place) */
+        const char *b = idm_tname(s);
+        uint32_t n = 0, q = (uint32_t)u + 1u;
+        memset(x->name, 0, 8);
+        while (b[n] && n < 5u && b[n] != ' ')
+            x->name[n] = b[n], n++;
+        if (q >= 10u)
+            x->name[n++] = (char)('0' + q / 10u);
+        x->name[n] = (char)('0' + q % 10u);
+    }
+    x->used = 1;
+    x->sound = s->sound, x->note = s->note, x->ep_on = s->ep_on;
+    memcpy(x->knob, s->knob, 4);
+    memcpy(x->ep, s->ep, 16);
+    x->env_a = s->env_a, x->env_h = s->env_h, x->env_d = s->env_d, x->env_f = s->env_f;
+    x->f_type = s->f_type, x->f_cut = s->f_cut, x->f_res = s->f_res, x->f_drive = s->f_drive;
+    x->eq_lo = s->eq_lo, x->eq_mid = s->eq_mid, x->eq_hi = s->eq_hi, x->eq_freq = s->eq_freq;
+    x->pan = s->pan, x->width = s->width;
+    x->snd_dly = s->snd_dly, x->snd_rev = s->snd_rev, x->crush_bits = s->crush_bits, x->crush_rate = s->crush_rate;
+    return u;
 }
 
 static void idm_fx_defaults(void)        /* (the same for settings from before FX: fx_init 0) */
@@ -1879,7 +1971,13 @@ static void idm_ep_fix_all(void)         /* (0.21) every track on an engine of s
 
 void app_init(void)
 {
+    uint32_t u;
     idm_init();
+    if (plat_store_load(OBJ_USER, ubank, sizeof ubank) != (int)sizeof ubank)   /* (0.37) the USER sounds */
+        memset(ubank, 0, sizeof ubank);
+    for (u = 0; u < NUSER; u++)
+        if (ubank[u].used && (ubank[u].sound >= NSOUND || ubank[u].used != 1u))
+            memset(&ubank[u], 0, sizeof ubank[u]);
     if (plat_store_load(OBJ_SPK, spk, sizeof spk) != (int)sizeof spk)   /* (0.25) the song's PUNCH track */
         memset(spk, 0, sizeof spk);
     idm_ep_fix_all();
@@ -3404,6 +3502,19 @@ static void idm_input(void)
             if (!playing && set.clk_out == 1u)
                 idm_midi_rt(0xFCu);      /* MIDI Stop */
             app_say(playing ? "PLAY" : "STOP", "");
+        } else if (k == B_SAVE && selh) {   /* (0.37) SEL + SAVE: the selected track's sound kept as a USER sound */
+            int u = idm_usr_keep(cur());
+            ui.sel_used = 1;
+            if (u < 0)
+                app_say("USER SOUNDS", "ALL 32 KEPT");
+            else {
+                int was = cur()->usr == (uint8_t)(u + 1);
+                cur()->usr = (uint8_t)(u + 1);
+                plat_store_save(OBJ_USER, ubank, sizeof ubank);
+                app_say(was ? "USER SOUND UPDATED" : "USER SOUND KEPT", idm_tname(cur()));
+                set_dirty = 1;
+            }
+            ui.redraw = 1;
         } else if (k == B_SAVE) {
             if (idm_save_all() == 0) {
                 set_dirty = 0;
@@ -3493,7 +3604,7 @@ static void idm_input(void)
         ui.step_edit = -1;               /* (another track: its own sound) */
         t[1] = (char)('1' + set.sel);
         ui.knob_last = -1;
-        app_say(t, SOUND[cur()->sound].name);
+        app_say(t, idm_tname(cur()));
     }
     if ((e = plat_enc(EN_PRESET)) != 0) {    /* PRESET: the track's sound (SEL held: a family), shown a moment */
         track_t *s = cur();
@@ -3514,17 +3625,33 @@ static void idm_input(void)
             if (ann_on())
                 ann_say(SOUND[to].name, 0, ANN_NOW);
         } else {
+            int32_t first = idm_usr_next(-1, 1), last = idm_usr_next((int32_t)NUSER, -1), u = -1;
             at = (int32_t)s->sound;
-            if (selh) {                  /* SEL held: the first sound of the next (or last) family */
-                to = ((at / FAMSIZE + e) % NFAMILY + NFAMILY) % NFAMILY * FAMSIZE;
+            if (idm_usr_ok(s)) {         /* (0.37) on a user sound: the next kept, past the ends the bank's */
+                u = selh ? -1 : idm_usr_next((int32_t)s->usr - 1, e > 0 ? 1 : -1);
+                to = e > 0 ? 0 : (int32_t)NSOUND - 1;
+                if (selh)
+                    ui.sel_used = 1;
+            } else if (selh) {           /* SEL held: the first sound of the next (or last) family; USER after the last */
+                int32_t f = at / (int32_t)FAMSIZE + e;
+                to = ((f % (int32_t)NFAMILY) + (int32_t)NFAMILY) % (int32_t)NFAMILY * (int32_t)FAMSIZE;
+                if (first >= 0 && (f >= (int32_t)NFAMILY || f < 0))
+                    u = first;
                 ui.sel_used = 1;
-            } else
-                to = ((at + e) % (int32_t)NSOUND + (int32_t)NSOUND) % (int32_t)NSOUND;
-            idm_set_sound(s, (uint32_t)to);
+            } else {
+                to = at + e;
+                if (first >= 0 && (to >= (int32_t)NSOUND || to < 0))
+                    u = e > 0 ? first : last;
+                to = ((to % (int32_t)NSOUND) + (int32_t)NSOUND) % (int32_t)NSOUND;
+            }
+            if (u >= 0)
+                idm_usr_apply(s, (uint32_t)u);
+            else
+                idm_set_sound(s, (uint32_t)to);
             ui.overlay_step = -1;
             ui.overlay_until = plat_ms() + 900u;
             if (ann_on())
-                ann_say(SOUND[to].name, 0, ANN_NOW);
+                ann_say(idm_tname(s), 0, ANN_NOW);
         }
         set_dirty = 1;
         ui.redraw = 1;
@@ -3785,7 +3912,7 @@ static void idm_home_mixer(void)
         if (t == set.sel)
             ui_brackets(x - 6, 26, 52, 172, 6, K_CYAN);
         ui_text(x, 32, 1, tt, col);
-        ui_text(x, 44, 1, SOUND[s->sound].name, K_MID);
+        ui_text(x, 44, 1, idm_tname(s), K_MID);
         {                                /* (0.31.1) the meter: 14 dots, 36 dB (2.6 dB a dot), lit by what the track plays;
                                           * the LEVEL as dim dots and a tick; the peak a white dot, held a second */
             float pk = trk_peak[t], db = pk > 0.0001f ? 6.0206f * fm_log2f(pk) : -99.0f;
@@ -3851,7 +3978,7 @@ static void idm_home_chance(void)
         who[4] = (char)('1' + set.sel);
         who[5] = 0;
         ui_text(8, 116, 2, who, trk_col(set.sel));
-        ui_text(76, 116, 2, SOUND[cur()->sound].name, trk_col(set.sel));
+        ui_text(76, 116, 2, idm_tname(cur()), trk_col(set.sel));
     }
     ui_text(8, 140, 2, "BY", K_INK);
     ui_text(44, 140, 2, a, K_AMBER);
@@ -4000,10 +4127,10 @@ static void idm_seq_pattern(void)
         char st[8] = {'S', 'T', 'E', 'P', ' ', 0, 0, 0};
         ui_num(st + 5, (int32_t)w + 1, 1);
         ui_text(8, 26, 1, st, K_AMBER);
-        ui_text(50, 26, 1, lk ? SOUND[lk - 1u].name : SOUND[s->sound].name, lk ? K_INK : trk_col(set.sel));
+        ui_text(50, 26, 1, lk ? SOUND[lk - 1u].name : idm_tname(s), lk ? K_INK : trk_col(set.sel));
         ui_text_r(232, 26, 1, lk ? "LOCKED" : "PRESET LOCKS", lk ? K_AMBER : K_DIM);
     } else {
-        ui_text(8, 26, 1, SOUND[s->sound].name, trk_col(set.sel));
+        ui_text(8, 26, 1, idm_tname(s), trk_col(set.sel));
         ui_text_r(232, 26, 1, "KEYS = STEPS", K_DIM);
     }
     idm_gauge4(names, vals, v, trk_col(set.sel));
@@ -4072,7 +4199,7 @@ static void idm_edit_step(void)
     fx_ramp = &bank_family(snd)->ramp;
     idm_sound_form(snd, kn, 176, 84, 42.0f, trk_pulse[set.sel], K_INK, K_BG);
     fx_ramp = 0;
-    ui_text(126, 146, 1, SOUND[snd].name, trk_col(set.sel));
+    ui_text(126, 146, 1, idm_sname(s, snd), trk_col(set.sel));
     ui_text_r(232, 146, 1, en->name, K_MID);
     ui_text(126, 158, 1, bank_family(snd)->name, K_DIM);
     for (i = 0; i < 4u; i++) {
@@ -4121,11 +4248,11 @@ static void idm_edit_xf(void)
         idm_big_ring(58, 90, 36);
         ui_num(st + 5, (int32_t)w + 1, 2);
         ui_text(8, 26, 1, st, K_AMBER);
-        ui_text(8, 146, 1, SOUND[snd].name, col);
+        ui_text(8, 146, 1, idm_sname(s, snd), col);
         ui_text(8, 158, 1, "SEL CLEARS", K_DIM);
     } else {
         idm_orbits(58, 82, 0.5f, (int32_t)set.sel);
-        ui_text(8, 146, 1, SOUND[snd].name, col);
+        ui_text(8, 146, 1, idm_sname(s, snd), col);
         ui_text(8, 158, 1, "THE WHOLE TRACK", K_DIM);
     }
     ui_brackets(120, 28, 112, 112, 8, step ? K_AMBER : K_CYAN_DIM);
@@ -4199,11 +4326,11 @@ static void idm_edit_tt(uint32_t page)
         idm_big_ring(58, 90, 36);
         ui_num(st + 5, (int32_t)w + 1, 2);
         ui_text(8, 26, 1, st, K_AMBER);
-        ui_text(8, 146, 1, SOUND[snd].name, col);
+        ui_text(8, 146, 1, idm_sname(s, snd), col);
         ui_text(8, 158, 1, "SEL CLEARS", K_DIM);
     } else {
         idm_orbits(58, 82, 0.5f, (int32_t)set.sel);
-        ui_text(8, 146, 1, SOUND[snd].name, col);
+        ui_text(8, 146, 1, idm_sname(s, snd), col);
         ui_text(8, 158, 1, "THE WHOLE TRACK", K_DIM);
     }
     ui_brackets(120, 28, 112, 112, 8, step ? K_AMBER : K_CYAN_DIM);
@@ -4313,7 +4440,7 @@ static void idm_edit_ep(void)
         fx_ramp = &bank_family(snd)->ramp;
         idm_sound_form(snd, kn, 176, 84, 42.0f, trk_pulse[set.sel], K_INK, K_BG);
         fx_ramp = 0;
-        ui_text(126, 146, 1, SOUND[snd].name, snd != s->sound ? K_AMBER : trk_col(set.sel));
+        ui_text(126, 146, 1, idm_sname(s, snd), snd != s->sound ? K_AMBER : trk_col(set.sel));
         ui_text_r(232, 146, 1, bank_engine(snd)->name, K_MID);
         ui_text(126, 158, 1, bank_family(snd)->name, K_DIM);
         if (snd != s->sound)
@@ -4370,7 +4497,7 @@ static void idm_edit_sound(void)
         kn[i] = idm_mod7(s->knob[i], lfo_mod[set.sel][LD_K1 + i], 64.0f, 0, 127);
     idm_sound_form(s->sound, kn, 176, 84, 42.0f, trk_pulse[set.sel], K_INK, K_BG);
     fx_ramp = 0;
-    ui_text(126, 146, 1, SOUND[s->sound].name, col);
+    ui_text(126, 146, 1, idm_tname(s), col);
     ui_text_r(232, 146, 1, en->name, K_MID);
     ui_text(126, 158, 1, bank_family(s->sound)->name, K_DIM);
     for (i = 0; i < 4u; i++) {
@@ -4411,8 +4538,22 @@ static void idm_overlay(void)
             kn[i] = snd == s->sound ? s->knob[i] : SOUND[snd].knob[i];
     idm_sound_form(snd, kn, 120, 108, 46.0f, 0.0f, K_INK, K_BG);
     fx_ramp = 0;
-    ui_text_c(120, 166, 3, SOUND[snd].name, K_INK);
-    ui_text_c(120, 194, 1, FAMILY[fam].name, K_MID);
+    ui_text_c(120, 166, 3, idm_sname(s, snd), K_INK);
+    if (snd == s->sound && idm_usr_ok(s)) {   /* (0.37) a USER sound: its slot, and what it was made from */
+        char un[24] = {'U', 'S', 'E', 'R', ' ', 0};
+        uint32_t q = 5, j;
+        ui_num(un + 5, s->usr, 1);
+        while (un[q])
+            q++;
+        un[q++] = ' ';
+        un[q++] = '(';
+        for (j = 0; SOUND[snd].name[j] && q < sizeof un - 2u; j++)
+            un[q++] = SOUND[snd].name[j];
+        un[q++] = ')';
+        un[q] = 0;
+        ui_text_c(120, 194, 1, un, K_AMBER);
+    } else
+        ui_text_c(120, 194, 1, FAMILY[fam].name, K_MID);
     for (i = 0; i < FAMSIZE; i++) {      /* the family's eight, this one filled */
         int32_t x = 120 - 42 + 12 * (int32_t)i;
         if (i == in)
@@ -4443,7 +4584,7 @@ static const char *const HELP[NHELP][10] = {
      "SAVE|KEEPS EVERYTHING", "OCT- OCT+|UNDO, REDO THE LAST EDIT"},
     {"PRESET|NEXT SOUND, BY FAMILY", "SEL+PRESET|JUMP A WHOLE FAMILY", "EDIT|SOUND: KNOBS (FM LAB: PAGES)",
      "|TRIG: PITCH VOLUME CHANCE", "|  RATCHET (A KEY: PITCH)", "|TIME: CONDITION OFFSET", "|  TRIGGER RAMP",
-     "EDIT, SEL|SOLO THE TRACK", "MIXER|KEY MUTES, SEL+KEY SOLOS", "CHANCE|KEY ROLLS, SEL UNDOES"},
+     "EDIT, SEL|SOLO THE TRACK", "SEL+SAVE|KEEP IT AS A USER SOUND", "CHANCE|KEY ROLLS, SEL UNDOES"},
     {"KEY|TOGGLES A STEP", "HOLD KEY|+PRESET: LOCK A SOUND", "HOLD KEY|+EDIT: EDIT THAT STEP",
      "|SOUND, TRIG, TIME: ITS OWN", "|SEL CLEARS, SEL+EDIT WIPES", "HOLD KEY|+KEY: COPY IT THERE",
      "SEL+KEY|PASTE THE STEP HELD LAST", "RING|A STEP ON ANOTHER SOUND", "DOT|A STEP WITH ITS OWN"},
@@ -4589,7 +4730,7 @@ static void idm_env(void)
     static const char *const TYPE[4] = {"OFF", "LP", "HP", "BP"};
     float v[4];
     int32_t gx0 = 8, gx1 = 232, gy0 = 40, gy1 = 168, gm = (gy0 + gy1) / 2, x, px = 0, py = 0;
-    ui_text(8, 26, 1, SOUND[s->sound].name, col);
+    ui_text(8, 26, 1, idm_tname(s), col);
     cv_rect(gx0, gy1, gx1 - gx0, 1, K_FAINT);
     if (p == NP_AMP) {
         float ta = idm_env_secs_a(m->env_a), th = idm_env_secs_h(m->env_h), td = m->env_d ? idm_env_secs_d(m->env_d) : 0.0f;
@@ -4734,7 +4875,7 @@ static void idm_fx_page(void)
         int32_t hd = m->snd_d * 100 / 127, hr = m->snd_r * 100 / 127, py = 0;
         float bits = 15.0f - (float)m->bits / 127.0f * 13.0f, hold = fm_exp2f((float)m->rate / 127.0f * 5.0f);
         float q = fm_exp2f((bits - 2.0f) * 0.5f), held = 0.0f, acc = 1.0f;   /* (drawn coarser than it is: seen) */
-        ui_text(8, 26, 1, SOUND[s->sound].name, col);
+        ui_text(8, 26, 1, idm_tname(s), col);
         ui_text_c(34, gy1 - 116, 1, "DLY", K_MID);
         ui_text_c(80, gy1 - 116, 1, "REV", K_MID);
         cv_rect(22, gy1 - 100, 24, 100, K_FAINT);
@@ -4920,7 +5061,7 @@ static void idm_gen_page(void)
     int32_t cw = 224 / (int32_t)rl;
     if (chop_mode)                       /* (0.30) CHOPPED: the keys held */
         how = chop_mode == 1u ? "CHOP: JUMPED" : "CHOP: LOOPED";
-    ui_text(8, 26, 1, SOUND[s->sound].name, col);
+    ui_text(8, 26, 1, idm_tname(s), col);
     ui_text_r(232, 26, 1, how, chop_mode ? K_AMBER : on);
     for (i = 0; i < rl; i++) {           /* the register: oldest left, the bit coming round outlined */
         int32_t x = 8 + (int32_t)i * cw;
@@ -4982,7 +5123,7 @@ static void idm_lfo_page(void)
     float v[4], d = (float)s->lfo[j].depth / 63.0f, ph = lfo_ph[set.sel][j];
     int32_t gx0 = 8, gx1 = 232, gy0 = 44, gy1 = 140, gm = (gy0 + gy1) / 2, amp = (gy1 - gy0) / 2 - 4, x, px = 0, py = 0;
     uint32_t i;
-    ui_text(8, 26, 1, SOUND[s->sound].name, col);
+    ui_text(8, 26, 1, idm_tname(s), col);
     ui_text_r(232, 26, 1, MN[s->lfo[j].mode < NLMODE ? s->lfo[j].mode : 0], s->lfo[j].mode ? K_AMBER : K_MID);
     cv_rect(gx0, gm, gx1 - gx0, 1, K_FAINT);
     for (x = 0; x <= gx1 - gx0; x += 2) {   /* the wave, a turn across */
@@ -5309,7 +5450,7 @@ static void idm_glo_cpu(void)            /* (0.32) CPU: who spends the render's 
         if (t < NTRACK) {
             char tn[3] = {'T', (char)('1' + t), 0};
             ui_text(8, y, 1, tn, col);
-            ui_text(26, y, 1, SOUND[set.trk[t].sound].name, idm_audible(t) ? K_MID : K_FAINT);
+            ui_text(26, y, 1, idm_tname(&set.trk[t]), idm_audible(t) ? K_MID : K_FAINT);
         } else
             ui_text(8, y, 1, t == CPU_FX ? "FX BUS" : t == CPU_CLOCK ? "CLOCK, HITS" : t == CPU_LFO ? "LFOS" : "MIX, OTHER", K_MID);
         cv_rect(84, y + 2, 112, 3, K_FAINT);
@@ -5672,6 +5813,14 @@ int app_expect(const char *what, int *got)
         *got = (int)(ext_bpm * 10.0f + 0.5f);
     else if (!strcmp(what, "clkmode"))
         *got = set.clk_out;
+    else if (!strcmp(what, "usr"))     /* (0.37) the user sound the track is on (1 + slot; 0 none), the bank's kept */
+        *got = idm_usr_ok(s) ? s->usr : 0;
+    else if (!strcmp(what, "nuser")) {
+        uint32_t u;
+        *got = 0;
+        for (u = 0; u < NUSER; u++)
+            *got += ubank[u].used;
+    }
     else if (!strcmp(what, "genlocknow"))   /* (0.31) GEN's LOCK and RANGE as played: EVOLVE's LFO on them */
         *got = idm_gen_lock(set.sel);
     else if (!strcmp(what, "genrngnow"))
