@@ -46,6 +46,10 @@ enum { OBJ_SETTINGS, OBJ_PANEL, OBJ_V08_A, OBJ_V08_B, OBJ_V08_C, OBJ_V08_D,   /*
 #define APP_BACKUP_MAGIC 0x504D4449u      /* "IDMP" */
 #define APP_BACKUP_VERSION 1
 #define APP_BACKUP_WHAT "replaces all songs"
+int app_backup_playing(void);           /* (the hooks, declared: the device's backup.c calls them first) */
+void app_backup_flush(void);
+void app_backup_hold(int on);
+void app_backup_restored(void);
 
 void app_init(void);
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12);
