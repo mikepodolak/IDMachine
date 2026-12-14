@@ -23,8 +23,11 @@
  *         3 SHAPE    K: FEEDBK DECAY SUSTAIN FILTER
  *         4 TRACK    K: LENGTH RATE OCTAVE SPACE
  *   PLAY the clock (and MIDI clock in: another unit's START, STOP and tempo lead), SAVE keeps everything. */
+#include <stddef.h>
+#ifdef PLAT_HOST
 #include <string.h>
 #include <stdlib.h>
+#endif
 #include "fastmath.h"
 #include "ui.c"
 #include "dsp.h"
