@@ -49,9 +49,9 @@ and the help pages are on the instrument.
 
 | Path | What |
 | --- | --- |
-| `core/` | `pulse_app.c` (PULSE: the sequencer and every page), `bank.c` (the engines, 104 sounds, 13 families), `inst_*.c` (each engine's voices), `fxbus.c` (delay, reverb, PUNCH), `ui.c`, `dsp.h` |
+| `core/` | `pulse_app.c` (PULSE: the sequencer and every page), `bank.c` (the engines, 104 sounds, 13 families), `inst_*.c` (each engine's voices), `fxbus.c` (PUNCH); shared by both: `idm_fx.c` (delay, reverb), `idm_lfo.c`, `idm_clock.c` (MIDI clock in), `ui.c`, `dsp.h` |
 | `pulse/` | `fm1.toml` (build settings), `app.h`, `VERSION`, `tests/` (scripts the simulator runs in CI) |
-| `scape/` | SCAPE, a melodic companion, in development (not released) |
+| `scape/` | SCAPE, the melodic companion, in development (not released): `scape_app.c`, `fm1.toml`, `tests/` |
 | `site/` | the landing page, its videos and the cheatsheet |
 | `tools/` | the demo songs and the sizzle reel, written as scripts for the simulator |
 | `base/` | [fm1-base](https://github.com/charlesvestal/fm1-base) (submodule): the hardware layer, simulator and emulator |

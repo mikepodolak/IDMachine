@@ -1,0 +1,22 @@
+# SCAPE follows another unit's MIDI clock (PULSE leading over USB-C): START plays from the top, STOP stops, its clocks
+# set the tempo (a beat's span, smoothed) and the place (SCAPE nudged, 8% at most, to the bar its clocks say). Clocks
+# 21 ms apart: 119 BPM, then 25: 100 (the simulator stamps them a frame at a time: 118.7, 100.1); none for half a
+# second: SCAPE's own tempo again.
+wait 2400
+expect playing 0
+midi FA
+wait 5
+clock 96 21
+expect playing 1
+expect extbpm 1187
+shot clockin.png
+clock 288 21
+expect extbpm 1187
+clock 192 25
+expect pos16 96
+expect extbpm 1001
+midi FC
+wait 10
+expect playing 0
+wait 800
+expect extbpm 0
