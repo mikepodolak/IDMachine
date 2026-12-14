@@ -79,13 +79,10 @@ typedef struct {
     uint8_t usr;                         /* (0.37) the user sound it's on (1 + its slot, 0 none: a sound of the bank) */
     uint8_t future[4];                   /* room for what comes, 0 its default: no conversion then */
 } track_t;
-enum { LS_SINE, LS_TRI, LS_SAWUP, LS_SAWDN, LS_SQUARE, LS_SH, LS_DRIFT, NSHAPE };
-enum { LM_FREE, LM_RETRIG, LM_ONCE, NLMODE };
+#include "idm_lfo.c"                    /* the LFO generator, shared with SCAPE: LS_*, LM_*, idm_lfo_t */
 enum { LD_OFF, LD_K1, LD_K2, LD_K3, LD_K4, LD_PITCH, LD_VOL, LD_CHANCE, LD_CUT, LD_RES, LD_DRIVE, LD_ATTACK, LD_DECAY,
        LD_ENVF, LD_EQLO, LD_EQMID, LD_EQHI, LD_EQFREQ, LD_WARP, LD_STEPS, LD_FILL, LD_SPEED, LD_PAN, LD_WIDTH, LD_DLY, LD_REV, LD_BITS,
        LD_RATE, LD_P1, LD_GLOCK = LD_P1 + 16, LD_GRANGE, NDEST };   /* LD_P1 ..: a track's own sixteen (0.21); (0.31) GEN's LOCK, RANGE */
-#define LFO_RATE_MIN (-4)
-#define LFO_RATE_MAX 15
 /* the order DEST turns through: the sound, ENV's chain, the stereo field, FX, then the ring */
 static const uint8_t DEST_ORDER[NDEST] = {LD_OFF, LD_K1, LD_K2, LD_K3, LD_K4, LD_P1, LD_P1 + 1, LD_P1 + 2, LD_P1 + 3,
                                           LD_P1 + 4, LD_P1 + 5, LD_P1 + 6, LD_P1 + 7, LD_P1 + 8, LD_P1 + 9, LD_P1 + 10,
@@ -494,8 +491,8 @@ static volatile float trk_pulse[NTRACK]; /* each track's last hit, falling */
 static volatile float trk_peak[NTRACK];  /* (0.31.1) each track's level out of its chain (the MIXER's meters), falling */
 static uint16_t cpu_hits;                /* (0.34, the CPU page) hits fired this block */
 static uint8_t cpu_bar;                  /* (0.34) a bar turned this block (2: and the pattern changed) */
-#define CLK_IN 2u                        /* (0.36, clock in) set.clk_out: 0 off, 1 out, 2 in */
-static volatile float ext_bpm, ext_trim = 1.0f;   /* (the audio's: the tempo it plays, 0 its own) */
+#include "idm_clock.c"                  /* (0.36, clock in) the follower, shared with SCAPE: ext_bpm, ext_trim, CLK_IN
+                                          * (set.clk_out: 0 off, 1 out, 2 in) */
 static volatile uint32_t trk_hits[NTRACK];
 static volatile int8_t trk_last[NTRACK]; /* the step that fired last */
 static uint8_t trk_prev[NTRACK];         /* did the track's last hit play (the PREV conditions) */
@@ -858,60 +855,14 @@ static void idm_midi_note(uint32_t on, uint32_t ch, uint32_t note, uint32_t vel)
 /* ---------------------------------------------------------------------- LFOs --- */
 /* two a track, worked out once a chunk (audio interrupt): lfo_mod[t][dest] is the sum of what reaches each
  * destination, -1..1 (a full depth's sweep). A hit reads it as it fires; the track's chain once a chunk */
-static float lfo_ph[NTRACK][2], lfo_out[NTRACK][2], lfo_a[NTRACK][2], lfo_b[NTRACK][2];
-static uint32_t lfo_seed = 0x6C8E9CF5u;
-static const float LFO_HZ[10] = {0.1f, 0.2f, 0.5f, 1.0f, 2.0f, 3.0f, 5.0f, 8.0f, 12.0f, 20.0f};
+static idm_lfo_t lfo_st[NTRACK][2];      /* (core/idm_lfo.c) */
 
-static float idm_lfo_rnd(void)           /* -1..1 */
-{
-    lfo_seed = lfo_seed * 1664525u + 1013904223u;
-    return (float)(int32_t)lfo_seed * (1.0f / 2147483648.0f);
-}
-
-static float idm_lfo_wave(uint32_t t, uint32_t j, uint32_t shape, float ph)
-{
-    switch (shape) {
-    case LS_TRI:
-        return ph < 0.5f ? 4.0f * ph - 1.0f : 3.0f - 4.0f * ph;
-    case LS_SAWUP:
-        return 2.0f * ph - 1.0f;
-    case LS_SAWDN:
-        return 1.0f - 2.0f * ph;
-    case LS_SQUARE:
-        return ph < 0.5f ? 1.0f : -1.0f;
-    case LS_SH:
-        return lfo_b[t][j];
-    case LS_DRIFT:                       /* from the last random value to the next, smoothly */
-        return lfo_a[t][j] + (lfo_b[t][j] - lfo_a[t][j]) * (0.5f - 0.5f * dsp_sin(ph * 0.5f + 0.25f));
-    default:
-        return dsp_sin(ph);
-    }
-}
-
-/* LFO j of track t on by n samples (n 0: as it stands): its phase, a new random value at each turn, its output */
+/* LFO j of track t on by n samples (n 0: as it stands) */
 static void idm_lfo_step(uint32_t t, uint32_t j, uint32_t n)
 {
     const track_t *s = &set.trk[t];
-    int32_t rate = s->lfo[j].rate;
-    float ph = lfo_ph[t][j], was = ph;
-    if (rate <= 5 && s->lfo[j].mode == LM_FREE) {   /* synced, free-running: locked to the bar */
-        float bars = fm_exp2f((float)-rate);
-        ph = playing ? ((float)bar_n - 1.0f + bar_frac + (float)n * (float)set.bpm / (SR * 240.0f)) / bars : ph;
-        /* (where the bar will be at the chunk's end: a hit on the downbeat hears the new half of a square) */
-        ph -= fm_floorf(ph);
-    } else if (n) {
-        float hz = rate <= 5 ? (float)set.bpm / 240.0f / fm_exp2f((float)-rate) : LFO_HZ[clamp(rate - 6, 0, 9)];
-        ph += hz * (float)n / SR;
-        if (s->lfo[j].mode == LM_ONCE && ph >= 1.0f)
-            ph = 0.9999f;                /* ONCE: ends where it ends */
-        ph -= fm_floorf(ph);
-    }
-    if (ph < was) {                      /* a new turn: the random shapes' next value */
-        lfo_a[t][j] = lfo_b[t][j];
-        lfo_b[t][j] = idm_lfo_rnd();
-    }
-    lfo_ph[t][j] = ph;
-    lfo_out[t][j] = idm_lfo_wave(t, j, s->lfo[j].shape, ph) * (float)s->lfo[j].depth / 63.0f;
+    lfo_advance(&lfo_st[t][j], s->lfo[j].rate, s->lfo[j].mode, s->lfo[j].shape, s->lfo[j].depth, n, (float)set.bpm,
+               playing, bar_n, bar_frac);
 }
 
 static void idm_lfo_sum(uint32_t t)      /* what reaches each of track t's destinations */
@@ -922,7 +873,7 @@ static void idm_lfo_sum(uint32_t t)      /* what reaches each of track t's desti
         lfo_mod[t][d] = 0.0f;
     for (j = 0; j < 2u; j++)
         if (s->lfo[j].dest && s->lfo[j].dest < NDEST && s->lfo[j].depth)
-            lfo_mod[t][s->lfo[j].dest] += lfo_out[t][j];
+            lfo_mod[t][s->lfo[j].dest] += lfo_st[t][j].out;
 }
 
 static void idm_lfo_retrig(uint32_t t)   /* a hit: RETRIG and ONCE LFOs from the start */
@@ -931,9 +882,7 @@ static void idm_lfo_retrig(uint32_t t)   /* a hit: RETRIG and ONCE LFOs from the
     uint32_t j, any = 0;
     for (j = 0; j < 2u; j++)
         if (s->lfo[j].mode != LM_FREE && s->lfo[j].depth) {
-            lfo_ph[t][j] = 0.0f;
-            lfo_a[t][j] = lfo_b[t][j];
-            lfo_b[t][j] = idm_lfo_rnd();
+            lfo_restart(&lfo_st[t][j]);
             idm_lfo_step(t, j, 0);
             any = 1;
         }
@@ -3124,9 +3073,6 @@ static void idm_pads_in(uint32_t st, uint32_t n, uint32_t v)
 /* (0.36) MIDI clock in (GLO MIDI, K1 CLOCK: IN): another machine's clock plays PULSE. START from the top, CONTINUE,
  * STOP; its 24 a beat give the tempo (their spacing, smoothed) and the place: the bar PULSE should be at, each one,
  * and the clock sped up or slowed a little (8% at most) until it's there. No clock for half a second: its own tempo */
-static uint32_t ext_last_t, ext_last_ms, ext_ticks, ext_ring[24], ext_n;   /* (the last 24 clocks' times: a beat) */
-static float ext_dt;
-static uint8_t ext_run;                  /* START seen: the clocks count bars */
 static void idm_play_from_top(void)      /* PLAY from stopped: the bar's start, the song's */
 {
     uint32_t e;
@@ -3147,53 +3093,27 @@ static uint32_t idm_midi_t24(void)       /* when the last MIDI message came (the
     return plat_midi_in_t24();
 #endif
 }
-static void idm_clock_in(uint32_t st)    /* a real-time message, clock in on */
+static void idm_clock_in(uint32_t st)    /* a real-time message, clock in on (core/idm_clock.c) */
 {
     uint32_t t = idm_midi_t24();
     if (st == 0xFAu || st == 0xFBu) {    /* START (from the top) / CONTINUE */
-        if (st == 0xFAu) {
+        if (st == 0xFAu)
             idm_play_from_top();
-            ext_ticks = 0;
-        }
-        ext_run = 1;
-        ext_trim = 1.0f;
+        clockin_start(st == 0xFAu);
         playing = 1;
         app_say(st == 0xFAu ? "CLOCK IN: START" : "CLOCK IN: CONTINUE", "");
         ui.redraw = 1;
     } else if (st == 0xFCu) {            /* STOP */
         playing = 0;
-        ext_run = 0;
+        clockin_stop();
         app_say("CLOCK IN: STOP", "");
         ui.redraw = 1;
-    } else if (st == 0xF8u) {
-        if (!ext_last_ms || plat_ms() - ext_last_ms >= 500u)
-            ext_n = 0;                   /* (a clock after a gap: counting again) */
-        if (ext_n >= 24u) {              /* a beat's clocks: the tempo from their span, smoothed a little */
-            float dt = (float)(t - ext_ring[ext_n % 24u]) / 24.0f;
-            ext_dt = ext_dt > 0.0f ? ext_dt + (dt - ext_dt) * 0.25f : dt;
-            ext_bpm = fm_clampf(60.0f * 1e6f * (float)PLAT_TICKS_PER_US / 24.0f / ext_dt, 30.0f, 300.0f);
-        }
-        ext_ring[ext_n++ % 24u] = t;
-        ext_last_t = t;
-        ext_last_ms = plat_ms();
-        if (ext_run && playing) {        /* the place: where the clocks say, against where PULSE is */
-            float want = (float)ext_ticks / 96.0f, at = (float)bar_n - 1.0f + bar_frac, err = want - at;
-            ext_ticks++;
-            if (bar_n == 0u)             /* (the very first: it starts there) */
-                err = 0.0f;
-            ext_trim = 1.0f + fm_clampf(err * 4.0f, -0.08f, 0.08f);
-        }
-    }
+    } else if (st == 0xF8u)
+        clockin_f8(t, plat_ms(), playing, bar_n, bar_frac);
 }
 static void idm_clock_in_watch(void)     /* (each frame) no clock lately: PULSE's own tempo again */
 {
-    if (ext_bpm > 0.0f && (set.clk_out != CLK_IN || plat_ms() - ext_last_ms > 500u)) {
-        ext_bpm = 0.0f;
-        ext_trim = 1.0f;
-        ext_dt = 0.0f;
-        ext_last_ms = 0;
-        ext_n = 0;
-    }
+    clockin_idle(set.clk_out == CLK_IN, plat_ms());
     if (ext_bpm > 0.0f) {                /* (the tempo shown, rounded) */
         uint8_t b = (uint8_t)clamp((int32_t)(ext_bpm + 0.5f), 60, 200);
         if (b != set.bpm) {
@@ -3534,7 +3454,7 @@ static void idm_input(void)
                     idm_midi_rt(0xFAu);  /* MIDI Start */
             }
             playing = (uint8_t)!playing;
-            ext_run = 0;                 /* (0.36: PLAY by hand: clock in gives the tempo, not the place) */
+            clockin_stop();              /* (0.36: PLAY by hand: clock in gives the tempo, not the place) */
             if (!playing && set.clk_out == 1u)
                 idm_midi_rt(0xFCu);      /* MIDI Stop */
             app_say(playing ? "PLAY" : "STOP", "");
@@ -5156,7 +5076,7 @@ static void idm_lfo_page(void)
     char a[4][10];
     const char *vals[4] = {a[0], a[1], a[2], a[3]};
     static const char *const NAMES[4] = {"SHAPE", "RATE", "DEPTH", "DEST"};
-    float v[4], d = (float)s->lfo[j].depth / 63.0f, ph = lfo_ph[set.sel][j];
+    float v[4], d = (float)s->lfo[j].depth / 63.0f, ph = lfo_st[set.sel][j].ph;
     int32_t gx0 = 8, gx1 = 232, gy0 = 44, gy1 = 140, gm = (gy0 + gy1) / 2, amp = (gy1 - gy0) / 2 - 4, x, px = 0, py = 0;
     uint32_t i;
     ui_text(8, 26, 1, idm_tname(s), col);
@@ -5172,7 +5092,7 @@ static void idm_lfo_page(void)
             uint32_t k = (uint32_t)q;
             w = SHV[k] + (SHV[k + 1u] - SHV[k]) * (0.5f - 0.5f * dsp_sin(f * 0.5f + 0.25f));
         } else
-            w = idm_lfo_wave(0, 0, sh, u);
+            w = lfo_shape(sh, u, 0.0f, 0.0f);
         y = gm - (int32_t)(w * d * (float)amp);
         if (x) {
             cv_line(gx0 + px, py, gx0 + x, y, s->lfo[j].dest ? col : K_DIM);
@@ -5182,7 +5102,7 @@ static void idm_lfo_page(void)
         py = y;
     }
     if (s->lfo[j].depth && s->lfo[j].dest) {   /* where it is now */
-        int32_t cx = gx0 + (int32_t)(ph * (float)(gx1 - gx0)), cy = gm - (int32_t)(lfo_out[set.sel][j] * (float)amp);
+        int32_t cx = gx0 + (int32_t)(ph * (float)(gx1 - gx0)), cy = gm - (int32_t)(lfo_st[set.sel][j].out * (float)amp);
         ui_disc(cx, cy, 4, K_AMBER);
     }
     if (s->lfo[j].dest) {
