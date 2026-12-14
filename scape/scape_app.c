@@ -99,7 +99,7 @@ static const uint8_t RATE16[NRATE] = {1, 2, 4, 8, 16};    /* 16ths a step */
 static const char *const RATE_NAME[NRATE] = {"1/16", "1/8", "1/4", "1/2", "1/1"};
 
 /* ------------------------------------------------------------------ settings --- */
-enum { S_RATIO, S_INDEX, S_ATTACK, S_RELEASE, S_FEEDBK, S_DECAY, S_SUSTAIN, S_FILTER, NSND };
+enum { SN_RATIO, SN_INDEX, SN_ATTACK, SN_RELEASE, SN_FEEDBK, SN_DECAY, SN_SUSTAIN, SN_FILTER, NSND };
 static const char *const SND_NAME[NSND] = {"RATIO", "INDEX", "ATTACK", "RELEASE", "FEEDBK", "DECAY", "SUSTAIN",
                                            "FILTER"};
 typedef struct {
@@ -330,18 +330,18 @@ static void voice_on(uint32_t t, int32_t note, float vel, uint32_t left, uint32_
     v->pc = v->pm = v->prev = 0.0f;
     v->sf.ic1 = v->sf.ic2 = 0.0f;
     v->f = dsp_note_f((float)note + cents * 0.01f) / SR;
-    v->ratio = RATIO[P[S_RATIO] >> 3];
-    v->index = (float)P[S_INDEX] * (float)P[S_INDEX] / (127.0f * 127.0f) * 5.0f * (0.6f + 0.4f * vel);
+    v->ratio = RATIO[P[SN_RATIO] >> 3];
+    v->index = (float)P[SN_INDEX] * (float)P[SN_INDEX] / (127.0f * 127.0f) * 5.0f * (0.6f + 0.4f * vel);
     v->ienv = 1.0f;
-    v->ki = dsp_fall(secs(P[S_DECAY], 0.03f, 5.0f) * 0.6f);
-    v->fb = (float)P[S_FEEDBK] * (float)P[S_FEEDBK] / (127.0f * 127.0f) * 1.8f;   /* (past ~1: noise) */
+    v->ki = dsp_fall(secs(P[SN_DECAY], 0.03f, 5.0f) * 0.6f);
+    v->fb = (float)P[SN_FEEDBK] * (float)P[SN_FEEDBK] / (127.0f * 127.0f) * 1.8f;   /* (past ~1: noise) */
     v->amp = 0.0f;
     v->stage = 0;
-    v->ka = 1.0f - dsp_fall(secs(P[S_ATTACK], 0.0008f, 3.0f) * 0.4f);
-    v->kd = dsp_fall(secs(P[S_DECAY], 0.03f, 6.0f) * 0.3f);
-    v->kr = dsp_fall(secs(P[S_RELEASE], 0.01f, 6.0f) * 0.3f);
-    v->sus = (float)P[S_SUSTAIN] / 127.0f;
-    cut = 70.0f * fm_exp2f((float)P[S_FILTER] / 127.0f * 7.9f) * (0.8f + 0.4f * vel);
+    v->ka = 1.0f - dsp_fall(secs(P[SN_ATTACK], 0.0008f, 3.0f) * 0.4f);
+    v->kd = dsp_fall(secs(P[SN_DECAY], 0.03f, 6.0f) * 0.3f);
+    v->kr = dsp_fall(secs(P[SN_RELEASE], 0.01f, 6.0f) * 0.3f);
+    v->sus = (float)P[SN_SUSTAIN] / 127.0f;
+    cut = 70.0f * fm_exp2f((float)P[SN_FILTER] / 127.0f * 7.9f) * (0.8f + 0.4f * vel);
     v->fc = svf_coef(svf_g(cut), 1.1f);
     v->gain = vel * (float)k->level / 127.0f * 0.15f * ROLE_GAIN[t];
     pan = fm_clampf(ROLE_PAN[t] + cents * 0.02f, -1.0f, 1.0f);
@@ -1269,8 +1269,8 @@ static void idm_edit_steps(void)
 static void idm_timbre(int32_t y0, int32_t y1)
 {
     const uint8_t *P = set.trk[set.sel].snd;
-    float ratio = RATIO[P[S_RATIO] >> 3], idx = (float)P[S_INDEX] * (float)P[S_INDEX] / (127.0f * 127.0f) * 5.0f;
-    float fb = (float)P[S_FEEDBK] * (float)P[S_FEEDBK] / (127.0f * 127.0f) * 1.8f, fall = secs(P[S_DECAY], 0.03f, 5.0f) * 0.6f;
+    float ratio = RATIO[P[SN_RATIO] >> 3], idx = (float)P[SN_INDEX] * (float)P[SN_INDEX] / (127.0f * 127.0f) * 5.0f;
+    float fb = (float)P[SN_FEEDBK] * (float)P[SN_FEEDBK] / (127.0f * 127.0f) * 1.8f, fall = secs(P[SN_DECAY], 0.03f, 5.0f) * 0.6f;
     float ph = (float)(plat_ms() % 8000u) / 8000.0f;
     uint16_t col = ROLE_COL_OF(set.sel);
     uint32_t l, nl = 7;
@@ -1300,8 +1300,8 @@ static void idm_edit_sound(int shape)
     uint32_t i, o = shape ? 4u : 0u;
     idm_timbre(26, 150);
     if (shape) {                         /* the envelope under it: attack, decay to the sustain, release */
-        float at = secs(k->snd[S_ATTACK], 0.0008f, 3.0f), dc = secs(k->snd[S_DECAY], 0.03f, 6.0f) * 0.6f;
-        float rl = secs(k->snd[S_RELEASE], 0.01f, 6.0f) * 0.6f, su = (float)k->snd[S_SUSTAIN] / 127.0f, tot;
+        float at = secs(k->snd[SN_ATTACK], 0.0008f, 3.0f), dc = secs(k->snd[SN_DECAY], 0.03f, 6.0f) * 0.6f;
+        float rl = secs(k->snd[SN_RELEASE], 0.01f, 6.0f) * 0.6f, su = (float)k->snd[SN_SUSTAIN] / 127.0f, tot;
         int32_t xa, xd, xs, xr, yb = 186, yt = 160;
         tot = at + dc + 0.5f + rl;
         xa = 8 + (int32_t)(at / tot * 224.0f);
@@ -1324,7 +1324,7 @@ static void idm_edit_sound(int shape)
         ui_num((char *)vals[i], k->snd[o + i], 3);
     }
     if (!shape) {                        /* the ratio as itself */
-        float r = RATIO[k->snd[S_RATIO] >> 3];
+        float r = RATIO[k->snd[SN_RATIO] >> 3];
         int32_t w = (int32_t)r, f = (int32_t)((r - (float)w) * 100.0f + 0.5f);
         ui_num(a, w, 1);
         sc_cat(a, ".");
