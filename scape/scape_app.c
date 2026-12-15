@@ -881,12 +881,20 @@ static float wt_osc(voice_t *v, float f, float timbre)   /* WT: two reads (a det
     return x;
 }
 
+/* the CPU page (HOME 5): each block's time, by who spent it, in % of the block's budget (5.8 ms); averaged and the
+ * worst lately; the blocks that ran over; the voices; the samples the output had to clip */
+#define CPU_BUDGET ((float)APP_BLOCK / 44100.0f * 1e6f * (float)PLAT_TICKS_PER_US)
+static uint32_t cpu_t[NTRACK], cpu_fx, cpu_sh;
+static float cpu_avg_t[NTRACK], cpu_avg_fx, cpu_avg_sh, cpu_avg, cpu_peak, cpu_peak_t[NTRACK];
+static uint32_t cpu_peak_at, cpu_over, cpu_clip, cpu_blocks;
+static uint8_t cpu_vox, cpu_vox_peak;
+
 static void voices_render(uint32_t at, uint32_t n)   /* audio interrupt: every voice, samples at .. at+n-1 */
 {
     uint32_t i, j;
     for (j = 0; j < NVOICE; j++) {
         voice_t *v = &vox[j];
-        uint32_t t;
+        uint32_t t, t0 = plat_ticks24();
         float send, sd, sr, pm, q = 0.0f, *ol, *or_;
         if (!v->on)
             continue;
@@ -993,6 +1001,7 @@ static void voices_render(uint32_t at, uint32_t n)   /* audio interrupt: every v
             fx_snd_d[i] += y * sd;
             fx_snd_r[i] += y * sr;
         }
+        cpu_t[t] += plat_ticks24() - t0;
         if (v->stage == 2u && v->amp < 0.0005f)
             v->on = 0;
         if (send > 0.0f)
@@ -1234,7 +1243,7 @@ static volatile float out_level;
 
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
-    uint32_t i, at = 0;
+    uint32_t i, at = 0, cpu0 = plat_ticks24(), tx;
     float gain = (float)master_q12 / 4096.0f * 8300000.0f, g = 0.0f, pk = 0.0f;
     int filt = set.cutoff < 127u;
     fx_par_t fp;
@@ -1306,9 +1315,13 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         fp.d2r = 0.3f;
         if (fp.dly_frames > (float)(FX_DLY_MAX - 4u))
             fp.dly_frames = (float)(FX_DLY_MAX - 4u);
+        tx = plat_ticks24();
         fx_render(snd_l, snd_r, n, &fp, fx_sent);
+        cpu_fx += plat_ticks24() - tx;
     }
+    tx = plat_ticks24();
     shatter_run(shb_l, shb_r, n);        /* (the tracks it takes; the delay and reverb ring on through it) */
+    cpu_sh += plat_ticks24() - tx;
     for (i = 0; i < n; i++) {
         snd_l[i] += shb_l[i];
         snd_r[i] += shb_r[i];
@@ -1321,6 +1334,8 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
             l = svf_run(&master_f[0], l, g, 1.1f).lp;
             r = svf_run(&master_f[1], r, g, 1.1f).lp;
         }
+        if (fm_fabsf(l) > 1.0f || fm_fabsf(r) > 1.0f)   /* (the CPU page counts the clipped) */
+            cpu_clip++;
         l = fm_tanhf(l * 1.3f);
         r = fm_tanhf(r * 1.3f);
         if (i < SCOPE_N)
@@ -1332,6 +1347,32 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         lr[2 * i + 1] = (int32_t)(r * gain_now);
     }
     out_level = pk > out_level * 0.97f ? pk : out_level * 0.97f;
+    {                                    /* the CPU page */
+        float tot = (float)(plat_ticks24() - cpu0) / CPU_BUDGET * 100.0f;
+        uint32_t t, nv = 0, now = plat_ms();
+        for (t = 0; t < NVOICE; t++)
+            nv += vox[t].on;
+        cpu_vox = (uint8_t)nv;
+        if (nv > cpu_vox_peak)
+            cpu_vox_peak = (uint8_t)nv;
+        cpu_avg += (tot - cpu_avg) * 0.02f;
+        cpu_avg_fx += ((float)cpu_fx / CPU_BUDGET * 100.0f - cpu_avg_fx) * 0.02f;
+        cpu_avg_sh += ((float)cpu_sh / CPU_BUDGET * 100.0f - cpu_avg_sh) * 0.02f;
+        if (tot > 100.0f)
+            cpu_over++;
+        if (tot > cpu_peak || now - cpu_peak_at > 4000u) {   /* the worst lately, its shares kept */
+            cpu_peak = tot;
+            cpu_peak_at = now;
+            for (t = 0; t < NTRACK; t++)
+                cpu_peak_t[t] = (float)cpu_t[t] / CPU_BUDGET * 100.0f;
+        }
+        for (t = 0; t < NTRACK; t++) {
+            cpu_avg_t[t] += ((float)cpu_t[t] / CPU_BUDGET * 100.0f - cpu_avg_t[t]) * 0.02f;
+            cpu_t[t] = 0;
+        }
+        cpu_fx = cpu_sh = 0;
+        cpu_blocks++;
+    }
     for (i = 0; i < NTRACK; i++)
         trk_glow[i] *= 0.95f;
 }
@@ -1383,9 +1424,9 @@ static void idm_stop(void)
 /* ------------------------------------------------------------------------ UI --- */
 #define SPLASH_MS 1800u
 enum { CTX_HOME, CTX_EDIT };
-enum { HP_STRATA, HP_KEY, HP_MIXER, HP_FX, NHOME };
+enum { HP_STRATA, HP_KEY, HP_MIXER, HP_FX, HP_CPU, NHOME };
 enum { EP_STEPS, EP_STEPX, EP_SOUND, EP_SHAPE, EP_EDGE, EP_MOTION, EP_VOICE, EP_TRACK, NEDIT };
-static const char *const HOME_PAGE[NHOME] = {"STRATA", "KEY", "MIXER", "FX"};
+static const char *const HOME_PAGE[NHOME] = {"STRATA", "KEY", "MIXER", "FX", "CPU"};
 static const char *const EDIT_PAGE[NEDIT] = {"STEPS", "STEP+", "SOUND", "SHAPE", "EDGE", "MOTION", "VOICE", "TRACK"};
 static struct {
     uint32_t keys, btn, boot, knob_at, msg_until;
@@ -1506,6 +1547,9 @@ static void idm_knob(uint32_t i, int32_t e)   /* K1..K4: whatever the page shows
         if (ui.page[CTX_HOME] == HP_MIXER) {
             uint32_t t = (set.sel / 4u) * 4u + i;
             set.trk[t].level = bump(set.trk[t].level, e * 4, 0, 127);
+        } else if (ui.page[CTX_HOME] == HP_CPU) {   /* K1: the counts back to 0 */
+            if (i == 0u)
+                cpu_over = cpu_clip = 0, cpu_vox_peak = 0, cpu_peak = 0.0f;
         } else if (ui.page[CTX_HOME] == HP_FX) {   /* DELAY FEEDBK SHATTER FILTER */
             if (i == 0u)
                 set.dly = bump(set.dly, one, 1, 4);
@@ -2504,6 +2548,51 @@ static void idm_edit_edge(void)
     idm_gauges(names, vals, v, col);
 }
 
+/* ---- HOME 5: CPU: how much of each block's time the sound takes, and who takes it (K1: the counts back to 0) ---- */
+static void idm_home_cpu(void)
+{
+    char t[24];
+    uint32_t i;
+    float pk = cpu_peak;
+    uint16_t c = cpu_avg > 90.0f ? K_RED : cpu_avg > 70.0f ? K_AMBER : K_INK;
+    ui_num(t, (int32_t)(cpu_avg + 0.5f), 1);
+    sc_cat(t, "%");
+    ui_text(8, 26, 4, t, c);
+    ui_text(8, 58, 1, "AVERAGE", K_DIM);
+    ui_num(t, (int32_t)(pk + 0.5f), 1);
+    sc_cat(t, "%");
+    ui_text(128, 26, 4, t, pk > 100.0f ? K_RED : pk > 85.0f ? K_AMBER : K_INK);
+    ui_text(128, 58, 1, "WORST, 4 S", K_DIM);
+    for (i = 0; i < NTRACK; i++) {       /* each track: its voices' share, now (bar) and at the worst (tick) */
+        int32_t y = 74 + (int32_t)i * 14, w = (int32_t)(cpu_avg_t[i] * 1.5f), wp = (int32_t)(cpu_peak_t[i] * 1.5f);
+        ui_text(8, y, 1, ROLE[i], K_DIM);
+        ui_text(44, y, 1, ENGINE_NAME[set.trk[i].engine], K_MID);
+        cv_rect(64, y + 1, w > 150 ? 150 : w, 6, ROLE_COL_OF(i));
+        if (wp > 0)
+            cv_rect(64 + (wp > 150 ? 150 : wp), y, 1, 8, K_INK);
+        ui_num(t, (int32_t)(cpu_avg_t[i] + 0.5f), 1);
+        ui_text_r(234, y, 1, t, K_MID);
+    }
+    ui_text(8, 190, 1, "FX", K_DIM);
+    ui_num(t, (int32_t)(cpu_avg_fx + 0.5f), 1);
+    ui_text(30, 190, 1, t, K_MID);
+    ui_text(64, 190, 1, "SHATTER", K_DIM);
+    ui_num(t, (int32_t)(cpu_avg_sh + 0.5f), 1);
+    ui_text(112, 190, 1, t, K_MID);
+    ui_text(140, 190, 1, "VOICES", K_DIM);
+    ui_num(t, cpu_vox, 1);
+    sc_cat(t, "/");
+    ui_num(t + sc_len(t), cpu_vox_peak, 1);
+    ui_text(184, 190, 1, t, K_MID);
+    ui_text(8, 206, 1, "OVER 100%", K_DIM);
+    ui_num(t, (int32_t)cpu_over, 1);
+    ui_text(70, 206, 1, t, cpu_over ? K_RED : K_MID);
+    ui_text(128, 206, 1, "CLIPPED", K_DIM);
+    ui_num(t, (int32_t)cpu_clip, 1);
+    ui_text(180, 206, 1, t, cpu_clip ? K_AMBER : K_MID);
+    ui_text(8, 224, 1, "K1: COUNTS TO ZERO", K_DIM);
+}
+
 static void idm_splash(uint32_t t)
 {
     float f = (float)t / (float)SPLASH_MS;
@@ -2533,6 +2622,8 @@ static void idm_screen(void)
             idm_home_key();
         else if (ui.page[0] == HP_FX)
             idm_home_fx();
+        else if (ui.page[0] == HP_CPU)
+            idm_home_cpu();
         else
             idm_home_mixer();
     } else {
@@ -2590,7 +2681,7 @@ void app_frame(void)
     for (i = 0; i < NTRACK; i++)
         alive |= trk_glow[i] > 0.02f;
     if (now - ui.boot < SPLASH_MS + 100u || playing || alive || (ui.msg_until && now >= ui.msg_until)
-        || (ui.ctx == CTX_EDIT && ui.page[1] != EP_STEPS && ui.page[1] != EP_STEPX && ui.page[1] != EP_TRACK))
+        || (ui.ctx == CTX_HOME && ui.page[0] == HP_CPU) || (ui.ctx == CTX_EDIT && ui.page[1] != EP_STEPS && ui.page[1] != EP_STEPX && ui.page[1] != EP_TRACK))
         ui.redraw = 1;
     if (ui.msg_until && now >= ui.msg_until)
         ui.msg_until = 0;
