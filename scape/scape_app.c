@@ -44,7 +44,7 @@
 #include "idm_clock.c"
 
 #define IDM_ROLE "SCAPE"
-#define IDM_VERSION "0.5 STRATA"
+#define IDM_VERSION "0.5.2 STRATA"
 #define NTRACK 8
 #define NSTEP 16
 
