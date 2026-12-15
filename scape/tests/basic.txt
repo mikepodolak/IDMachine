@@ -64,8 +64,20 @@ spin K3 2
 expect shatter 38
 spin K1 -1
 expect dly 2
+# SHATTER: off to start; the FX button: a tap toggles, a hold is on only while held
+expect shon 0
+tap FX
+expect shon 1
 wait 300
 shot fx.png
+tap FX
+expect shon 0
+press FX
+expect shon 1
+wait 600
+release FX
+wait 20
+expect shon 0
 spin SELECT 1
 expect page 0
 # EDIT 1: the steps of T4 CHORD: K1 the step, K2 the colour, K3 the voicing, K4 the length

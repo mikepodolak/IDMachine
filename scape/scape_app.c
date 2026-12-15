@@ -148,7 +148,7 @@ typedef struct {
     uint32_t magic;
     track_t trk[NTRACK];
     uint8_t bpm, key, scale, cutoff, sel, scene, dly, dfb;   /* dly: the delay's time, in 16ths (1..4); dfb its feedback */
-    uint8_t shatter, rsv[3];
+    uint8_t shatter, sh_on, rsv[2];      /* SHATTER: how much; on (the FX button: a tap toggles, a hold is momentary) */
 } settings_t;
 #define SET_MAGIC 0x53434107u            /* "SCA" 7 */
 static settings_t set;
@@ -159,7 +159,7 @@ static int idm_settings_ok(void)
     uint32_t t, i;
     if (set.magic != SET_MAGIC || set.bpm < 40u || set.bpm > 200u || set.key > 11u || set.scale >= NSCALE
         || set.cutoff > 127u || set.sel >= NTRACK || set.dly < 1u || set.dly > 4u || set.dfb > 127u
-        || set.shatter > 127u)
+        || set.shatter > 127u || set.sh_on > 1u)
         return 0;
     for (t = 0; t < NTRACK; t++) {
         const track_t *k = &set.trk[t];
@@ -1157,7 +1157,7 @@ static void trk_lfos(uint32_t n)         /* each track's LFO on a block, and wha
 
 /* ---------------------------------------------------------------- SHATTER --- */
 /* The whole sound, kept a third of a second back; now and then (SHATTER: how often, how far) a 16th or an 8th of it
- * grabbed and repeated: plainly, each repeat half the last (down to a 64th: it shatters), an octave down, or
+ * grabbed and repeated (while it's on: the FX button; off in every scene to start): plainly, each repeat half the last (down to a 64th: it shatters), an octave down, or
  * backwards; for an 8th or a quarter note, then the sound comes back. */
 #define SH_N 16384u
 static int16_t sh_buf[2][SH_N] PLAT_POOL;
@@ -1174,7 +1174,7 @@ static void shatter_tick(float spb)      /* at a 16th: perhaps a new one */
 {
     float pr = (float)set.shatter / 127.0f;
     uint32_t len;
-    if (!set.shatter || sh.on || rnd_f() > pr * pr * 0.35f + pr * 0.05f)
+    if (!set.sh_on || !set.shatter || sh.on || rnd_f() > pr * pr * 0.35f + pr * 0.05f)
         return;
     len = (uint32_t)(spb * (rnd_u() % 3u == 0u ? 2.0f : rnd_u() & 1u ? 1.0f : 0.5f));
     if (len > SH_N / 2u)
@@ -1382,7 +1382,8 @@ static struct {
     uint32_t keys, btn, boot, knob_at, msg_until;
     int32_t knob_last;
     char msg[2][20];
-    uint8_t ctx, page[2], redraw, cur, chord_key;   /* cur: the STEPS page's step; chord_key: the last chord key + 1 */
+    uint32_t fx_at;                      /* the FX button's press (SHATTER: a hold is momentary) */
+    uint8_t ctx, page[2], redraw, cur, chord_key, fx_mom;   /* cur: the STEPS page's step; chord_key: the last chord key + 1 */
 } ui;
 
 void app_say(const char *a, const char *b)
@@ -1682,6 +1683,11 @@ static void idm_input(void)
             set.trk[set.sel].st[ui.cur].on = 0;
             set_dirty = 1;
             app_say("STEP", "CLEARED");
+        } else if (k == B_FX) {          /* SHATTER: a tap toggles it; held, it's on only while held */
+            ui.fx_at = plat_ms();
+            ui.fx_mom = !set.sh_on;
+            set.sh_on ^= 1u;
+            app_say("SHATTER", set.sh_on ? "ON" : "OFF");
         } else if (k != B_SEL && k != B_OCTDN && k != B_OCTUP) {
             static const char *const NAME[NB] = {"FX", "SEL", "ENV", "LFO", "EDIT", "GLO", "HOME", "SAVE",
                                                  "ARP", "SEQ", "PLAY", "REC", "OCT-", "OCT+"};
@@ -1724,6 +1730,10 @@ static void idm_input(void)
     if (keys != ui.keys || btn != ui.btn)
         ui.redraw = 1;
     ui.keys = keys;
+    if (!(btn & 1u << B_FX) && (ui.btn & 1u << B_FX) && ui.fx_mom && plat_ms() - ui.fx_at > 400u) {
+        set.sh_on = 0;                   /* (held: let go, it stops) */
+        app_say("SHATTER", "OFF");
+    }
     ui.btn = btn;
     plat_glow(1);
     {                                    /* LEDs: the mixer's live tracks on the white keys, else the keys held */
@@ -1734,7 +1744,7 @@ static void idm_input(void)
                 if (!set.trk[k].mute)
                     lk |= 1u << WK[k];
         }
-        plat_leds(btn | (playing ? 1u << B_PLAY : 0u) | (set_dirty ? 1u << B_SAVE : 0u)
+        plat_leds(btn | (set.sh_on ? 1u << B_FX : 0u) | (playing ? 1u << B_PLAY : 0u) | (set_dirty ? 1u << B_SAVE : 0u)
                       | (ui.ctx == CTX_EDIT ? 1u << B_EDIT : 1u << B_HOME),
                   lk);
     }
@@ -1766,6 +1776,8 @@ static void idm_header(const char *left, const char *right_hint, uint32_t pi, ui
     ui_text_r(234, 6, 1, t, playing ? K_AMBER : K_MID);
     if (ext_bpm > 0.0f)
         ui_text_r(234 - 22, 6, 1, "IN", K_AMBER);
+    if (set.sh_on)                       /* SHATTER on: a shard by the tempo, lit when it strikes */
+        cv_rect(234 - (ext_bpm > 0.0f ? 44 : 26), 8, 10, 3, sh.on ? K_INK : K_PINK);
     cv_rect(6, 18, 228, 1, K_DIM);
     if (plat_ms() < ui.msg_until) {      /* a message over the header for a moment */
         cv_rect(0, 0, 240, 18, K_BG);
@@ -2405,13 +2417,14 @@ static void idm_home_fx(void)
     ui_text(10, 90, 1, "DELAY", K_DIM);
     {                                    /* SHATTER: shards, more and smaller as it climbs; lit when it strikes */
         uint32_t n = 2u + set.shatter / 10u, k;
-        uint16_t c0 = sh.on ? K_INK : mix565(K_PINK, K_BG, 0.3f);
+        uint16_t c0 = sh.on ? K_INK : mix565(K_PINK, K_BG, set.sh_on ? 0.3f : 0.7f);
         for (k = 0; k < n && set.shatter; k++) {
             uint32_t h = wt_hash(k * 977u + 5u);
             int32_t w = (int32_t)(36u >> (k % 4u)) + 2, x = 10 + (int32_t)(h % 200u), y = 112 + (int32_t)(h >> 9 & 63u);
             cv_rect(x, y, w, 2 + (int32_t)(h >> 20 & 3u), k % 3u ? c0 : K_PINK);
         }
-        ui_text(10, 186, 1, set.shatter ? "SHATTER" : "SHATTER OFF", K_DIM);
+        ui_text(10, 186, 1, set.sh_on ? "SHATTER ON" : "SHATTER OFF", set.sh_on ? K_PINK : K_DIM);
+        ui_text(10 + ui_text_w(set.sh_on ? "SHATTER ON" : "SHATTER OFF", 1) + 8, 186, 1, "THE FX BUTTON: TAP OR HOLD", K_DIM);
     }
     sc_cpy(a, DLY[set.dly - 1u]);
     ui_num(b, set.dfb, 3);
@@ -2618,6 +2631,8 @@ int app_expect(const char *what, int *got)
         *got = set.scene;
     else if (!strcmp(what, "shatter"))
         *got = set.shatter;
+    else if (!strcmp(what, "shon"))
+        *got = set.sh_on;
     else if (!strcmp(what, "dly"))
         *got = set.dly;
     else if (!strcmp(what, "wtype"))
