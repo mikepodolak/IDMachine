@@ -2,26 +2,34 @@
  * Copyright (c) 2026 Mike Podolak */
 /* IDMachine SCAPE (0.5): the melodic half of the pair. Part of fm1-base's unity build, after the platform: gfx.c
  * (cv_*), announce.c (ann_*) and lib/touch are in scope. Shared with PULSE from core/: the drawing kit (ui.c), the
- * DSP pieces (dsp.h), the FX bus (idm_fx.c) and the MIDI clock follower (idm_clock.c).
+ * DSP pieces (dsp.h), the LFOs (idm_lfo.c), the FX bus (idm_fx.c) and the MIDI clock follower (idm_clock.c).
  *
  * Eight tracks, each a fixed role, stacked as strata (T1 at the bottom):
  *   T1 BASS  T2 DRONE  T3 GHOST  T4 CHORD  T5 ARP  T6 LEAD  T7 TEXTR  T8 PAD
  * Everything is in a key and a scale. A step holds a scale degree, not a note: the poly tracks (DRONE, CHORD, ARP,
- * PAD) play the degree's chord in the step's COLOUR (up to four notes), voiced by VOICING (CLOSE moves each note the
- * least it can from the last chord). ARP plays its chord's notes one a 16th, up over two octaves. GHOST echoes LEAD a
- * third higher, three 16ths late (and plays its own steps too). Every track: a two-operator FM voice (feedback, an
- * index that falls with the decay, a low-pass), its own step length (1/16 .. 1/1) and pattern length (1..16 steps),
- * so the layers drift against each other; a send into the shared delay and reverb.
+ * PAD) play the degree's chord in the step's COLOUR (up to four notes, fourths and clusters among them), voiced by
+ * VOICING (CLOSE moves each note the least it can from the last chord). ARP plays its chord out a 16th a note.
+ * GHOST echoes LEAD a third higher, three 16ths late (and plays its own steps too).
+ * A step also has RATCHET (1..4 hits inside it), CHANCE, SLIDE (the mono tracks glide into it without a new attack)
+ * and LATE (pushed behind the grid, in eighths of a 16th).
+ * Every track: an engine (FM: two operators, feedback to noise; VA: a saw/pulse pair or a saw and a sub through a
+ * driven four-pole low-pass, the 101 and the Polysix in mind), its own step rate (1/16 .. 1/1) and pattern length
+ * (1..16 steps), so the layers drift against each other; an LFO (to the filter, the timbre, the pitch, or NOTES: new
+ * scale degrees); MUTATE (the steps wander from what's written and find their way back); CRUSH (sample-rate and bit
+ * reduction); a send into the shared delay and reverb.
  *
- * The encoders mean the same everywhere:  SELECT the page   ALGO the track   K1..K4 the page
+ * The encoders mean the same everywhere:  SELECT the page   ALGO the track   PRESET the scene (HOME)   K1..K4 the page
  *   HOME  1 STRATA   K: KEY SCALE TEMPO FILTER     white keys play the track's chords, I..VII and up an octave
  *         2 KEY      K: KEY SCALE TEMPO FILTER     (the same; the scale and its chords shown)
  *         3 MIXER    K: four tracks' levels        white keys mute T1..T8
  *   EDIT  1 STEPS    K: STEP COLOUR VOICING LENGTH white keys write the degree and move on, the top key a rest,
  *                                                  SEL clears the step
- *         2 SOUND    K: RATIO INDEX ATTACK RELEASE
- *         3 SHAPE    K: FEEDBK DECAY SUSTAIN FILTER
- *         4 TRACK    K: LENGTH RATE OCTAVE SPACE
+ *         2 STEP+    K: RATCHET CHANCE SLIDE LATE
+ *         3 SOUND    K: (FM) RATIO INDEX ATTACK RELEASE    (VA) WAVE ENVMOD ATTACK RELEASE
+ *         4 SHAPE    K: (FM) FEEDBK DECAY SUSTAIN FILTER   (VA) RESO DECAY SUSTAIN CUTOFF
+ *         5 MOTION   K: the LFO's SHAPE RATE DEPTH TARGET
+ *         6 VOICE    K: ENGINE GLIDE CRUSH MUTATE
+ *         7 TRACK    K: LENGTH RATE OCTAVE SPACE
  *   PLAY the clock (and MIDI clock in: another unit's START, STOP and tempo lead), SAVE keeps everything. */
 #include <stddef.h>
 #ifdef PLAT_HOST
@@ -31,6 +39,7 @@
 #include "fastmath.h"
 #include "ui.c"
 #include "dsp.h"
+#include "idm_lfo.c"
 #include "idm_fx.c"
 #include "idm_clock.c"
 
@@ -64,7 +73,7 @@ static const float ROLE_GAIN[NTRACK] = {1.7f, 1.0f, 1.0f, 1.2f, 1.2f, 1.0f, 1.0f
                                           * equal levels: the bass forward) */
 static const float ROLE_DETUNE[NTRACK] = {0.0f, 4.0f, 0.0f, 3.0f, 0.0f, 0.0f, 0.0f, 7.0f};   /* cents, poly notes */
 
-#define NSCALE 7
+#define NSCALE 8
 static const uint8_t SCALE[NSCALE][7] = {
     {0, 2, 4, 5, 7, 9, 11},              /* MAJOR */
     {0, 2, 3, 5, 7, 8, 10},              /* MINOR */
@@ -73,14 +82,16 @@ static const uint8_t SCALE[NSCALE][7] = {
     {0, 2, 4, 6, 7, 9, 11},              /* LYDIAN */
     {0, 2, 4, 5, 7, 9, 10},              /* MIXOLYDIAN */
     {0, 2, 3, 5, 7, 8, 11},              /* HARMONIC MINOR */
+    {0, 1, 3, 5, 6, 8, 10},              /* LOCRIAN */
 };
-static const char *const SCALE_NAME[NSCALE] = {"MAJOR", "MINOR", "DORIAN", "PHRYG", "LYDIAN", "MIXO", "HARMIN"};
-static const char *const SCALE_ABBR[NSCALE] = {"MAJ", "MIN", "DOR", "PHR", "LYD", "MIX", "HMN"};
+static const char *const SCALE_NAME[NSCALE] = {"MAJOR", "MINOR", "DORIAN", "PHRYG", "LYDIAN", "MIXO", "HARMIN",
+                                               "LOCRIAN"};
+static const char *const SCALE_ABBR[NSCALE] = {"MAJ", "MIN", "DOR", "PHR", "LYD", "MIX", "HMN", "LOC"};
 static const char *const NOTE_NAME[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
 
 /* a step's COLOUR: its chord as scale steps up from the degree (99: none) */
-#define NSHAPE 8
-static const int8_t SHAPE[NSHAPE][4] = {
+#define NCOLOUR 11
+static const int8_t COLOUR[NCOLOUR][4] = {
     {0, 99, 99, 99},                     /* NOTE */
     {0, 2, 4, 99},                       /* TRIAD */
     {0, 2, 4, 6},                        /* 7TH */
@@ -89,8 +100,12 @@ static const int8_t SHAPE[NSHAPE][4] = {
     {0, 3, 4, 99},                       /* SUS4 */
     {0, 2, 4, 8},                        /* ADD9 (the brighter) */
     {0, 4, 9, 99},                       /* OPEN: root, fifth, tenth */
+    {0, 3, 6, 9},                        /* QUART: stacked fourths (the colder) */
+    {0, 1, 2, 99},                       /* CLUSTR: three neighbours */
+    {0, 4, 8, 99},                       /* FIFTHS: stacked fifths */
 };
-static const char *const SHAPE_NAME[NSHAPE] = {"NOTE", "TRIAD", "7TH", "9TH", "SUS2", "SUS4", "ADD9", "OPEN"};
+static const char *const COLOUR_NAME[NCOLOUR] = {"NOTE", "TRIAD", "7TH", "9TH", "SUS2", "SUS4", "ADD9", "OPEN",
+                                                 "QUART", "CLUSTR", "FIFTHS"};
 #define NVOICING 3
 static const char *const VOICING_NAME[NVOICING] = {"CLOSE", "DROP", "SPREAD"};
 
@@ -98,120 +113,72 @@ static const char *const VOICING_NAME[NVOICING] = {"CLOSE", "DROP", "SPREAD"};
 static const uint8_t RATE16[NRATE] = {1, 2, 4, 8, 16};    /* 16ths a step */
 static const char *const RATE_NAME[NRATE] = {"1/16", "1/8", "1/4", "1/2", "1/1"};
 
+enum { E_FM, E_VA, E_WT, NENGINE };
+static const char *const ENGINE_NAME[NENGINE] = {"FM", "VA", "WT"};
+enum { W_BEND, W_SYNC, W_MIRROR, W_FOLD, NWARP };
+static const char *const WARP_NAME[NWARP] = {"BEND", "SYNC", "MIRROR", "FOLD"};
+#define NTABLE 8
+static const char *const TABLE_NAME[NTABLE] = {"GLASS", "SHARD", "VOX", "SYNC", "FOLD", "DIGI", "FMX", "NOISE"};
+enum { LT_FILTER, LT_TIMBRE, LT_PITCH, LT_NOTES, NLTARGET };
+static const char *const LTARGET_NAME[NLTARGET] = {"FILTER", "TIMBRE", "PITCH", "NOTES"};
+static const char *const LSHAPE_NAME[NSHAPE] = {"SINE", "TRI", "SAW UP", "SAW DN", "SQUARE", "S+H", "DRIFT"};
+
 /* ------------------------------------------------------------------ settings --- */
 enum { SN_RATIO, SN_INDEX, SN_ATTACK, SN_RELEASE, SN_FEEDBK, SN_DECAY, SN_SUSTAIN, SN_FILTER, NSND };
-static const char *const SND_NAME[NSND] = {"RATIO", "INDEX", "ATTACK", "RELEASE", "FEEDBK", "DECAY", "SUSTAIN",
-                                           "FILTER"};
+static const char *const SND_NAME[NENGINE][NSND] = {
+    {"RATIO", "INDEX", "ATTACK", "RELEASE", "FEEDBK", "DECAY", "SUSTAIN", "FILTER"},
+    {"WAVE", "ENVMOD", "ATTACK", "RELEASE", "RESO", "DECAY", "SUSTAIN", "CUTOFF"},
+    {"TABLE", "POS", "ATTACK", "RELEASE", "RESO", "DECAY", "SUSTAIN", "CUTOFF"},
+};
 typedef struct {
-    uint8_t on, deg, shape, voicing, gate, vel, rsv[2];   /* deg 0..13 (two octaves of the scale); gate in steps */
+    uint8_t on, deg, colour, voicing;    /* deg 0..13 (two octaves of the scale) */
+    uint8_t gate, vel, rat, chance;      /* gate in steps; rat: hits in the step, 1..4; chance: 0..100 % */
+    uint8_t slide, late, rsv[2];         /* late: eighths of a 16th behind the grid, 0..7 */
 } step_t;
 typedef struct {
     step_t st[NSTEP];
-    uint8_t len, rate, oct, level, mute, send, brush, rsv;   /* brush: the COLOUR the keys play and write */
+    uint8_t len, rate, oct, level, mute, send, brush, engine;   /* brush: the COLOUR the keys play and write */
+    uint8_t glide, crush, mutate, lshape;
+    int8_t lrate, ldepth;
+    uint8_t ltarget, wtype, wamt, wmove, drive, shin, rsv[2];   /* shin: SHATTER takes this track (the mixer's black keys) */
+    /* EDGE: the warp, its amount; MOVE: the envelope to
+                                          * the table's position; DRIVE */
     uint8_t snd[NSND];
 } track_t;
 typedef struct {
     uint32_t magic;
     track_t trk[NTRACK];
-    uint8_t bpm, key, scale, cutoff, sel, rsv[3];
+    uint8_t bpm, key, scale, cutoff, sel, scene, dly, dfb;   /* dly: the delay's time, in 16ths (1..4); dfb its feedback */
+    uint8_t shatter, sh_on, rsv[2];      /* SHATTER: how much; on (the FX button: a tap toggles, a hold is momentary) */
 } settings_t;
-#define SET_MAGIC 0x53434105u            /* "SCA" 5 */
+#define SET_MAGIC 0x53434107u            /* "SCA" 7 */
 static settings_t set;
 static uint8_t set_dirty;
-
-static void idm_settings_defaults(void)
-{
-    /* the sounds:            RATIO INDEX ATTACK RELEASE FEEDBK DECAY SUSTAIN FILTER */
-    static const uint8_t SND[NTRACK][NSND] = {
-        {16, 48, 0, 34, 22, 52, 64, 68},      /* BASS: round, a little bite */
-        {8, 26, 96, 104, 12, 110, 110, 46},   /* DRONE: half ratio, slow, dark */
-        {32, 24, 18, 62, 0, 40, 30, 66},      /* GHOST: hollow and soft */
-        {16, 42, 6, 58, 16, 46, 44, 70},      /* CHORD */
-        {16, 52, 0, 44, 28, 30, 8, 78},       /* ARP: a pluck */
-        {16, 46, 14, 52, 62, 62, 72, 68},     /* LEAD: reedy (the feedback) */
-        {24, 20, 72, 84, 122, 72, 52, 80},    /* TEXTR: breath (the feedback as noise) */
-        {16, 24, 98, 104, 30, 104, 92, 58},   /* PAD */
-    };
-    static const uint8_t RATE[NTRACK] = {1, 4, 0, 1, 1, 1, 0, 3}, LEN[NTRACK] = {16, 2, 16, 16, 16, 13, 11, 4};
-    static const uint8_t OCT[NTRACK] = {2, 2, 5, 4, 4, 5, 5, 4}, LEVEL[NTRACK] = {110, 52, 70, 76, 84, 100, 64, 42};
-    static const uint8_t SEND[NTRACK] = {0, 40, 96, 50, 64, 60, 96, 72};
-    static const uint8_t BRUSH[NTRACK] = {0, 7, 0, 1, 2, 0, 0, 2};
-    /* the first pattern, in D minor: i VI | III VII, a half bar each (two bars) */
-    static const uint8_t PROG[4] = {0, 5, 2, 6};
-    uint32_t t, i;
-    memset(&set, 0, sizeof set);
-    set.magic = SET_MAGIC;
-    for (t = 0; t < NTRACK; t++) {
-        track_t *k = &set.trk[t];
-        k->len = LEN[t];
-        k->rate = RATE[t];
-        k->oct = OCT[t];
-        k->level = LEVEL[t];
-        k->send = SEND[t];
-        k->brush = BRUSH[t];
-        for (i = 0; i < NSND; i++)
-            k->snd[i] = SND[t][i];
-        for (i = 0; i < NSTEP; i++) {
-            k->st[i].gate = 1;
-            k->st[i].vel = 100;
-            k->st[i].shape = BRUSH[t];
-        }
-    }
-#define ST(t, i, d, sh, g) (set.trk[t].st[i] = (step_t){1, d, sh, 0, g, 100, {0, 0}})
-    for (i = 0; i < 4u; i++) {
-        uint32_t d = PROG[i];
-        /* BASS, in 1/8s: the root, its octave on the and, a push into the next */
-        ST(T_BASS, i * 4u, d, 0, 2);
-        ST(T_BASS, i * 4u + 2u, d + 7u, 0, 1);
-        ST(T_BASS, i * 4u + 3u, d, 0, 1);
-        /* CHORD, in 1/8s: on the beat and an anticipation */
-        ST(T_CHORD, i * 4u, d, i == 3u ? 5 : i == 1u ? 6 : 1, 2);
-        if (i != 3u)
-            ST(T_CHORD, i * 4u + 3u, d, 1, 1);
-        else
-            ST(T_CHORD, i * 4u + 3u, d, 1, 1);
-        /* ARP, in 1/8s: the chord held for the half bar, run in 16ths */
-        ST(T_ARP, i * 4u, d, 2, 4);
-        /* PAD, in 1/2s: the progression slowly */
-        ST(T_PAD, i, d, i == 1u ? 6 : 2, 1);
-    }
-    ST(T_DRONE, 0, 0, 7, 2);              /* DRONE: the tonic, held two bars at a time */
-    /* LEAD, 13 eighths against the two-bar loop: it lands somewhere new each time round */
-    ST(T_LEAD, 0, 9, 0, 2);
-    ST(T_LEAD, 3, 8, 0, 1);
-    ST(T_LEAD, 4, 7, 0, 3);
-    ST(T_LEAD, 8, 11, 0, 1);
-    ST(T_LEAD, 9, 9, 0, 2);
-    ST(T_LEAD, 11, 4, 0, 2);
-    /* TEXTR, 11 sixteenths: a few breaths, high */
-    ST(T_TEXTR, 0, 11, 0, 3);
-    ST(T_TEXTR, 6, 13, 0, 4);
-#undef ST
-    set.bpm = 92;
-    set.key = 2;                         /* D */
-    set.scale = 1;                       /* MINOR */
-    set.cutoff = 127;
-    set.sel = T_CHORD;
-}
 
 static int idm_settings_ok(void)
 {
     uint32_t t, i;
     if (set.magic != SET_MAGIC || set.bpm < 40u || set.bpm > 200u || set.key > 11u || set.scale >= NSCALE
-        || set.cutoff > 127u || set.sel >= NTRACK)
+        || set.cutoff > 127u || set.sel >= NTRACK || set.dly < 1u || set.dly > 4u || set.dfb > 127u
+        || set.shatter > 127u || set.sh_on > 1u)
         return 0;
     for (t = 0; t < NTRACK; t++) {
         const track_t *k = &set.trk[t];
         if (k->len < 1u || k->len > NSTEP || k->rate >= NRATE || k->oct > 7u || k->level > 127u || k->send > 127u
-            || k->brush >= NSHAPE)
+            || k->brush >= NCOLOUR || k->engine >= NENGINE || k->glide > 127u || k->crush > 127u || k->mutate > 127u
+            || k->lshape >= NSHAPE || k->lrate < LFO_RATE_MIN || k->lrate > LFO_RATE_MAX || k->ldepth < -63
+            || k->ldepth > 63 || k->ltarget >= NLTARGET || k->wtype >= NWARP || k->wamt > 127u || k->wmove > 127u
+            || k->drive > 127u || k->shin > 1u)
             return 0;
         for (i = 0; i < NSND; i++)
             if (k->snd[i] > 127u)
                 return 0;
-        for (i = 0; i < NSTEP; i++)
-            if (k->st[i].deg > 13u || k->st[i].shape >= NSHAPE || k->st[i].voicing >= NVOICING || k->st[i].gate < 1u
-                || k->st[i].gate > NSTEP)
+        for (i = 0; i < NSTEP; i++) {
+            const step_t *s = &k->st[i];
+            if (s->deg > 13u || s->colour >= NCOLOUR || s->voicing >= NVOICING || s->gate < 1u || s->gate > NSTEP
+                || s->rat < 1u || s->rat > 4u || s->chance > 100u || s->slide > 1u || s->late > 7u)
                 return 0;
+        }
     }
     return 1;
 }
@@ -226,15 +193,15 @@ static int32_t trk_base(uint32_t t) { return 12 * ((int32_t)set.trk[t].oct + 1);
 
 /* a step's chord, voiced: up to four notes. CLOSE: each note the octave nearest to where the track's last chord sat
  * (the voices move the least they can); DROP: the second from the top down an octave; SPREAD: the root down an
- * octave, the rest above */
+ * octave, the rest above. deg: the degree to play (the step's, moved by MUTATE or the LFO) */
 static float trk_centre[NTRACK];
-static uint32_t chord_notes(uint32_t t, const step_t *s, int32_t *out)
+static uint32_t chord_notes(uint32_t t, const step_t *s, int32_t deg, int32_t *out)
 {
     int32_t base = trk_base(t), n = 0, i, j;
-    const int8_t *sh = SHAPE[ROLE_POLY[t] ? s->shape : 0];
+    const int8_t *sh = COLOUR[ROLE_POLY[t] ? s->colour : 0];
     float c = trk_centre[t] > 0.0f ? trk_centre[t] : (float)(base + 7), sum = 0.0f;
     for (i = 0; i < 4 && sh[i] != 99; i++) {
-        int32_t note = deg_note((int32_t)s->deg + sh[i], base);
+        int32_t note = deg_note(deg + sh[i], base);
         if (ROLE_POLY[t] && s->voicing != 2u) {   /* (CLOSE, DROP) to the octave nearest the centre */
             while ((float)note - c > 6.0f)
                 note -= 12;
@@ -266,26 +233,371 @@ static uint32_t chord_notes(uint32_t t, const step_t *s, int32_t *out)
     return (uint32_t)n;
 }
 
+/* --------------------------------------------------------------- the scenes --- */
+/* Three to start from, each its own corner of the sound (PRESET on HOME):
+ *   COLD      Autechre's Amber and Tri Repetae, Gescom: E Phrygian, metallic FM cells of 5 and 7 turning against
+ *             the bar, a dark resonant VA bass that slides, fourths for chords, crushed noise for a texture
+ *   BROKEN    Funckarma, Plaid, Richard Devine's melodic side: A Dorian, a 101-ish lead that slides and ratchets, a
+ *             bass that leaps octaves, a bright FM arp in bursts, ninths and open chords planing, much mutation
+ *   FRACTURE  EVEL's braindance (Hexalyne, Qebo), Richard Devine's harder side: C# Locrian at 138, shards: wavetable
+ *             bursts synced and folded and driven, clusters, a bass that snarls and slides, crushed noise in fours, and
+ *             SHATTER breaking the whole of it up */
+#define NSCENE 3
+static const char *const SCENE_NAME[NSCENE] = {"COLD", "BROKEN", "FRACTURE"};
+
+static void trk_sound(uint32_t t, uint32_t engine, uint8_t a, uint8_t b, uint8_t c, uint8_t d, uint8_t e, uint8_t f,
+                      uint8_t g, uint8_t h)
+{
+    track_t *k = &set.trk[t];
+    k->engine = (uint8_t)engine;
+    k->snd[0] = a, k->snd[1] = b, k->snd[2] = c, k->snd[3] = d;
+    k->snd[4] = e, k->snd[5] = f, k->snd[6] = g, k->snd[7] = h;
+}
+static void trk_seq(uint32_t t, uint32_t rate, uint32_t len, uint32_t oct, uint32_t level, uint32_t send)
+{
+    track_t *k = &set.trk[t];
+    k->rate = (uint8_t)rate, k->len = (uint8_t)len, k->oct = (uint8_t)oct, k->level = (uint8_t)level;
+    k->send = (uint8_t)send;
+}
+static void trk_motion(uint32_t t, uint32_t shape, int32_t rate, int32_t depth, uint32_t target)
+{
+    track_t *k = &set.trk[t];
+    k->lshape = (uint8_t)shape, k->lrate = (int8_t)rate, k->ldepth = (int8_t)depth, k->ltarget = (uint8_t)target;
+}
+static void trk_voice(uint32_t t, uint32_t glide, uint32_t crush, uint32_t mutate)
+{
+    track_t *k = &set.trk[t];
+    k->glide = (uint8_t)glide, k->crush = (uint8_t)crush, k->mutate = (uint8_t)mutate;
+}
+static void trk_edge(uint32_t t, uint32_t wtype, uint32_t wamt, uint32_t wmove, uint32_t drive)
+{
+    track_t *k = &set.trk[t];
+    k->wtype = (uint8_t)wtype, k->wamt = (uint8_t)wamt, k->wmove = (uint8_t)wmove, k->drive = (uint8_t)drive;
+}
+static step_t *st_set(uint32_t t, uint32_t i, uint32_t deg, uint32_t colour, uint32_t gate)
+{
+    step_t *s = &set.trk[t].st[i];
+    s->on = 1, s->deg = (uint8_t)deg, s->colour = (uint8_t)colour, s->gate = (uint8_t)gate;
+    return s;
+}
+#define ST(t, i, d, c, g) st_set(t, i, d, c, g)
+#define RAT(t, i, r) (set.trk[t].st[i].rat = (r))
+#define SLIDE(t, i) (set.trk[t].st[i].slide = 1)
+#define LATE(t, i, l) (set.trk[t].st[i].late = (l))
+#define CHANCE(t, i, c) (set.trk[t].st[i].chance = (c))
+#define VEL(t, i, v) (set.trk[t].st[i].vel = (v))
+enum { C_NOTE, C_TRIAD, C_7TH, C_9TH, C_SUS2, C_SUS4, C_ADD9, C_OPEN, C_QUART, C_CLUSTR, C_FIFTHS };
+
+static void scene_clear(void)
+{
+    uint32_t t, i;
+    uint8_t sel = set.sel;
+    memset(&set, 0, sizeof set);
+    set.magic = SET_MAGIC;
+    set.cutoff = 127;
+    set.sel = sel;
+    set.dly = 3;
+    set.dfb = 48;
+    for (t = 0; t < NTRACK; t++) {
+        track_t *k = &set.trk[t];
+        k->len = 16, k->rate = 0, k->oct = 4, k->level = 90, k->send = 30;
+        k->lrate = 2, k->ltarget = LT_FILTER, k->shin = 1;
+        for (i = 0; i < NSTEP; i++) {
+            step_t *s = &k->st[i];
+            s->gate = 1, s->vel = 100, s->rat = 1, s->chance = 100;
+        }
+    }
+}
+
+static void scene_cold(void)            /* E Phrygian, 116 */
+{
+    uint32_t i;
+    static const uint8_t LEAD5[5] = {7, 8, 10, 7, 11};
+    set.bpm = 116, set.key = 4, set.scale = 3, set.dly = 3, set.shatter = 30;
+    /*         engine  RATIO/WAVE INDEX/ENV ATT REL FB/RESO DECAY SUS FILT/CUT */
+    trk_sound(T_BASS, E_VA, 10, 70, 0, 26, 92, 34, 30, 30);        /* a dark saw, resonant, the envelope's snap */
+    trk_seq(T_BASS, 0, 7, 1, 118, 0);
+    trk_voice(T_BASS, 40, 0, 20);
+    ST(T_BASS, 0, 0, 0, 2);
+    ST(T_BASS, 2, 0, 0, 1);
+    SLIDE(T_BASS, 2);
+    ST(T_BASS, 3, 1, 0, 1);
+    SLIDE(T_BASS, 3);
+    ST(T_BASS, 5, 7, 0, 1);
+    VEL(T_BASS, 5, 80);
+    trk_motion(T_BASS, LS_DRIFT, -1, 30, LT_FILTER);
+
+    trk_sound(T_LEAD, E_FM, 56, 70, 0, 30, 30, 24, 0, 96);         /* metal: ratio 3.5, the index snapping shut */
+    trk_seq(T_LEAD, 0, 5, 5, 88, 40);
+    trk_voice(T_LEAD, 0, 30, 62);
+    for (i = 0; i < 5u; i++)
+        ST(T_LEAD, i, LEAD5[i], 0, 1);
+    CHANCE(T_LEAD, 3, 60);
+    RAT(T_LEAD, 4, 2);
+    trk_motion(T_LEAD, LS_SH, 3, 34, LT_TIMBRE);
+
+    trk_sound(T_ARP, E_FM, 88, 60, 0, 22, 14, 20, 0, 90);          /* ratio 6: glass, very short */
+    trk_seq(T_ARP, 1, 7, 4, 72, 60);
+    trk_voice(T_ARP, 0, 0, 46);
+    ST(T_ARP, 0, 0, C_QUART, 2);
+    ST(T_ARP, 4, 3, C_QUART, 2);
+    trk_motion(T_ARP, LS_SH, 4, 63, LT_NOTES);
+
+    trk_sound(T_CHORD, E_VA, 40, 50, 0, 30, 60, 30, 10, 44);        /* fourths, stabbed, a Polysix's bite */
+    trk_seq(T_CHORD, 1, 11, 4, 74, 50);
+    trk_voice(T_CHORD, 0, 0, 0);
+    ST(T_CHORD, 0, 0, C_QUART, 1);
+    ST(T_CHORD, 3, 1, C_QUART, 1);
+    LATE(T_CHORD, 3, 3);
+    ST(T_CHORD, 7, 5, C_QUART, 2);
+    trk_motion(T_CHORD, LS_TRI, -2, 40, LT_FILTER);
+
+    trk_sound(T_TEXTR, E_FM, 40, 30, 0, 18, 127, 16, 0, 110);      /* crushed noise, ticking */
+    trk_seq(T_TEXTR, 0, 13, 6, 60, 30);
+    trk_voice(T_TEXTR, 0, 96, 60);
+    ST(T_TEXTR, 0, 12, 0, 1);
+    ST(T_TEXTR, 3, 9, 0, 1);
+    RAT(T_TEXTR, 3, 3);
+    ST(T_TEXTR, 6, 13, 0, 1);
+    ST(T_TEXTR, 9, 10, 0, 1);
+    RAT(T_TEXTR, 9, 4);
+    CHANCE(T_TEXTR, 9, 50);
+    trk_motion(T_TEXTR, LS_SH, 5, 50, LT_PITCH);
+
+    trk_sound(T_PAD, E_VA, 0, 20, 100, 100, 70, 100, 100, 24);     /* a cluster under it all, filter wandering */
+    trk_seq(T_PAD, 4, 2, 3, 46, 70);
+    ST(T_PAD, 0, 0, C_CLUSTR, 2);
+    trk_motion(T_PAD, LS_DRIFT, -2, 50, LT_FILTER);
+
+    trk_sound(T_GHOST, E_FM, 32, 30, 0, 40, 40, 30, 0, 70);
+    trk_seq(T_GHOST, 0, 16, 5, 52, 90);
+    trk_voice(T_GHOST, 0, 50, 0);
+
+    trk_sound(T_DRONE, E_FM, 8, 40, 110, 110, 60, 110, 110, 40);
+    trk_seq(T_DRONE, 4, 4, 2, 40, 40);
+    trk_motion(T_DRONE, LS_DRIFT, -3, 30, LT_TIMBRE);
+    ST(T_DRONE, 0, 0, C_FIFTHS, 4);
+    set.sel = T_LEAD;
+}
+
+static void scene_broken(void)          /* A Dorian, 104 */
+{
+    set.bpm = 104, set.key = 9, set.scale = 2, set.dly = 2, set.shatter = 40;
+    trk_sound(T_LEAD, E_VA, 80, 64, 0, 30, 70, 40, 40, 50);        /* the 101: a square, resonant, sliding */
+    trk_seq(T_LEAD, 0, 16, 4, 92, 40);
+    trk_voice(T_LEAD, 30, 0, 40);
+    ST(T_LEAD, 0, 7, 0, 1);
+    ST(T_LEAD, 2, 9, 0, 1);
+    SLIDE(T_LEAD, 2);
+    ST(T_LEAD, 3, 11, 0, 1);
+    RAT(T_LEAD, 3, 3);
+    ST(T_LEAD, 6, 4, 0, 2);
+    ST(T_LEAD, 8, 8, 0, 1);
+    SLIDE(T_LEAD, 8);
+    ST(T_LEAD, 9, 6, 0, 1);
+    SLIDE(T_LEAD, 9);
+    ST(T_LEAD, 11, 13, 0, 1);
+    RAT(T_LEAD, 11, 2);
+    ST(T_LEAD, 13, 9, 0, 2);
+    LATE(T_LEAD, 13, 2);
+    trk_motion(T_LEAD, LS_TRI, 1, 36, LT_FILTER);
+
+    trk_sound(T_BASS, E_VA, 20, 50, 0, 20, 50, 30, 50, 36);         /* a saw and its sub, leaping */
+    trk_seq(T_BASS, 0, 12, 1, 120, 0);
+    trk_voice(T_BASS, 24, 0, 24);
+    ST(T_BASS, 0, 0, 0, 1);
+    ST(T_BASS, 1, 7, 0, 1);
+    ST(T_BASS, 3, 0, 0, 1);
+    ST(T_BASS, 5, 4, 0, 1);
+    SLIDE(T_BASS, 5);
+    ST(T_BASS, 6, 3, 0, 1);
+    SLIDE(T_BASS, 6);
+    ST(T_BASS, 8, 7, 0, 1);
+    RAT(T_BASS, 8, 2);
+    ST(T_BASS, 10, 5, 0, 1);
+
+    trk_sound(T_ARP, E_FM, 32, 64, 0, 26, 30, 22, 0, 100);         /* ratio 2: hollow, bright, in bursts */
+    trk_seq(T_ARP, 0, 16, 5, 70, 50);
+    trk_voice(T_ARP, 0, 0, 50);
+    ST(T_ARP, 0, 0, C_9TH, 3);
+    RAT(T_ARP, 0, 1);
+    ST(T_ARP, 6, 3, C_9TH, 2);
+    ST(T_ARP, 10, 5, C_ADD9, 4);
+    trk_motion(T_ARP, LS_SH, 4, 40, LT_NOTES);
+
+    trk_sound(T_CHORD, E_VA, 30, 40, 2, 40, 40, 40, 30, 60);       /* ninths and open chords, planing */
+    trk_seq(T_CHORD, 1, 8, 4, 70, 50);
+    ST(T_CHORD, 0, 0, C_9TH, 1);
+    ST(T_CHORD, 3, 6, C_9TH, 1);
+    RAT(T_CHORD, 3, 2);
+    ST(T_CHORD, 4, 5, C_OPEN, 2);
+    ST(T_CHORD, 7, 3, C_9TH, 1);
+    LATE(T_CHORD, 7, 4);
+    trk_motion(T_CHORD, LS_SINE, -1, 30, LT_FILTER);
+
+    trk_sound(T_GHOST, E_FM, 16, 30, 0, 30, 20, 30, 10, 70);
+    trk_seq(T_GHOST, 0, 16, 5, 50, 90);
+
+    trk_sound(T_TEXTR, E_FM, 72, 40, 0, 14, 110, 14, 0, 118);      /* clicks */
+    trk_seq(T_TEXTR, 0, 7, 6, 56, 20);
+    trk_voice(T_TEXTR, 0, 70, 80);
+    ST(T_TEXTR, 1, 10, 0, 1);
+    RAT(T_TEXTR, 1, 4);
+    ST(T_TEXTR, 4, 13, 0, 1);
+    CHANCE(T_TEXTR, 4, 60);
+
+    trk_sound(T_PAD, E_VA, 10, 10, 90, 90, 20, 90, 90, 40);
+    trk_seq(T_PAD, 4, 2, 4, 34, 70);
+    ST(T_PAD, 0, 0, C_SUS2, 1);
+    ST(T_PAD, 1, 3, C_SUS2, 1);
+    trk_motion(T_PAD, LS_SINE, -1, 40, LT_TIMBRE);
+    set.sel = T_LEAD;
+}
+
+static void scene_fracture(void)        /* C# Locrian, 138 */
+{
+    set.bpm = 138, set.key = 1, set.scale = 7, set.dly = 1, set.dfb = 70, set.shatter = 96;
+    /*          engine  TABLE POS ATT REL RESO DECAY SUS CUT */
+    trk_sound(T_LEAD, E_WT, 16, 20, 0, 20, 60, 18, 0, 100);        /* SHARD, synced, swept by its envelope, driven */
+    trk_edge(T_LEAD, W_SYNC, 70, 90, 80);
+    trk_seq(T_LEAD, 0, 9, 4, 96, 30);
+    trk_voice(T_LEAD, 20, 0, 70);
+    ST(T_LEAD, 0, 7, 0, 1);
+    RAT(T_LEAD, 0, 3);
+    ST(T_LEAD, 2, 8, 0, 1);
+    ST(T_LEAD, 3, 10, 0, 1);
+    RAT(T_LEAD, 3, 2);
+    SLIDE(T_LEAD, 3);
+    ST(T_LEAD, 5, 7, 0, 1);
+    LATE(T_LEAD, 5, 3);
+    ST(T_LEAD, 6, 13, 0, 1);
+    RAT(T_LEAD, 6, 4);
+    CHANCE(T_LEAD, 6, 60);
+    ST(T_LEAD, 8, 9, 0, 1);
+    trk_motion(T_LEAD, LS_SH, 5, 50, LT_NOTES);
+
+    trk_sound(T_CHORD, E_WT, 64, 60, 0, 16, 30, 14, 0, 90);        /* FOLD, clusters, stabbed and burst */
+    trk_edge(T_CHORD, W_FOLD, 60, 80, 90);
+    trk_seq(T_CHORD, 0, 7, 4, 76, 30);
+    trk_voice(T_CHORD, 0, 30, 40);
+    ST(T_CHORD, 0, 0, C_CLUSTR, 1);
+    RAT(T_CHORD, 0, 2);
+    ST(T_CHORD, 3, 1, C_CLUSTR, 1);
+    RAT(T_CHORD, 3, 4);
+    LATE(T_CHORD, 3, 2);
+    ST(T_CHORD, 5, 4, C_QUART, 1);
+    trk_motion(T_CHORD, LS_SH, 4, 40, LT_TIMBRE);
+
+    trk_sound(T_BASS, E_VA, 10, 90, 0, 18, 105, 22, 20, 22);       /* a saw, the resonance near screaming, driven */
+    trk_edge(T_BASS, W_BEND, 0, 0, 110);
+    trk_seq(T_BASS, 0, 11, 1, 112, 0);
+    trk_voice(T_BASS, 30, 0, 30);
+    ST(T_BASS, 0, 0, 0, 2);
+    ST(T_BASS, 2, 0, 0, 1);
+    RAT(T_BASS, 2, 2);
+    ST(T_BASS, 3, 7, 0, 1);
+    SLIDE(T_BASS, 3);
+    ST(T_BASS, 4, 1, 0, 1);
+    SLIDE(T_BASS, 4);
+    ST(T_BASS, 6, 0, 0, 1);
+    ST(T_BASS, 7, 6, 0, 1);
+    RAT(T_BASS, 7, 3);
+    CHANCE(T_BASS, 7, 70);
+    ST(T_BASS, 9, 4, 0, 1);
+    SLIDE(T_BASS, 9);
+    trk_motion(T_BASS, LS_SH, 4, 30, LT_PITCH);
+
+    trk_sound(T_ARP, E_WT, 80, 40, 0, 14, 20, 12, 0, 110);         /* DIGI, bent, its notes jumping */
+    trk_edge(T_ARP, W_BEND, 80, 60, 40);
+    trk_seq(T_ARP, 1, 5, 5, 64, 40);
+    trk_voice(T_ARP, 0, 0, 50);
+    ST(T_ARP, 0, 0, C_QUART, 2);
+    ST(T_ARP, 3, 3, C_CLUSTR, 2);
+    trk_motion(T_ARP, LS_SH, 3, 63, LT_NOTES);
+
+    trk_sound(T_TEXTR, E_FM, 40, 30, 0, 12, 127, 12, 0, 120);      /* noise, crushed to grit, in fours */
+    trk_seq(T_TEXTR, 0, 13, 6, 62, 20);
+    trk_voice(T_TEXTR, 0, 120, 80);
+    ST(T_TEXTR, 0, 12, 0, 1);
+    RAT(T_TEXTR, 0, 4);
+    ST(T_TEXTR, 4, 9, 0, 1);
+    RAT(T_TEXTR, 4, 3);
+    CHANCE(T_TEXTR, 4, 70);
+    ST(T_TEXTR, 7, 13, 0, 1);
+    RAT(T_TEXTR, 7, 2);
+    LATE(T_TEXTR, 7, 4);
+    ST(T_TEXTR, 10, 11, 0, 1);
+    RAT(T_TEXTR, 10, 4);
+    CHANCE(T_TEXTR, 10, 50);
+    trk_motion(T_TEXTR, LS_SH, 5, 63, LT_PITCH);
+
+    trk_sound(T_PAD, E_WT, 112, 30, 60, 80, 40, 100, 100, 40);     /* NOISE, mirrored, crushed: the air is dirty */
+    trk_edge(T_PAD, W_MIRROR, 40, 0, 60);
+    trk_seq(T_PAD, 3, 4, 3, 40, 50);
+    trk_voice(T_PAD, 0, 50, 0);
+    ST(T_PAD, 0, 0, C_CLUSTR, 2);
+    ST(T_PAD, 2, 1, C_CLUSTR, 2);
+    trk_motion(T_PAD, LS_DRIFT, -1, 50, LT_TIMBRE);
+
+    trk_sound(T_GHOST, E_FM, 32, 40, 0, 20, 30, 20, 0, 80);
+    trk_seq(T_GHOST, 0, 16, 5, 44, 40);
+    trk_voice(T_GHOST, 0, 80, 0);
+    set.sel = T_LEAD;
+}
+
+static void idm_scene(uint32_t n)
+{
+    uint32_t t;
+    scene_clear();
+    if (n == 1u)
+        scene_broken();
+    else if (n == 2u)
+        scene_fracture();
+    else
+        scene_cold();
+    set.scene = (uint8_t)n;
+    for (t = 0; t < NTRACK; t++) {      /* the brush: the track's first chord's colour */
+        uint32_t i;
+        set.trk[t].brush = ROLE_POLY[t] ? C_TRIAD : C_NOTE;
+        for (i = 0; i < NSTEP; i++)
+            if (set.trk[t].st[i].on) {
+                set.trk[t].brush = set.trk[t].st[i].colour;
+                break;
+            }
+    }
+}
+
+static void idm_settings_defaults(void) { idm_scene(0); }
+
 /* ------------------------------------------------------------------ the voices --- */
 static volatile uint8_t playing;
 static volatile uint32_t s16;           /* the next 16th to play, since PLAY */
+static uint32_t smp;                     /* samples, always counting: when things are due */
 #define NVOICE 16
 static const float RATIO[16] = {0.25f, 0.5f, 1.0f, 1.5f, 2.0f, 2.5f, 3.0f, 3.5f,
                                 4.0f,  5.0f, 6.0f, 7.0f, 8.0f, 9.0f, 11.0f, 13.0f};
+#define HELD 0xFFFFFFFFu
 typedef struct {
-    float pc, pm, prev, f, ratio, index, ienv, ki, fb;   /* FM: phases (turns), cycles a sample, the index falling */
+    float f, ft, kg;                     /* cycles a sample; gliding to ft by kg */
+    float p1, p2, p3, prev;              /* phases (turns); FM: carrier, modulator; VA: two oscillators, a sub */
+    float ratio, index, ienv, ki, fb;    /* FM; ienv also VA's filter envelope */
+    float y1, y2, y3, y4, cut, res, envamt, wave, det, gcut;   /* VA: the ladder; its cutoff and envelope */
+    float wpos, wmove, wamt, drive;      /* WT: the table's position, the envelope's reach over it, the warp; DRIVE */
+    float hpx, hpy;                      /* a DC blocker (a warp, a drive, a feedback can lean the wave off centre) */
     float amp, sus, ka, kd, kr, gain, pl, pr;            /* the envelope; the voice's level and pan */
     float last, dc;                      /* its last output; a stolen voice's, fading (no click) */
+    float held;                          /* CRUSH: the held sample */
     svf_c_t fc;
     svf_t sf;
-    uint32_t age;
-    uint8_t on, stage, trk, left, key;   /* stage 0 attack, 1 decay, 2 release; left: 16ths to the release
-                                          * (255: held, a key's); key: the key holding it, + 1 */
+    uint32_t age, off;                   /* off: the sample it lets go (HELD: a key holds it) */
+    uint8_t on, stage, trk, key, engine, hold, holdc, qbits;   /* stage 0 attack, 1 decay, 2 release */
+    uint8_t table, wtype;
 } voice_t;
 static voice_t vox[NVOICE];
 static uint32_t vox_age;
 static volatile float trk_glow[NTRACK];  /* each track's last note, falling: the screens see it */
 static volatile int8_t trk_last_deg[NTRACK];
+static idm_lfo_t trk_lfo[NTRACK];
 
 static float secs(uint8_t p, float lo, float hi) { return lo * fm_exp2f((float)p / 127.0f * fm_log2f(hi / lo)); }
 
@@ -295,27 +607,35 @@ static void voice_release(voice_t *v)
         v->stage = 2;
 }
 
-static void trk_release(uint32_t t)      /* the track's notes let go (a key's held ones too) */
+static void trk_release(uint32_t t)      /* the track's notes let go */
 {
     uint32_t i;
     for (i = 0; i < NVOICE; i++)
-        if (vox[i].on && vox[i].trk == t)
+        if (vox[i].on && vox[i].trk == t && !vox[i].key)
             voice_release(&vox[i]);
 }
 
-static void voice_on(uint32_t t, int32_t note, float vel, uint32_t left, uint32_t key, float cents)
+static uint32_t rnd_seed = 0x2F6B9A3Du;
+static uint32_t rnd_u(void)
+{
+    rnd_seed ^= rnd_seed << 13;
+    rnd_seed ^= rnd_seed >> 17;
+    rnd_seed ^= rnd_seed << 5;
+    return rnd_seed;
+}
+static float rnd_f(void) { return (float)(rnd_u() >> 8) * (1.0f / 16777216.0f); }   /* 0..1 */
+
+static voice_t *voice_on(uint32_t t, int32_t note, float vel, uint32_t len, uint32_t key, float cents)
 {
     const track_t *k = &set.trk[t];
     const uint8_t *P = k->snd;
     uint32_t i, pick = 0;
     voice_t *v;
-    float pan, cut;
-    float quiet = 1e9f;
+    float pan, quiet = 1e9f;
     for (i = 0; i < NVOICE; i++) {       /* a free one; else the quietest letting go; else the quietest */
         float score;
         if (!vox[i].on) {
             pick = i;
-            quiet = -1.0f;
             break;
         }
         score = vox[i].amp * vox[i].gain + (vox[i].stage == 2u ? 0.0f : 10.0f) + (vox[i].key ? 20.0f : 0.0f);
@@ -327,58 +647,324 @@ static void voice_on(uint32_t t, int32_t note, float vel, uint32_t left, uint32_
     v = &vox[pick];
     v->dc = v->on ? v->last : 0.0f;      /* (taken while sounding: where it was fades out, not jumps) */
     v->on = 0;
-    v->pc = v->pm = v->prev = 0.0f;
+    v->engine = k->engine;
+    v->p1 = v->p2 = v->p3 = v->prev = 0.0f;
+    v->y1 = v->y2 = v->y3 = v->y4 = 0.0f;
+    v->hpx = v->hpy = 0.0f;
     v->sf.ic1 = v->sf.ic2 = 0.0f;
-    v->f = dsp_note_f((float)note + cents * 0.01f) / SR;
+    if (k->engine != E_FM) {             /* VA, WT: drift, the analog's slop, a few cents each note */
+        cents += (rnd_f() - 0.5f) * 8.0f;
+        v->p1 = rnd_f();
+        v->p2 = rnd_f();
+    }
+    v->f = v->ft = dsp_note_f((float)note + cents * 0.01f) / SR;
+    v->kg = 1.0f;
     v->ratio = RATIO[P[SN_RATIO] >> 3];
     v->index = (float)P[SN_INDEX] * (float)P[SN_INDEX] / (127.0f * 127.0f) * 5.0f * (0.6f + 0.4f * vel);
     v->ienv = 1.0f;
     v->ki = dsp_fall(secs(P[SN_DECAY], 0.03f, 5.0f) * 0.6f);
     v->fb = (float)P[SN_FEEDBK] * (float)P[SN_FEEDBK] / (127.0f * 127.0f) * 1.8f;   /* (past ~1: noise) */
+    /* VA: WAVE 0..63 saw to saw+square, 64..127 the pulse narrowing; ENVMOD the filter envelope's reach; RESO; the
+     * CUTOFF (the key follows half) */
+    v->wave = (float)P[SN_RATIO] / 127.0f;
+    v->envamt = (float)P[SN_INDEX] / 127.0f * 7.0f * (0.5f + 0.5f * vel);
+    v->res = (float)P[SN_FEEDBK] / 127.0f * 0.98f;
+    v->cut = 30.0f * fm_exp2f((float)P[SN_FILTER] / 127.0f * 9.0f) * fm_exp2f(((float)note - 60.0f) / 24.0f);
+    v->det = ROLE_POLY[t] ? 1.0f + (ROLE_DETUNE[t] + 5.0f) * 0.000578f : 0.5f;   /* poly: a detuned pair; mono: a sub */
+    v->gcut = 0.0f;
+    v->table = (uint8_t)(P[SN_RATIO] >> 4);
+    v->wpos = (float)P[SN_INDEX] / 127.0f;
+    v->wmove = (float)k->wmove / 127.0f * (0.5f + 0.5f * vel);
+    v->wamt = (float)k->wamt / 127.0f;
+    v->wtype = k->wtype;
+    v->drive = (float)k->drive * (float)k->drive / (127.0f * 127.0f) * 14.0f;
+    if (k->engine == E_WT)               /* (the wavetable's filter: no envelope of its own; MOVE sweeps the table) */
+        v->envamt = 0.0f;
     v->amp = 0.0f;
     v->stage = 0;
     v->ka = 1.0f - dsp_fall(secs(P[SN_ATTACK], 0.0008f, 3.0f) * 0.4f);
     v->kd = dsp_fall(secs(P[SN_DECAY], 0.03f, 6.0f) * 0.3f);
     v->kr = dsp_fall(secs(P[SN_RELEASE], 0.01f, 6.0f) * 0.3f);
     v->sus = (float)P[SN_SUSTAIN] / 127.0f;
-    cut = 70.0f * fm_exp2f((float)P[SN_FILTER] / 127.0f * 7.9f) * (0.8f + 0.4f * vel);
-    v->fc = svf_coef(svf_g(cut), 1.1f);
-    v->gain = vel * (float)k->level / 127.0f * 0.15f * ROLE_GAIN[t];
+    if (k->engine == E_FM) {
+        float cut = 70.0f * fm_exp2f((float)P[SN_FILTER] / 127.0f * 7.9f) * (0.8f + 0.4f * vel);
+        v->fc = svf_coef(svf_g(cut), 1.1f);
+    }
+    v->hold = (uint8_t)(1u + k->crush / 9u);                /* CRUSH: held 1..15 samples, then fewer bits */
+    v->qbits = (uint8_t)(k->crush > 64u ? 12u - (k->crush - 64u) / 8u : 0u);
+    v->holdc = 0;
+    v->held = 0.0f;
+    v->gain = vel * (float)k->level / 127.0f * 0.15f * ROLE_GAIN[t] * (k->engine == E_VA ? 0.8f : 1.0f);
     pan = fm_clampf(ROLE_PAN[t] + cents * 0.02f, -1.0f, 1.0f);
     v->pl = 1.0f - (pan > 0.0f ? pan : 0.0f) * 0.7f;
     v->pr = 1.0f + (pan < 0.0f ? pan : 0.0f) * 0.7f;
     v->trk = (uint8_t)t;
-    v->left = (uint8_t)(left > 255u ? 255u : left);
+    v->off = len == HELD ? HELD : smp + len;
     v->key = (uint8_t)key;
     v->age = ++vox_age;
     v->on = 1;
     trk_glow[t] = 1.0f;
+    return v;
 }
 
 static float snd_l[APP_BLOCK], snd_r[APP_BLOCK];   /* the dry mix being built; the sends go to fx_snd_* */
+static float shb_l[APP_BLOCK], shb_r[APP_BLOCK];   /* the tracks SHATTER takes, apart */
+static float trk_pitch[NTRACK], trk_cutmul[NTRACK], trk_timbre[NTRACK];   /* each track's LFO, this block */
+
+static float blep(float t, float dt)     /* the polyBLEP: a saw's step, smoothed */
+{
+    if (t < dt) {
+        t /= dt;
+        return t + t - t * t - 1.0f;
+    }
+    if (t > 1.0f - dt) {
+        t = (t - 1.0f) / dt;
+        return t * t + t + t + 1.0f;
+    }
+    return 0.0f;
+}
+
+/* The wavetables: eight of SCAPE's own, each eight frames to morph across, each frame a cycle of 256 drawn in the time
+ * domain (a process: a formant sweep, random spikes, vowels, a synced saw, a fold, steps, FM, noisy spectra), then
+ * band-limited by its own harmonics: 48 (to ~460 Hz) and 12 (above), so the high notes don't fold back as much. Made
+ * at boot (a fraction of a second), kept in the pool. */
+#define WT_N 256
+#define WT_FRAMES 8
+static int16_t wt_tab[NTABLE][WT_FRAMES][2][WT_N] PLAT_POOL;
+static uint32_t wt_hash(uint32_t a) { a ^= a >> 16; a *= 0x7FEB352Du; a ^= a >> 15; a *= 0x846CA68Bu; return a ^ a >> 16; }
+static float wt_rnd(uint32_t a) { return (float)(wt_hash(a) >> 8) * (1.0f / 16777216.0f); }
+
+static float wt_raw(uint32_t tb, float x, float p)   /* the table's frame at morph x (0..1), at phase p (0..1) */
+{
+    float y = 0.0f;
+    uint32_t k;
+    switch (tb) {
+    case 0: {                            /* GLASS: a formant climbing the harmonics */
+        float c = 1.0f + x * 18.0f;
+        for (k = 1; k <= 28u; k++) {
+            float d = ((float)k - c) / 2.5f;
+            y += fm_exp2f(-d * d * 1.44f) * dsp_sin((float)k * p);
+        }
+        return y;
+    }
+    case 1:                              /* SHARD: random spikes, the high ones rising as it morphs */
+        for (k = 1; k <= 40u; k++) {
+            float r = wt_rnd(k * 7919u + 1u), a = r * r * r * r;
+            a *= fm_exp2f(-(float)k * (1.0f - x) * 0.12f) * (0.3f + x * (float)(k > 8u) * 1.5f);
+            y += a * dsp_sin((float)k * p + wt_rnd(k * 104729u));
+        }
+        return y;
+    case 2: {                            /* VOX: two formants through the vowels */
+        static const float F1[5] = {800, 400, 300, 450, 330}, F2[5] = {1150, 1900, 2300, 800, 1000};
+        float vx = x * 3.999f, fr = vx - fm_floorf(vx);
+        uint32_t i = (uint32_t)vx;
+        float f1 = (F1[i] + (F1[i + 1] - F1[i]) * fr) / 110.0f, f2 = (F2[i] + (F2[i + 1] - F2[i]) * fr) / 110.0f;
+        for (k = 1; k <= 30u; k++) {
+            float d1 = ((float)k - f1) / 1.4f, d2 = ((float)k - f2) / 2.0f;
+            y += (fm_exp2f(-d1 * d1 * 1.44f) + 0.6f * fm_exp2f(-d2 * d2 * 1.44f)) * dsp_sin((float)k * p);
+        }
+        return y;
+    }
+    case 3: {                            /* SYNC: a saw, its slave cycling faster */
+        float q = p * (1.0f + x * 7.0f);
+        return (2.0f * (q - fm_floorf(q)) - 1.0f) * (1.0f - p * 0.3f);
+    }
+    case 4:                              /* FOLD: a sine folded over and over */
+        return dsp_sin(dsp_sin(p) * (0.25f + x * 2.4f));
+    case 5: {                            /* DIGI: a sine in fewer and fewer steps, a pulse creeping in */
+        float lv = 9.0f - x * 7.0f, sn = dsp_sin(p);
+        y = fm_floorf(sn * lv + 0.5f) / lv;
+        return y * (1.0f - x * 0.5f) + (p < 0.5f - x * 0.4f ? 0.5f : -0.5f) * x;
+    }
+    case 6:                              /* FMX: three-to-one, the index climbing */
+        return dsp_sin(p + x * 1.1f * dsp_sin(p * 3.0f) + x * 0.4f * dsp_sin(p * 7.0f));
+    default:                             /* NOISE: random phases, dark to bright */
+        for (k = 1; k <= 48u; k++) {
+            float a = (0.3f + wt_rnd(k * 31u + 7u)) * fm_exp2f(-(float)k * (0.25f - x * 0.24f));
+            y += a * dsp_sin((float)k * p + wt_rnd(k * 131u + 3u));
+        }
+        return y;
+    }
+}
+
+static void wt_init(void)
+{
+    static float raw[WT_N], cs[WT_N], sn[WT_N], re[49], im[49];
+    uint32_t tb, fr, i, h, lv;
+    for (i = 0; i < WT_N; i++) {
+        sn[i] = dsp_sin((float)i / (float)WT_N);
+        cs[i] = dsp_sin((float)i / (float)WT_N + 0.25f);
+    }
+    for (tb = 0; tb < NTABLE; tb++)
+        for (fr = 0; fr < WT_FRAMES; fr++) {
+            for (i = 0; i < WT_N; i++)
+                raw[i] = wt_raw(tb, (float)fr / (float)(WT_FRAMES - 1u), (float)i / (float)WT_N);
+            for (h = 1; h <= 48u; h++) {     /* its harmonics */
+                float a = 0.0f, b = 0.0f;
+                for (i = 0; i < WT_N; i++) {
+                    uint32_t j = (h * i) & (WT_N - 1u);
+                    a += raw[i] * cs[j];
+                    b += raw[i] * sn[j];
+                }
+                re[h] = a, im[h] = b;
+            }
+            for (lv = 0; lv < 2u; lv++) {    /* back, with 48 or 12 of them, at a full peak */
+                uint32_t nh = lv ? 12u : 48u;
+                float pk = 1e-6f;
+                for (i = 0; i < WT_N; i++) {
+                    float y = 0.0f;
+                    for (h = 1; h <= nh; h++) {
+                        uint32_t j = (h * i) & (WT_N - 1u);
+                        y += re[h] * cs[j] + im[h] * sn[j];
+                    }
+                    raw[i] = y;
+                    if (fm_fabsf(y) > pk)
+                        pk = fm_fabsf(y);
+                }
+                for (i = 0; i < WT_N; i++)
+                    wt_tab[tb][fr][lv][i] = (int16_t)(raw[i] / pk * 30000.0f);
+            }
+        }
+}
+
+static float wt_read(const voice_t *v, float ph, float fpos, uint32_t lv)   /* the table at a phase, between frames */
+{
+    uint32_t f0 = (uint32_t)fpos, f1 = f0 + 1u < WT_FRAMES ? f0 + 1u : f0, i0, i1;
+    float ff = fpos - (float)f0, x = ph * (float)WT_N, fx;
+    const int16_t *a = wt_tab[v->table][f0][lv], *b = wt_tab[v->table][f1][lv];
+    i0 = (uint32_t)x & (WT_N - 1u);
+    i1 = (i0 + 1u) & (WT_N - 1u);
+    fx = x - fm_floorf(x);
+    {
+        float ya = (float)a[i0] + ((float)a[i1] - (float)a[i0]) * fx;
+        float yb = (float)b[i0] + ((float)b[i1] - (float)b[i0]) * fx;
+        return (ya + (yb - ya) * ff) * (1.0f / 30000.0f);
+    }
+}
+
+static float wt_warp(uint32_t type, float a, float p)   /* WARP on the phase */
+{
+    switch (type) {
+    case W_BEND: {                       /* the cycle bent towards its end */
+        float k = 1.0f + a * 6.0f;
+        return p * k / (1.0f + (k - 1.0f) * p);
+    }
+    case W_SYNC: {
+        float q = p * (1.0f + a * 6.0f);
+        return q - fm_floorf(q);
+    }
+    case W_MIRROR: {
+        float m = p < 0.5f ? 2.0f * p : 2.0f - 2.0f * p;
+        return p + (m - p) * a;
+    }
+    default:
+        return p;
+    }
+}
+
+static float wt_osc(voice_t *v, float f, float timbre)   /* WT: two reads (a detuned twin, or an octave down) */
+{
+    float fpos = fm_clampf(v->wpos + v->wmove * v->ienv + (timbre - 1.0f) * 0.5f, 0.0f, 1.0f) * (float)(WT_FRAMES - 1u);
+    uint32_t lv = f * 48.0f > 0.45f ? 1u : 0u;
+    float x, o2;
+    v->p1 += f;
+    if (v->p1 >= 1.0f)
+        v->p1 -= 1.0f;
+    v->p2 += f * v->det;
+    if (v->p2 >= 1.0f)
+        v->p2 -= 1.0f;
+    x = wt_read(v, wt_warp(v->wtype, v->wamt, v->p1), fpos, lv);
+    o2 = wt_read(v, wt_warp(v->wtype, v->wamt, v->p2), fpos, v->det > 0.9f ? lv : 0u);
+    x = (x + o2 * (v->det > 0.9f ? 1.0f : 0.6f)) * 0.5f;
+    if (v->wtype == W_FOLD && v->wamt > 0.0f)   /* FOLD: the output folded */
+        x = dsp_sin(x * (0.25f + v->wamt * 1.6f));
+    return x;
+}
 
 static void voices_render(uint32_t at, uint32_t n)   /* audio interrupt: every voice, samples at .. at+n-1 */
 {
     uint32_t i, j;
     for (j = 0; j < NVOICE; j++) {
         voice_t *v = &vox[j];
-        float send, sd, sr;
+        uint32_t t;
+        float send, sd, sr, pm, q = 0.0f, *ol, *or_;
         if (!v->on)
             continue;
-        send = (float)set.trk[v->trk].send / 127.0f;
+        t = v->trk;
+        ol = set.trk[t].shin ? shb_l : snd_l;
+        or_ = set.trk[t].shin ? shb_r : snd_r;
+        send = (float)set.trk[t].send / 127.0f;
         sd = send * 0.45f;
         sr = send * 0.6f;
+        pm = trk_pitch[t];
+        if (v->qbits)
+            q = (float)(1u << v->qbits);
+        if (v->engine != E_FM) {         /* the cutoff, a block's worth at once (the envelope moves slowly enough) */
+            float fc = v->cut * fm_exp2f(v->ienv * v->envamt) * trk_cutmul[t];
+            if (fc > 16000.0f)
+                fc = 16000.0f;
+            v->gcut = 1.0f - fm_exp2f(-6.2832f * fc / SR * 1.4427f);
+        }
         for (i = at; i < at + n; i++) {
-            float m, c, y;
-            m = dsp_sin(v->pm + v->fb * v->prev);
-            v->prev = m;
-            c = dsp_sin(v->pc + v->index * (0.25f + 0.75f * v->ienv) * m);
-            v->pm += v->f * v->ratio;
-            v->pc += v->f;
-            if (v->pm >= 64.0f)          /* (phases kept small: float precision) */
-                v->pm -= 64.0f;
-            if (v->pc >= 64.0f)
-                v->pc -= 64.0f;
+            float y, f;
+            v->f += (v->ft - v->f) * v->kg;
+            f = v->f * pm;
+            if (v->engine == E_FM) {
+                float m, c;
+                m = dsp_sin(v->p2 + v->fb * v->prev);
+                v->prev = m;
+                c = dsp_sin(v->p1 + v->index * trk_timbre[t] * (0.25f + 0.75f * v->ienv) * m);
+                v->p2 += f * v->ratio;
+                v->p1 += f;
+                if (v->p2 >= 64.0f)      /* (phases kept small: float precision) */
+                    v->p2 -= 64.0f;
+                if (v->p1 >= 64.0f)
+                    v->p1 -= 64.0f;
+                y = svf_tick(&v->sf, c, &v->fc).lp;
+            } else {
+                float x;
+                if (v->engine == E_WT)
+                    x = wt_osc(v, f, trk_timbre[t]);
+                else {
+                float w = v->wave, saw, pul, o2, pw;
+                v->p1 += f;
+                if (v->p1 >= 1.0f)
+                    v->p1 -= 1.0f;
+                saw = 2.0f * v->p1 - 1.0f - blep(v->p1, f);
+                pw = w < 0.5f ? 0.5f : 0.5f - (w - 0.5f) * 0.84f;
+                pw = fm_clampf(pw + (trk_timbre[t] - 1.0f) * 0.3f, 0.06f, 0.94f);
+                {
+                    float p = v->p1 + pw, s2;
+                    if (p >= 1.0f)
+                        p -= 1.0f;
+                    s2 = 2.0f * p - 1.0f - blep(p, f);
+                    pul = saw - s2;
+                }
+                x = w < 0.5f ? saw * (1.0f - w * 2.0f) + pul * w * 2.0f : pul;
+                v->p2 += f * v->det;     /* the second: a detuned twin (poly) or a square an octave down (mono) */
+                if (v->p2 >= 1.0f)
+                    v->p2 -= 1.0f;
+                if (v->det > 0.9f)
+                    o2 = 2.0f * v->p2 - 1.0f - blep(v->p2, f * v->det);
+                else
+                    o2 = v->p2 < 0.5f ? 0.6f : -0.6f;
+                x = (x + o2) * 0.5f;
+                }
+                x = fm_tanhf(x * 1.4f - v->res * 4.0f * v->y4);   /* the ladder: four poles, driven */
+                v->y1 += v->gcut * (x - v->y1);
+                v->y2 += v->gcut * (v->y1 - v->y2);
+                v->y3 += v->gcut * (v->y2 - v->y3);
+                v->y4 += v->gcut * (v->y3 - v->y4);
+                y = v->y4 * (1.0f + v->res * 1.2f);
+            }
+            {                            /* (the DC blocker: 20 Hz) */
+                float hp = y - v->hpx + 0.9972f * v->hpy;
+                v->hpx = y;
+                v->hpy = hp;
+                y = hp;
+            }
+            if (v->drive > 0.0f)         /* DRIVE: into a hard knee, the level kept */
+                y = fm_tanhf(y * (1.0f + v->drive)) * (1.0f + v->drive * 0.08f) / (1.0f + v->drive * 0.25f) * 1.6f;
             v->ienv *= v->ki;
             if (v->stage == 0u) {
                 v->amp += (1.05f - v->amp) * v->ka;
@@ -390,11 +976,20 @@ static void voices_render(uint32_t at, uint32_t n)   /* audio interrupt: every v
                 v->amp = v->sus + (v->amp - v->sus) * v->kd;
             else
                 v->amp *= v->kr;
-            y = svf_tick(&v->sf, c, &v->fc).lp * v->amp * v->gain + v->dc;
+            y *= v->amp * v->gain;
+            if (v->hold > 1u || q > 0.0f) {   /* CRUSH */
+                if (v->holdc == 0u) {
+                    v->held = q > 0.0f ? (float)(int32_t)(y * q * 4.0f) / (q * 4.0f) : y;
+                }
+                if (++v->holdc >= v->hold)
+                    v->holdc = 0;
+                y = v->held;
+            }
+            y += v->dc;
             v->dc *= 0.985f;
             v->last = y;
-            snd_l[i] += y * v->pl;
-            snd_r[i] += y * v->pr;
+            ol[i] += y * v->pl;
+            or_[i] += y * v->pr;
             fx_snd_d[i] += y * sd;
             fx_snd_r[i] += y * sr;
         }
@@ -409,86 +1004,130 @@ static void voices_render(uint32_t at, uint32_t n)   /* audio interrupt: every v
 static float s16_acc;                    /* samples into the current 16th */
 static volatile uint32_t bar_n;          /* the follower's place: bars since PLAY (from 1), and how far into it */
 static volatile float bar_frac;
+static int8_t mut[NTRACK][NSTEP];        /* MUTATE: where each step has wandered to, in scale steps */
+typedef struct {
+    uint32_t at, len;
+    int16_t note;
+    uint8_t t, slide;
+    float vel;
+} ev_t;
+#define NEV 64
+static ev_t evq[NEV];                    /* notes due: ratchets, LATE steps, the arp, the ghost's echoes */
+static uint32_t ev_n;
 static int32_t arp_notes[4];
 static uint32_t arp_n, arp_i, arp_left;
-typedef struct {
-    uint32_t due;
-    int8_t deg;
-    float vel;
-} echo_t;
-#define NECHO 8
-static echo_t echo_q[NECHO];
-static uint32_t echo_n;
 #define GHOST_LATE 3u                    /* 16ths */
 
 static float idm_bpm(void) { return ext_bpm > 0.0f ? ext_bpm * ext_trim : (float)set.bpm; }
 
-static void play_step(uint32_t t, const step_t *s, float vel)
+static void ev_add(uint32_t t, int32_t note, float vel, uint32_t at, uint32_t len, uint32_t slide)
 {
-    const track_t *k = &set.trk[t];
-    uint32_t n, i, left = (uint32_t)s->gate * RATE16[k->rate];
-    int32_t notes[4];
-    trk_last_deg[t] = (int8_t)s->deg;
+    ev_t *e;
+    if (ev_n >= NEV)
+        return;
+    e = &evq[ev_n++];
+    e->t = (uint8_t)t, e->note = (int16_t)note, e->vel = vel, e->at = at, e->len = len, e->slide = (uint8_t)slide;
+}
+
+static void ev_fire(const ev_t *e)       /* a note now; a mono track's SLIDE glides its sounding voice there */
+{
+    uint32_t t = e->t, i;
+    if (set.trk[t].mute)
+        return;
+    if (!ROLE_POLY[t]) {
+        if (e->slide) {
+            for (i = 0; i < NVOICE; i++) {
+                voice_t *v = &vox[i];
+                if (v->on && v->trk == t && v->stage < 2u && !v->key) {
+                    v->ft = dsp_note_f((float)e->note) / SR;
+                    v->kg = 1.0f - dsp_fall(0.002f + (float)set.trk[t].glide * (float)set.trk[t].glide * 0.000025f);
+                    v->off = smp + e->len;
+                    trk_glow[t] = 1.0f;
+                    return;
+                }
+            }
+        }
+        trk_release(t);
+    }
+    voice_on(t, e->note, e->vel, e->len, 0, 0.0f);
+}
+
+/* a step comes round: its chance, where MUTATE has taken it, the LFO's NOTES; its chord; its hits */
+static void play_step(uint32_t t, uint32_t pos, float vel)
+{
+    track_t *k = &set.trk[t];
+    const step_t *s = &k->st[pos];
+    float spb = SR * 15.0f / idm_bpm();
+    uint32_t r = RATE16[k->rate], n, i, h, rat = s->rat;
+    uint32_t span = (uint32_t)((float)r * spb), at0 = smp + (uint32_t)((float)s->late * spb * 0.125f);
+    int32_t notes[4], deg;
+    if (s->chance < 100u && rnd_u() % 100u >= s->chance)
+        return;
+    if (k->mutate && rnd_f() * 127.0f < (float)k->mutate * 0.4f) {   /* MUTATE: a step wanders a little, or home */
+        uint32_t m = rnd_u() % 8u;
+        int32_t o = mut[t][pos];
+        if (m < 3u)
+            o += 1;
+        else if (m < 6u)
+            o -= 1;
+        else if (m == 6u)
+            o = 0;
+        else if (rat < 4u && k->mutate > 50u)
+            rat++;                       /* (a sudden burst) */
+        mut[t][pos] = (int8_t)clamp(o, -4, 4);
+    }
+    deg = (int32_t)s->deg + mut[t][pos];
+    if (k->ltarget == LT_NOTES)          /* the LFO's NOTES: scale steps from it */
+        deg += (int32_t)(trk_lfo[t].out * 7.0f + (trk_lfo[t].out >= 0.0f ? 0.5f : -0.5f));
+    deg = clamp(deg, -7, 20);
+    trk_last_deg[t] = (int8_t)clamp(deg, 0, 13);
     if (t == T_ARP) {                    /* the arp: holds the chord, plays it out a 16th at a time */
-        arp_n = chord_notes(t, s, arp_notes);
+        arp_n = chord_notes(t, s, deg, arp_notes);
         arp_i = 0;
-        arp_left = left;
+        arp_left = (uint32_t)s->gate * r;
         trk_glow[t] = 1.0f;
         return;
     }
-    n = chord_notes(t, s, notes);
-    if (ROLE_POLY[t] || t == T_BASS || t == T_LEAD || t == T_GHOST)
-        trk_release(t);
+    n = chord_notes(t, s, deg, notes);
     vel *= 1.0f / (1.0f + 0.25f * (float)(n - 1u));   /* (a chord no louder than its notes' worth) */
-    for (i = 0; i < n; i++)
-        voice_on(t, notes[i], vel, left, 0,
-                 n > 1u ? ROLE_DETUNE[t] * ((float)i - 0.5f * (float)(n - 1u)) / (float)n * 2.0f : 0.0f);
-    if (t == T_LEAD && echo_n < NECHO) {  /* the ghost's echo, a third up */
-        echo_q[echo_n].due = s16 + GHOST_LATE;
-        echo_q[echo_n].deg = (int8_t)(s->deg + 2u);
-        echo_q[echo_n].vel = vel * 0.7f;
-        echo_n++;
+    for (h = 0; h < rat; h++) {          /* RATCHET: the step's span split into hits, each short */
+        uint32_t at = at0 + span * h / rat;
+        uint32_t len = rat > 1u ? span / rat / 2u + 1u : (uint32_t)((float)s->gate * (float)span * 0.92f);
+        float hv = vel * (h == 0u ? 1.0f : 0.8f);
+        if (ROLE_POLY[t] && h == 0u)     /* (the track's last chord lets go as this one arrives) */
+            for (i = 0; i < NVOICE; i++)
+                if (vox[i].on && vox[i].trk == t && !vox[i].key && (int32_t)(vox[i].off - at) > 0)
+                    vox[i].off = at;
+        for (i = 0; i < n; i++)
+            ev_add(t, notes[i], hv, at, len, s->slide && h == 0u && !ROLE_POLY[t]);
     }
+    if (t == T_LEAD && !set.trk[T_GHOST].mute)   /* the ghost's echo, a third up */
+        ev_add(T_GHOST, deg_note(clamp(deg + 2, 0, 20), trk_base(T_GHOST)), vel * 0.7f, at0 + GHOST_LATE * (uint32_t)spb,
+               (uint32_t)(spb * 1.5f), 0);
 }
 
+static void shatter_tick(float spb);
 static void idm_tick(void)               /* audio interrupt: one 16th */
 {
-    uint32_t t, i;
-    for (i = 0; i < NVOICE; i++)         /* the gates count down */
-        if (vox[i].on && vox[i].stage < 2u && vox[i].left != 255u && (vox[i].left == 0u || --vox[i].left == 0u))
-            voice_release(&vox[i]);
+    uint32_t t;
+    float spb = SR * 15.0f / idm_bpm();
+    shatter_tick(spb);
     for (t = 0; t < NTRACK; t++) {
         const track_t *k = &set.trk[t];
         uint32_t r = RATE16[k->rate], pos;
-        const step_t *s;
         if (s16 % r)
             continue;
         pos = (s16 / r) % k->len;
-        s = &k->st[pos];
-        if (!s->on || k->mute)
+        if (!k->st[pos].on || k->mute)
             continue;
-        play_step(t, s, (float)s->vel / 127.0f * (pos == 0u ? 1.0f : 0.92f));
+        play_step(t, pos, (float)k->st[pos].vel / 127.0f * (pos == 0u ? 1.0f : 0.92f));
     }
     if (arp_left) {                      /* the arp's next note */
-        if (arp_n && !set.trk[T_ARP].mute) {
-            int32_t note = arp_notes[arp_i % arp_n] + 12 * (int32_t)((arp_i / arp_n) & 1u);
-            trk_release(T_ARP);
-            voice_on(T_ARP, note, arp_i % arp_n == 0u ? 0.9f : 0.7f, 1, 0, 0.0f);
-        }
+        if (arp_n && !set.trk[T_ARP].mute)
+            ev_add(T_ARP, arp_notes[arp_i % arp_n] + 12 * (int32_t)((arp_i / arp_n) & 1u),
+                   arp_i % arp_n == 0u ? 0.9f : 0.7f, smp, (uint32_t)(spb * 0.8f), 0);
         arp_i++;
         arp_left--;
-    }
-    for (i = 0; i < echo_n;) {           /* the ghost's echoes come due */
-        if ((int32_t)(echo_q[i].due - s16) <= 0) {
-            if (!set.trk[T_GHOST].mute) {
-                step_t g = {1, (uint8_t)(echo_q[i].deg > 13 ? 13 : echo_q[i].deg), 0, 0, 1, 0, {0, 0}};
-                trk_release(T_GHOST);
-                trk_last_deg[T_GHOST] = (int8_t)g.deg;
-                voice_on(T_GHOST, deg_note(echo_q[i].deg, trk_base(T_GHOST)), echo_q[i].vel, 2, 0, 0.0f);
-            }
-            echo_q[i] = echo_q[--echo_n];
-        } else
-            i++;
     }
 }
 
@@ -503,6 +1142,87 @@ static void idm_place(void)              /* the follower's bar and fraction, fro
     pos = (float)(s16 - 1u) + s16_acc / spb;
     bar_n = (uint32_t)(pos / 16.0f) + 1u;
     bar_frac = pos / 16.0f - (float)(bar_n - 1u);
+}
+
+static void trk_lfos(uint32_t n)         /* each track's LFO on a block, and what it does to the voices */
+{
+    uint32_t t;
+    float bpm = idm_bpm();
+    for (t = 0; t < NTRACK; t++) {
+        const track_t *k = &set.trk[t];
+        float o;
+        lfo_advance(&trk_lfo[t], k->lrate, LM_FREE, k->lshape, k->ldepth, n, bpm, playing, bar_n, bar_frac);
+        o = trk_lfo[t].out;
+        trk_cutmul[t] = k->ltarget == LT_FILTER ? fm_exp2f(o * 3.0f) : 1.0f;
+        trk_timbre[t] = k->ltarget == LT_TIMBRE ? 1.0f + o : 1.0f;
+        trk_pitch[t] = k->ltarget == LT_PITCH ? fm_exp2f(o * 2.0f / 12.0f) : 1.0f;   /* two semitones at the most */
+    }
+}
+
+/* ---------------------------------------------------------------- SHATTER --- */
+/* The whole sound, kept a third of a second back; now and then (SHATTER: how often, how far) a 16th or an 8th of it
+ * grabbed and repeated (while it's on: the FX button; off in every scene to start; only the tracks it takes: the
+ * mixer's black keys, all of them to start): plainly, each repeat half the last (down to a 64th: it shatters), an octave down, or
+ * backwards; for an 8th or a quarter note, then the sound comes back. */
+#define SH_N 16384u
+static int16_t sh_buf[2][SH_N] PLAT_POOL;
+static uint32_t sh_w;                    /* where the next sample is kept */
+static struct {
+    uint32_t left, start, len, minlen;   /* samples to go; the slice: where (in the buffer), how long */
+    float pos, rate;
+    uint8_t mode, on;
+} sh;
+enum { SHM_REPEAT, SHM_HALVE, SHM_DOWN, SHM_BACK };
+static volatile uint8_t sh_flash;        /* (the screens: shattering now) */
+
+static void shatter_tick(float spb)      /* at a 16th: perhaps a new one */
+{
+    float pr = (float)set.shatter / 127.0f;
+    uint32_t len;
+    if (!set.sh_on || !set.shatter || sh.on || rnd_f() > pr * pr * 0.35f + pr * 0.05f)
+        return;
+    len = (uint32_t)(spb * (rnd_u() % 3u == 0u ? 2.0f : rnd_u() & 1u ? 1.0f : 0.5f));
+    if (len > SH_N / 2u)
+        len = SH_N / 2u;
+    sh.len = len;
+    sh.start = (sh_w + SH_N - len) % SH_N;
+    sh.left = (uint32_t)(spb * (rnd_u() % 3u == 0u ? 4.0f : 2.0f));
+    sh.mode = (uint8_t)(rnd_u() % 4u);
+    if (pr < 0.4f && sh.mode == SHM_BACK)
+        sh.mode = SHM_REPEAT;
+    sh.rate = sh.mode == SHM_DOWN ? 0.5f : sh.mode == SHM_BACK ? -1.0f : 1.0f;
+    sh.pos = sh.mode == SHM_BACK ? (float)len - 1.0f : 0.0f;
+    sh.minlen = (uint32_t)(spb * 0.25f);
+    sh.on = 1;
+    sh_flash = 1;
+}
+
+static void shatter_run(float *l, float *r, uint32_t n)
+{
+    uint32_t i;
+    for (i = 0; i < n; i++) {
+        sh_buf[0][sh_w] = (int16_t)fm_clampf(l[i] * 16000.0f, -32767.0f, 32767.0f);
+        sh_buf[1][sh_w] = (int16_t)fm_clampf(r[i] * 16000.0f, -32767.0f, 32767.0f);
+        sh_w = (sh_w + 1u) % SH_N;
+        if (!sh.on)
+            continue;
+        {
+            uint32_t at = (sh.start + (uint32_t)sh.pos) % SH_N;
+            float edge = fm_minf(sh.pos, (float)sh.len - sh.pos), g = fm_clampf(edge / 48.0f, 0.0f, 1.0f);
+            float wet = fm_clampf((float)sh.left / 64.0f, 0.0f, 1.0f);   /* (out of it, quickly but not a click) */
+            float yl = (float)sh_buf[0][at] * (1.0f / 16000.0f) * g, yr = (float)sh_buf[1][at] * (1.0f / 16000.0f) * g;
+            l[i] += (yl - l[i]) * wet;
+            r[i] += (yr - r[i]) * wet;
+        }
+        sh.pos += sh.rate;
+        if (sh.pos >= (float)sh.len || sh.pos < 0.0f) {   /* round again: HALVE, the slice halves */
+            if (sh.mode == SHM_HALVE && sh.len / 2u >= sh.minlen)
+                sh.len /= 2u;
+            sh.pos = sh.rate < 0.0f ? (float)sh.len - 1.0f : 0.0f;
+        }
+        if (--sh.left == 0u)
+            sh.on = 0;
+    }
 }
 
 /* ------------------------------------------------------------------ the sound --- */
@@ -521,11 +1241,12 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     if (n > APP_BLOCK)
         n = APP_BLOCK;
     for (i = 0; i < n; i++)
-        snd_l[i] = snd_r[i] = fx_snd_d[i] = fx_snd_r[i] = 0.0f;
+        snd_l[i] = snd_r[i] = shb_l[i] = shb_r[i] = fx_snd_d[i] = fx_snd_r[i] = 0.0f;
     fx_sent = 0;
-    while (at < n) {                     /* render to each 16th's edge, play it, go on */
+    trk_lfos(n);
+    while (at < n) {                     /* render to the next thing due (a 16th, a note, a release), do it, go on */
         float spb = SR * 15.0f / idm_bpm();
-        uint32_t m = n - at;
+        uint32_t m = n - at, j;
         if (playing) {
             float to = spb - s16_acc;
             if (to <= 0.0f) {
@@ -538,27 +1259,59 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
             }
             if ((float)m > to)
                 m = (uint32_t)to + 1u;
-            if (m > n - at)
-                m = n - at;
-            s16_acc += (float)m;
         }
+        for (j = 0; j < ev_n;) {         /* notes due now */
+            int32_t d = (int32_t)(evq[j].at - smp);
+            if (d <= 0) {
+                ev_t e = evq[j];
+                evq[j] = evq[--ev_n];
+                ev_fire(&e);
+                continue;
+            }
+            if ((uint32_t)d < m)
+                m = (uint32_t)d;
+            j++;
+        }
+        for (j = 0; j < NVOICE; j++) {   /* gates due now */
+            voice_t *v = &vox[j];
+            int32_t d;
+            if (!v->on || v->stage == 2u || v->off == HELD)
+                continue;
+            d = (int32_t)(v->off - smp);
+            if (d <= 0)
+                voice_release(v);
+            else if ((uint32_t)d < m)
+                m = (uint32_t)d;
+        }
+        if (m > n - at)
+            m = n - at;
+        if (m == 0u)
+            m = 1;
         voices_render(at, m);
+        if (playing)
+            s16_acc += (float)m;
+        smp += m;
         at += m;
     }
     idm_place();
     {
         float bar_s = 240.0f / idm_bpm();
-        fp.dly_frames = 3.0f / 16.0f * bar_s * FX_SR;   /* a dotted eighth */
-        fp.fb = 0.42f;
-        fp.tone = 0.22f;
+        fp.dly_frames = (float)set.dly / 16.0f * bar_s * FX_SR;
+        fp.fb = (float)set.dfb / 127.0f * 0.85f;
+        fp.tone = 0.25f;
         fp.spread = 0.85f;
-        fp.size = 0.9f;
-        fp.decay = 4.5f;
-        fp.damp = 0.3f;
-        fp.d2r = 0.35f;
+        fp.size = 0.85f;
+        fp.decay = 3.5f;
+        fp.damp = 0.35f;
+        fp.d2r = 0.3f;
         if (fp.dly_frames > (float)(FX_DLY_MAX - 4u))
             fp.dly_frames = (float)(FX_DLY_MAX - 4u);
         fx_render(snd_l, snd_r, n, &fp, fx_sent);
+    }
+    shatter_run(shb_l, shb_r, n);        /* (the tracks it takes; the delay and reverb ring on through it) */
+    for (i = 0; i < n; i++) {
+        snd_l[i] += shb_l[i];
+        snd_r[i] += shb_r[i];
     }
     if (filt)                            /* FILTER: the master low-pass, 120 Hz .. open */
         g = svf_g(120.0f * fm_exp2f((float)set.cutoff / 127.0f * 7.4f));
@@ -590,13 +1343,17 @@ void app_panic(void)
     for (i = 0; i < NVOICE; i++)
         vox[i].on = 0;
     arp_left = 0;
-    echo_n = 0;
+    ev_n = 0;
 }
 
 void app_init(void)
 {
+    uint32_t t;
     if (plat_store_load(OBJ_SETTINGS, &set, sizeof set) != (int)sizeof set || !idm_settings_ok())
         idm_settings_defaults();
+    for (t = 0; t < NTRACK; t++)
+        trk_pitch[t] = trk_cutmul[t] = trk_timbre[t] = 1.0f;
+    wt_init();
 }
 
 static void idm_play_from_top(void)
@@ -605,9 +1362,11 @@ static void idm_play_from_top(void)
     s16 = 0;
     s16_acc = SR * 15.0f / idm_bpm();    /* the first 16th at once */
     arp_left = 0;
-    echo_n = 0;
+    ev_n = 0;
     for (t = 0; t < NTRACK; t++)
         trk_centre[t] = 0.0f;
+    memset(mut, 0, sizeof mut);
+    rnd_seed = 0x2F6B9A3Du;              /* (the same mutations from the top each time) */
 }
 
 static void idm_stop(void)
@@ -615,7 +1374,7 @@ static void idm_stop(void)
     uint32_t i;
     playing = 0;
     arp_left = 0;
-    echo_n = 0;
+    ev_n = 0;
     for (i = 0; i < NVOICE; i++)
         if (vox[i].key == 0u)
             voice_release(&vox[i]);
@@ -624,15 +1383,16 @@ static void idm_stop(void)
 /* ------------------------------------------------------------------------ UI --- */
 #define SPLASH_MS 1800u
 enum { CTX_HOME, CTX_EDIT };
-enum { HP_STRATA, HP_KEY, HP_MIXER, NHOME };
-enum { EP_STEPS, EP_SOUND, EP_SHAPE, EP_TRACK, NEDIT };
-static const char *const HOME_PAGE[NHOME] = {"STRATA", "KEY", "MIXER"};
-static const char *const EDIT_PAGE[NEDIT] = {"STEPS", "SOUND", "SHAPE", "TRACK"};
+enum { HP_STRATA, HP_KEY, HP_MIXER, HP_FX, NHOME };
+enum { EP_STEPS, EP_STEPX, EP_SOUND, EP_SHAPE, EP_EDGE, EP_MOTION, EP_VOICE, EP_TRACK, NEDIT };
+static const char *const HOME_PAGE[NHOME] = {"STRATA", "KEY", "MIXER", "FX"};
+static const char *const EDIT_PAGE[NEDIT] = {"STEPS", "STEP+", "SOUND", "SHAPE", "EDGE", "MOTION", "VOICE", "TRACK"};
 static struct {
     uint32_t keys, btn, boot, knob_at, msg_until;
     int32_t knob_last;
     char msg[2][20];
-    uint8_t ctx, page[2], redraw, cur, chord_key;   /* cur: the STEPS page's step; chord_key: the last chord key + 1 */
+    uint32_t fx_at;                      /* the FX button's press (SHATTER: a hold is momentary) */
+    uint8_t ctx, page[2], redraw, cur, chord_key, fx_mom;   /* cur: the STEPS page's step; chord_key: the last chord key + 1 */
 } ui;
 
 void app_say(const char *a, const char *b)
@@ -690,13 +1450,15 @@ static void idm_chord_key(uint32_t k, int w, uint32_t vel)
 {
     uint32_t t = set.sel, n, i;
     int32_t notes[4];
-    step_t s = {1, (uint8_t)w, set.trk[t].brush, 0, 1, 100, {0, 0}};
-    n = chord_notes(t, &s, notes);
+    step_t s;
+    memset(&s, 0, sizeof s);
+    s.on = 1, s.deg = (uint8_t)w, s.colour = set.trk[t].brush, s.gate = 1, s.vel = 100, s.rat = 1, s.chance = 100;
+    n = chord_notes(t, &s, w, notes);
     for (i = 0; i < NVOICE; i++)         /* (a new chord on a mono track takes over) */
         if (vox[i].on && vox[i].trk == t && (!ROLE_POLY[t] || vox[i].key))
             voice_release(&vox[i]);
     for (i = 0; i < n; i++)
-        voice_on(t, notes[i], 0.35f + 0.65f * (float)vel / 127.0f, 255u, k + 1u,
+        voice_on(t, notes[i], 0.35f + 0.65f * (float)vel / 127.0f, HELD, k + 1u,
                  n > 1u ? ROLE_DETUNE[t] * ((float)i - 0.5f * (float)(n - 1u)) / (float)n * 2.0f : 0.0f);
     trk_last_deg[t] = (int8_t)w;
     ui.chord_key = (uint8_t)(w + 1);
@@ -708,7 +1470,7 @@ static void idm_key_up(uint32_t k)
     for (i = 0; i < NVOICE; i++)
         if (vox[i].on && vox[i].key == k + 1u) {
             vox[i].key = 0;
-            vox[i].left = 0;
+            vox[i].off = smp;
             voice_release(&vox[i]);
         }
 }
@@ -722,11 +1484,13 @@ static void idm_write_step(int w)        /* STEPS: a degree (or, the top key, a 
     else {
         s->on = 1;
         s->deg = (uint8_t)(w > 13 ? 13 : w);
-        s->shape = k->brush;
+        s->colour = k->brush;
         if (!s->gate)
             s->gate = 1;
         if (!s->vel)
             s->vel = 100;
+        if (!s->rat)
+            s->rat = 1;
     }
     ui.cur = (uint8_t)((ui.cur + 1u) % k->len);
     set_dirty = 1;
@@ -742,6 +1506,15 @@ static void idm_knob(uint32_t i, int32_t e)   /* K1..K4: whatever the page shows
         if (ui.page[CTX_HOME] == HP_MIXER) {
             uint32_t t = (set.sel / 4u) * 4u + i;
             set.trk[t].level = bump(set.trk[t].level, e * 4, 0, 127);
+        } else if (ui.page[CTX_HOME] == HP_FX) {   /* DELAY FEEDBK SHATTER FILTER */
+            if (i == 0u)
+                set.dly = bump(set.dly, one, 1, 4);
+            else if (i == 1u)
+                set.dfb = bump(set.dfb, e * 4, 0, 127);
+            else if (i == 2u)
+                set.shatter = bump(set.shatter, e * 4, 0, 127);
+            else
+                set.cutoff = bump(set.cutoff, e * 4, 0, 127);
         } else if (i == 0u) {
             set.key = (uint8_t)(((int32_t)set.key + one + 12) % 12);
             ui.chord_key = 0;
@@ -760,16 +1533,56 @@ static void idm_knob(uint32_t i, int32_t e)   /* K1..K4: whatever the page shows
             else if (i == 1u) {          /* COLOUR: the step's, and the brush the keys write with */
                 if (!ROLE_POLY[set.sel])
                     break;
-                k->brush = (uint8_t)(((int32_t)(s->on ? s->shape : k->brush) + one + NSHAPE) % NSHAPE);
+                k->brush = (uint8_t)(((int32_t)(s->on ? s->colour : k->brush) + one + NCOLOUR) % NCOLOUR);
                 if (s->on)
-                    s->shape = k->brush;
+                    s->colour = k->brush;
             } else if (i == 2u)
                 s->voicing = (uint8_t)(((int32_t)s->voicing + one + NVOICING) % NVOICING);
             else
                 s->gate = bump(s->gate, one, 1, NSTEP);
             break;
+        case EP_STEPX:
+            if (i == 0u)
+                s->rat = bump(s->rat, e, 1, 4);
+            else if (i == 1u)
+                s->chance = bump(s->chance, e * 5, 0, 100);
+            else if (i == 2u)
+                s->slide = (uint8_t)(e > 0);
+            else
+                s->late = bump(s->late, e, 0, 7);
+            break;
         case EP_SOUND:
-            k->snd[i] = bump(k->snd[i], e * (i == 0u ? 8 : 3), 0, 127);
+            k->snd[i] = bump(k->snd[i], e * (i == 0u && k->engine == E_FM ? 8 : i == 0u && k->engine == E_WT ? 16 : 3), 0, 127);
+            break;
+        case EP_EDGE:
+            if (i == 0u)
+                k->wtype = (uint8_t)(((int32_t)k->wtype + one + NWARP) % NWARP);
+            else if (i == 1u)
+                k->wamt = bump(k->wamt, e * 4, 0, 127);
+            else if (i == 2u)
+                k->wmove = bump(k->wmove, e * 4, 0, 127);
+            else
+                k->drive = bump(k->drive, e * 4, 0, 127);
+            break;
+        case EP_MOTION:
+            if (i == 0u)
+                k->lshape = (uint8_t)(((int32_t)k->lshape + one + NSHAPE) % NSHAPE);
+            else if (i == 1u)
+                k->lrate = (int8_t)clamp((int32_t)k->lrate + one, LFO_RATE_MIN, LFO_RATE_MAX);
+            else if (i == 2u)
+                k->ldepth = (int8_t)clamp((int32_t)k->ldepth + e * 3, -63, 63);
+            else
+                k->ltarget = (uint8_t)(((int32_t)k->ltarget + one + NLTARGET) % NLTARGET);
+            break;
+        case EP_VOICE:
+            if (i == 0u)
+                k->engine = (uint8_t)(((int32_t)k->engine + one + NENGINE) % NENGINE);
+            else if (i == 1u)
+                k->glide = bump(k->glide, e * 4, 0, 127);
+            else if (i == 2u)
+                k->crush = bump(k->crush, e * 4, 0, 127);
+            else
+                k->mutate = bump(k->mutate, e * 4, 0, 127);
             break;
         case EP_SHAPE:
             k->snd[4u + i] = bump(k->snd[4u + i], e * 3, 0, 127);
@@ -834,8 +1647,19 @@ static void idm_input(void)
             idm_key_up(k);
             continue;
         }
-        if (!(keys & bit) || (ui.keys & bit) || w < 0)
+        if (!(keys & bit) || (ui.keys & bit))
             continue;
+        if (w < 0) {                     /* black keys: on the mixer, which tracks SHATTER takes */
+            static const uint8_t BK[11] = PLAT_BLACK_KEYS;
+            uint32_t b;
+            for (b = 0; b < NTRACK; b++)
+                if (BK[b] == k && ui.ctx == CTX_HOME && ui.page[CTX_HOME] == HP_MIXER) {
+                    set.trk[b].shin ^= 1u;
+                    set_dirty = 1;
+                    ui.redraw = 1;
+                }
+            continue;
+        }
         if (ui.ctx == CTX_HOME && ui.page[CTX_HOME] == HP_MIXER) {   /* the mixer: white keys mute tracks */
             if (w < NTRACK) {
                 set.trk[w].mute ^= 1u;
@@ -875,10 +1699,15 @@ static void idm_input(void)
             ui.redraw = 1;
             if (ann_on())
                 ann_say(ui.ctx == CTX_EDIT ? ROLE[set.sel] : IDM_ROLE, 0, ANN_NOW);
-        } else if (k == B_SEL && ui.ctx == CTX_EDIT && ui.page[CTX_EDIT] == EP_STEPS) {
+        } else if (k == B_SEL && ui.ctx == CTX_EDIT && ui.page[CTX_EDIT] <= EP_STEPX) {
             set.trk[set.sel].st[ui.cur].on = 0;
             set_dirty = 1;
             app_say("STEP", "CLEARED");
+        } else if (k == B_FX) {          /* SHATTER: a tap toggles it; held, it's on only while held */
+            ui.fx_at = plat_ms();
+            ui.fx_mom = !set.sh_on;
+            set.sh_on ^= 1u;
+            app_say("SHATTER", set.sh_on ? "ON" : "OFF");
         } else if (k != B_SEL && k != B_OCTDN && k != B_OCTUP) {
             static const char *const NAME[NB] = {"FX", "SEL", "ENV", "LFO", "EDIT", "GLO", "HOME", "SAVE",
                                                  "ARP", "SEQ", "PLAY", "REC", "OCT-", "OCT+"};
@@ -903,14 +1732,28 @@ static void idm_input(void)
         trk_name(t, set.sel);
         app_say(t, "");
     }
-    if ((e = plat_enc(EN_PRESET)) != 0)
-        app_say("PRESETS", "COMING");
+    if ((e = plat_enc(EN_PRESET)) != 0) {   /* PRESET: the scene */
+        uint32_t sc = (uint32_t)(((int32_t)set.scene + e % NSCENE + NSCENE) % NSCENE), was = playing;
+        app_panic();
+        idm_scene(sc);
+        if (was) {
+            idm_play_from_top();
+            playing = 1;
+        }
+        set_dirty = 1;
+        ui.cur = 0;
+        app_say("SCENE", SCENE_NAME[sc]);
+    }
     for (k = EN_K1; k <= EN_K4; k++)
         if ((e = plat_enc((int)k)) != 0)
             idm_knob(k - EN_K1, e);
     if (keys != ui.keys || btn != ui.btn)
         ui.redraw = 1;
     ui.keys = keys;
+    if (!(btn & 1u << B_FX) && (ui.btn & 1u << B_FX) && ui.fx_mom && plat_ms() - ui.fx_at > 400u) {
+        set.sh_on = 0;                   /* (held: let go, it stops) */
+        app_say("SHATTER", "OFF");
+    }
     ui.btn = btn;
     plat_glow(1);
     {                                    /* LEDs: the mixer's live tracks on the white keys, else the keys held */
@@ -921,7 +1764,7 @@ static void idm_input(void)
                 if (!set.trk[k].mute)
                     lk |= 1u << WK[k];
         }
-        plat_leds(btn | (playing ? 1u << B_PLAY : 0u) | (set_dirty ? 1u << B_SAVE : 0u)
+        plat_leds(btn | (set.sh_on ? 1u << B_FX : 0u) | (playing ? 1u << B_PLAY : 0u) | (set_dirty ? 1u << B_SAVE : 0u)
                       | (ui.ctx == CTX_EDIT ? 1u << B_EDIT : 1u << B_HOME),
                   lk);
     }
@@ -953,6 +1796,8 @@ static void idm_header(const char *left, const char *right_hint, uint32_t pi, ui
     ui_text_r(234, 6, 1, t, playing ? K_AMBER : K_MID);
     if (ext_bpm > 0.0f)
         ui_text_r(234 - 22, 6, 1, "IN", K_AMBER);
+    if (set.sh_on)                       /* SHATTER on: a shard by the tempo, lit when it strikes */
+        cv_rect(234 - (ext_bpm > 0.0f ? 44 : 26), 8, 10, 3, sh.on ? K_INK : K_PINK);
     cv_rect(6, 18, 228, 1, K_DIM);
     if (plat_ms() < ui.msg_until) {      /* a message over the header for a moment */
         cv_rect(0, 0, 240, 18, K_BG);
@@ -1007,8 +1852,8 @@ static void st_dotted(int32_t x0, int32_t x1, int32_t y, uint16_t c)
 
 static void st_mark(uint32_t t, int32_t y0, uint32_t at16, const step_t *s, int32_t x0, int32_t x1, uint16_t c)
 {
-    const int8_t *sh = SHAPE[ROLE_POLY[t] ? s->shape : 0];
-    int32_t i, w = x1 - x0, d = s->deg;
+    const int8_t *sh = COLOUR[ROLE_POLY[t] ? s->colour : 0];
+    int32_t i, w = x1 - x0, d = clamp((int32_t)s->deg + mut[t][(at16 / RATE16[set.trk[t].rate]) % set.trk[t].len], 0, 13);
     switch (t) {
     case T_BASS: {                       /* mass: a block, its height the pitch */
         int32_t h = 3 + d * 9 / 13;
@@ -1082,6 +1927,12 @@ static void idm_home_strata(void)
             if ((float)a <= now && (float)a + (float)(s->gate * r) > now && !k->mute) {
                 st_mark(i, y0, (uint32_t)a, s, x0, ST_NOW, past);    /* split at the now line */
                 st_mark(i, y0, (uint32_t)a, s, ST_NOW, x1, col);
+            } else if (s->rat > 1u && i != T_ARP) {   /* a ratchet: its hits, apart */
+                uint32_t h;
+                int32_t w = (int32_t)r * ST_PX;
+                for (h = 0; h < s->rat; h++)
+                    st_mark(i, y0, (uint32_t)a, s, x0 + w * (int32_t)h / (int32_t)s->rat,
+                            x0 + w * (int32_t)h / (int32_t)s->rat + (w / (int32_t)s->rat > 3 ? w / (int32_t)s->rat - 1 : 2), c);
             } else
                 st_mark(i, y0, (uint32_t)a, s, x0, x1, c);
             if (i == T_LEAD && !k->mute && !set.trk[T_GHOST].mute) {   /* the ghost's echo, drawn in its layer */
@@ -1167,7 +2018,7 @@ static void idm_home_key(void)
         char t[20];
         trk_name(t, set.sel);
         ui_text(6, 170, 1, t, col);
-        ui_text(6 + ui_text_w(t, 1) + 8, 170, 1, ROLE_POLY[set.sel] ? SHAPE_NAME[k->brush] : "NOTES", K_MID);
+        ui_text(6 + ui_text_w(t, 1) + 8, 170, 1, ROLE_POLY[set.sel] ? COLOUR_NAME[k->brush] : "NOTES", K_MID);
     }
     sc_cpy(a, NOTE_NAME[set.key]);
     sc_cpy(b, SCALE_ABBR[set.scale]);
@@ -1199,6 +2050,8 @@ static void idm_home_mixer(void)
             int on = (int32_t)d * 8 < (int32_t)k->level;
             ui_disc(x, 186 - 8 * (int32_t)d, 2, on ? (k->mute ? K_DIM : col) : K_FAINT);
         }
+        if (k->shin)                     /* SHATTER takes it: a shard over the column */
+            cv_rect(x - 5, 58, 10, 2, set.sh_on ? K_PINK : mix565(K_PINK, K_BG, 0.6f));
         if (k->mute)
             ui_text_c(x, 194, 1, "M", K_RED);
         else if (trk_glow[i] > 0.3f)
@@ -1207,7 +2060,7 @@ static void idm_home_mixer(void)
         ui_text_c(x, 206, 1, v, lit ? K_AMBER : K_MID);
     }
     ui_brackets(2 + 120 * (int32_t)bank, 22, 116, 194, 6, K_CYAN_DIM);
-    ui_text(6, 224, 1, "WHITE KEYS MUTE  K1-K4 LEVELS", K_DIM);
+    ui_text(6, 224, 1, "WHITE: MUTE  BLACK: SHATTER", K_DIM);
 }
 
 /* ---- EDIT 1: the steps: a column a step, its chord's notes as bars at their heights ---- */
@@ -1226,7 +2079,7 @@ static void idm_edit_steps(void)
         if (cs->deg >= 7u)
             sc_cat(info, "'");
         sc_cat(info, "  ");
-        sc_cat(info, ROLE_POLY[set.sel] ? SHAPE_NAME[cs->shape] : "NOTE");
+        sc_cat(info, ROLE_POLY[set.sel] ? COLOUR_NAME[cs->colour] : "NOTE");
     } else
         sc_cpy(info, "REST");
     ui_text(6, 24, 1, info, K_MID);
@@ -1244,7 +2097,7 @@ static void idm_edit_steps(void)
         if (!s->on)
             continue;
         {
-            const int8_t *sh = SHAPE[ROLE_POLY[set.sel] ? s->shape : 0];
+            const int8_t *sh = COLOUR[ROLE_POLY[set.sel] ? s->colour : 0];
             uint32_t g;
             for (j = 0; j < 4 && sh[j] != 99; j++)
                 cv_rect(x + 2, 168 - ((int32_t)s->deg + sh[j]) * 6, 8, 3, i == play ? K_INK : col);
@@ -1255,11 +2108,11 @@ static void idm_edit_steps(void)
         ui_text_c(x + 6, 181, 1, a, i == ui.cur ? K_INK : K_MID);
     }
     ui_num(a, ui.cur + 1u, 2);
-    sc_cpy(b, ROLE_POLY[set.sel] ? SHAPE_NAME[cs->on ? cs->shape : k->brush] : "NOTE");
+    sc_cpy(b, ROLE_POLY[set.sel] ? COLOUR_NAME[cs->on ? cs->colour : k->brush] : "NOTE");
     sc_cpy(c, VOICING_NAME[cs->voicing]);
     ui_num(d, cs->gate, 1);
     v[0] = (float)ui.cur / (float)(k->len > 1u ? k->len - 1u : 1u);
-    v[1] = (float)(cs->on ? cs->shape : k->brush) / (float)(NSHAPE - 1);
+    v[1] = (float)(cs->on ? cs->colour : k->brush) / (float)(NCOLOUR - 1);
     v[2] = (float)cs->voicing / (float)(NVOICING - 1);
     v[3] = (float)cs->gate / (float)NSTEP;
     idm_gauges(names, vals, v, col);
@@ -1268,26 +2121,60 @@ static void idm_edit_steps(void)
 /* ---- EDIT 2, 3: the sound: its timbre as strata, the brightest (the attack) on top, falling as the index does ---- */
 static void idm_timbre(int32_t y0, int32_t y1)
 {
-    const uint8_t *P = set.trk[set.sel].snd;
+    const track_t *k = &set.trk[set.sel];
+    const uint8_t *P = k->snd;
     float ratio = RATIO[P[SN_RATIO] >> 3], idx = (float)P[SN_INDEX] * (float)P[SN_INDEX] / (127.0f * 127.0f) * 5.0f;
     float fb = (float)P[SN_FEEDBK] * (float)P[SN_FEEDBK] / (127.0f * 127.0f) * 1.8f, fall = secs(P[SN_DECAY], 0.03f, 5.0f) * 0.6f;
     float ph = (float)(plat_ms() % 8000u) / 8000.0f;
     uint16_t col = ROLE_COL_OF(set.sel);
     uint32_t l, nl = 7;
-    for (l = 0; l < nl; l++) {
-        float tsec = (float)l * 0.25f, ienv = fm_exp2f(-tsec / fall * 1.4427f), prev = 0.0f;
-        int32_t y = y0 + 8 + (int32_t)l * (y1 - y0 - 16) / (int32_t)(nl - 1u), x, ox = 0, oy = 0;
-        uint16_t c = mix565(col, K_BG, (float)l / (float)nl * 0.8f);
-        for (x = 0; x <= 224; x += 2) {
-            float p = (float)x / 112.0f + ph, m, cc;
-            m = dsp_sin(p * ratio + fb * prev);
-            prev = m;
-            cc = dsp_sin(p + idx * (0.25f + 0.75f * ienv) * m);
-            if (x) 
-                cv_line(ox, oy, 8 + x, y - (int32_t)(cc * 6.0f), c);
-            ox = 8 + x;
-            oy = y - (int32_t)(cc * 6.0f);
+    if (k->engine == E_WT) {             /* WT: the table itself, frame over frame; the position lit */
+        voice_t tmp;
+        float pos = (float)P[SN_INDEX] / 127.0f * 7.0f;
+        tmp.table = (uint8_t)(P[SN_RATIO] >> 4);
+        for (l = 0; l < WT_FRAMES; l++) {
+            int32_t y = y0 + 6 + (int32_t)l * (y1 - y0 - 12) / (int32_t)(WT_FRAMES - 1u), x, ox = 0, oy = 0;
+            float near = fm_fabsf((float)l - pos);
+            uint16_t c = near < 0.5f ? K_INK : mix565(col, K_BG, fm_clampf(near * 0.18f, 0.0f, 0.75f));
+            for (x = 0; x <= 224; x += 2) {
+                int32_t py = y - (int32_t)(wt_read(&tmp, (float)(x % 112) / 112.0f, (float)l, 0) * 7.0f);
+                if (x)
+                    cv_line(ox, oy, 8 + x, py, c);
+                ox = 8 + x;
+                oy = py;
+            }
         }
+        return;
+    }
+    for (l = 0; l < nl; l++) {           /* the brightest (the attack) on top, falling as the envelope does */
+        float tsec = (float)l * 0.25f, env = fm_exp2f(-tsec / fall * 1.4427f), prev = 0.0f, lp = 0.0f, a = 1.0f;
+        int32_t y = y0 + 8 + (int32_t)l * (y1 - y0 - 16) / (int32_t)(nl - 1u), x, ox = 0, oy = 0, pass;
+        uint16_t c = mix565(col, K_BG, (float)l / (float)nl * 0.8f);
+        if (k->engine == E_VA) {         /* VA: the wave through a low-pass closing with the envelope */
+            float fc = 30.0f * fm_exp2f((float)P[SN_FILTER] / 127.0f * 9.0f) * fm_exp2f(env * (float)P[SN_INDEX] / 127.0f * 7.0f);
+            a = fm_clampf(fc / 5000.0f, 0.03f, 1.0f);   /* (a one-pole, by eye: the cycle drawn as if ~110 Hz) */
+        }
+        for (pass = 0; pass < 2; pass++)
+            for (x = 0; x <= 224; x += 2) {
+                float p = (float)x / 112.0f + ph, cc;
+                if (k->engine == E_FM) {
+                    float m = dsp_sin(p * ratio + fb * prev);
+                    prev = m;
+                    cc = dsp_sin(p + idx * (0.25f + 0.75f * env) * m);
+                } else {
+                    float w = (float)P[SN_RATIO] / 127.0f, f = p - fm_floorf(p), pw = w < 0.5f ? 0.5f : 0.5f - (w - 0.5f) * 0.84f;
+                    float saw = 2.0f * f - 1.0f, pul = f < pw ? 1.0f : -1.0f;
+                    cc = w < 0.5f ? saw * (1.0f - w * 2.0f) + pul * w * 2.0f : pul;
+                    lp += (cc - lp) * a;
+                    cc = lp;
+                }
+                if (pass == 1) {
+                    if (x)
+                        cv_line(ox, oy, 8 + x, y - (int32_t)(cc * 6.0f), c);
+                    ox = 8 + x;
+                    oy = y - (int32_t)(cc * 6.0f);
+                }
+            }
     }
 }
 
@@ -1319,11 +2206,13 @@ static void idm_edit_sound(int shape)
             cv_line(7 + (int32_t)i, 172 - scope[i - 1] / 5, 8 + (int32_t)i, 172 - scope[i] / 5, ROLE_COL_OF(set.sel));
     }
     for (i = 0; i < 4u; i++) {
-        names[i] = SND_NAME[o + i];
+        names[i] = SND_NAME[k->engine][o + i];
         v[i] = (float)k->snd[o + i] / 127.0f;
         ui_num((char *)vals[i], k->snd[o + i], 3);
     }
-    if (!shape) {                        /* the ratio as itself */
+    if (!shape && k->engine == E_WT)
+        sc_cpy(a, TABLE_NAME[k->snd[SN_RATIO] >> 4]);
+    if (!shape && k->engine == E_FM) {   /* the ratio as itself */
         float r = RATIO[k->snd[SN_RATIO] >> 3];
         int32_t w = (int32_t)r, f = (int32_t)((r - (float)w) * 100.0f + 0.5f);
         ui_num(a, w, 1);
@@ -1374,6 +2263,247 @@ static void idm_edit_track(void)
     idm_gauges(names, vals, v, col);
 }
 
+/* ---- EDIT 2: STEP+: each step's hits, chance, slide and lateness ---- */
+static void idm_edit_stepx(void)
+{
+    const track_t *k = &set.trk[set.sel];
+    const step_t *cs = &k->st[ui.cur];
+    uint16_t col = ROLE_COL_OF(set.sel), dim = mix565(col, K_BG, 0.6f);
+    uint32_t i, j;
+    char a[8], b[8], c[8], d[8];
+    const char *names[4] = {"RATCHET", "CHANCE", "SLIDE", "LATE"}, *vals[4] = {a, b, c, d};
+    float v[4];
+    for (i = 0; i < k->len; i++) {
+        const step_t *s = &k->st[i];
+        int32_t x = 8 + 14 * (int32_t)i, h;
+        uint16_t edge = i == ui.cur ? K_INK : K_FAINT, sc = s->on ? col : K_FAINT;
+        cv_rect(x, 40, 12, 1, edge);
+        cv_rect(x, 175, 12, 1, edge);
+        if (!s->on)
+            continue;
+        for (j = 0; j < s->rat; j++)     /* the hits, side by side, nudged by LATE */
+            cv_rect(x + 1 + (int32_t)s->late / 2 + (int32_t)(j * 10u / s->rat), 48, 10 / (int32_t)s->rat - 1 > 0 ? 10 / (int32_t)s->rat - 1 : 1, 22, sc);
+        h = (int32_t)s->chance * 70 / 100;   /* the chance: how full the column stands */
+        cv_rect(x + 3, 170 - h, 6, h, s->chance < 100u ? dim : col);
+        if (s->slide && i > 0u)          /* SLIDE: tied back to the step before */
+            cv_rect(x - 8, 82, 14, 2, col);
+    }
+    ui_num(a, cs->rat, 1);
+    ui_num(b, cs->chance, 3);
+    sc_cpy(c, cs->slide ? "ON" : "OFF");
+    ui_num(d, cs->late, 1);
+    v[0] = (float)(cs->rat - 1u) / 3.0f;
+    v[1] = (float)cs->chance / 100.0f;
+    v[2] = cs->slide ? 1.0f : 0.0f;
+    v[3] = (float)cs->late / 7.0f;
+    ui_text(8, 24, 1, ROLE_POLY[set.sel] ? "SLIDE: MONO TRACKS" : "SLIDE GLIDES IN, NO NEW ATTACK", K_DIM);
+    idm_gauges(names, vals, v, col);
+}
+
+/* ---- EDIT 5: MOTION: the LFO's shape drawn twice over, where it is now, what it moves ---- */
+static void idm_edit_motion(void)
+{
+    const track_t *k = &set.trk[set.sel];
+    uint16_t col = ROLE_COL_OF(set.sel);
+    int32_t x, ox = 0, oy = 0;
+    float dep = (float)k->ldepth / 63.0f;
+    char a[8], b[8], c[8];
+    const char *names[4] = {"SHAPE", "RATE", "DEPTH", "TARGET"}, *vals[4] = {a, b, c, LTARGET_NAME[k->ltarget]};
+    float v[4];
+    cv_rect(8, 100, 224, 1, K_FAINT);
+    for (x = 0; x <= 224; x += 2) {      /* (the random shapes: a fixed pattern of steps, for the look) */
+        float ph = (float)x / 112.0f, f = ph - fm_floorf(ph), ra, rb, y;
+        uint32_t cyc = (uint32_t)(ph * 4.0f);
+        ra = (float)(int32_t)(((cyc * 2654435761u) >> 8 & 255u)) / 128.0f - 1.0f;
+        rb = (float)(int32_t)((((cyc + 1u) * 2654435761u) >> 8 & 255u)) / 128.0f - 1.0f;
+        if (k->lshape == LS_SH || k->lshape == LS_DRIFT)
+            f = ph * 4.0f - (float)cyc;
+        y = lfo_shape(k->lshape, f, ra, rb) * dep;
+        if (x)
+            cv_line(8 + ox, oy, 8 + x, 100 - (int32_t)(y * 50.0f), col);
+        ox = x;
+        oy = 100 - (int32_t)(y * 50.0f);
+    }
+    {                                    /* now */
+        int32_t px = 8 + (int32_t)(trk_lfo[set.sel].ph * 112.0f);
+        ui_disc(px, 100 - (int32_t)(trk_lfo[set.sel].out * 50.0f), 3, K_INK);
+    }
+    ui_text(8, 164, 2, LTARGET_NAME[k->ltarget], K_INK);
+    sc_cpy(a, LSHAPE_NAME[k->lshape]);
+    if (k->lrate <= 5) {                 /* synced: bars, or a bar's fraction */
+        if (k->lrate <= 0) {
+            ui_num(b, 1 << -k->lrate, 1);
+            sc_cat(b, k->lrate == 0 ? " BAR" : " BARS");
+        } else {
+            sc_cpy(b, "1/");
+            ui_num(b + 2, 1 << k->lrate, 1);
+        }
+    } else {
+        int32_t hz10 = (int32_t)(LFO_HZ[k->lrate - 6] * 10.0f + 0.5f);
+        ui_num(b, hz10 / 10, 1);
+        if (hz10 < 100) {
+            sc_cat(b, ".");
+            ui_num(b + sc_len(b), hz10 % 10, 1);
+        }
+        sc_cat(b, "HZ");
+    }
+    ui_num(c, k->ldepth < 0 ? -k->ldepth : k->ldepth, 2);
+    if (k->ldepth < 0) {
+        char t[8];
+        sc_cpy(t, "-");
+        sc_cat(t, c);
+        sc_cpy(c, t);
+    }
+    v[0] = (float)k->lshape / (float)(NSHAPE - 1);
+    v[1] = (float)(k->lrate - LFO_RATE_MIN) / (float)(LFO_RATE_MAX - LFO_RATE_MIN);
+    v[2] = (float)(k->ldepth + 63) / 126.0f;
+    v[3] = (float)k->ltarget / (float)(NLTARGET - 1);
+    idm_gauges(names, vals, v, col);
+}
+
+/* ---- EDIT 6: VOICE: the engine; GLIDE as a curve; CRUSH as steps; MUTATE as where the steps have wandered ---- */
+static void idm_edit_voice(void)
+{
+    const track_t *k = &set.trk[set.sel];
+    uint16_t col = ROLE_COL_OF(set.sel), dim = mix565(col, K_BG, 0.6f);
+    uint32_t i;
+    int32_t x, ox = 0, oy = 0;
+    char b[8], c[8], d[8];
+    const char *names[4] = {"ENGINE", "GLIDE", "CRUSH", "MUTATE"}, *vals[4] = {ENGINE_NAME[k->engine], b, c, d};
+    float v[4];
+    ui_text(8, 28, 3, ENGINE_NAME[k->engine], K_INK);
+    ui_text(8 + ui_text_w(ENGINE_NAME[k->engine], 3) + 10, 36, 1,
+            k->engine == E_FM ? "TWO OPERATORS" : "SAW PULSE SUB LADDER", K_MID);
+    {                                    /* GLIDE: a slide from one note up to the next */
+        float g = 1.0f - fm_exp2f(-1.0f / (1.0f + (float)k->glide * 0.6f));
+        float y = 0.0f;
+        for (x = 0; x <= 100; x += 2) {
+            int32_t py;
+            y += (1.0f - y) * (g > 0.99f ? 1.0f : g) * 2.0f;
+            if (y > 1.0f)
+                y = 1.0f;
+            py = 106 - (int32_t)(y * 30.0f);
+            if (x)
+                cv_line(8 + ox, oy, 8 + x, py, col);
+            ox = x;
+            oy = py;
+        }
+    }
+    {                                    /* CRUSH: a sine, held and stepped as the crush would */
+        uint32_t hold = 1u + k->crush / 9u, qb = k->crush > 64u ? 12u - (k->crush - 64u) / 8u : 0u;
+        float held = 0.0f, q = qb ? (float)(1u << qb) / 256.0f : 0.0f;
+        for (x = 0; x <= 100; x++) {
+            float y = dsp_sin((float)x / 50.0f);
+            if ((uint32_t)x % (hold > 1u ? hold : 1u) == 0u)
+                held = q > 0.0f ? (float)(int32_t)(y * q + (y >= 0.0f ? 0.5f : -0.5f)) / q : y;
+            cv_rect(128 + x, 90 - (int32_t)(held * 16.0f), 1, 1, k->crush ? col : dim);
+        }
+    }
+    for (i = 0; i < k->len; i++) {       /* MUTATE: each step where it's written (dim) and where it is now */
+        const step_t *s = &k->st[i];
+        int32_t px = 8 + 14 * (int32_t)i + 6, yw, yn;
+        if (!s->on)
+            continue;
+        yw = 176 - (int32_t)s->deg * 3;
+        yn = 176 - clamp((int32_t)s->deg + mut[set.sel][i], 0, 13) * 3;
+        cv_rect(px - 4, yw, 9, 1, dim);
+        if (yn != yw)
+            cv_rect(px, yn < yw ? yn : yw, 1, (yn < yw ? yw - yn : yn - yw) + 1, dim);
+        ui_disc(px, yn, 2, col);
+    }
+    ui_num(b, k->glide, 3);
+    ui_num(c, k->crush, 3);
+    ui_num(d, k->mutate, 3);
+    v[0] = (float)k->engine;
+    v[1] = (float)k->glide / 127.0f;
+    v[2] = (float)k->crush / 127.0f;
+    v[3] = (float)k->mutate / 127.0f;
+    idm_gauges(names, vals, v, col);
+}
+
+/* ---- HOME 4: FX: the delay (its time, its feedback), SHATTER, the master filter ---- */
+static void idm_home_fx(void)
+{
+    char a[8], b[8], c[8], d[8];
+    const char *names[4] = {"DELAY", "FEEDBK", "SHATTER", "FILTER"}, *vals[4] = {a, b, c, d};
+    static const char *const DLY[4] = {"1/16", "1/8", "3/16", "1/4"};
+    float v[4], fb = (float)set.dfb / 127.0f * 0.85f;
+    uint32_t i;
+    for (i = 0; i < 9u; i++) {           /* the echoes: a 16th apart a step, fading by the feedback */
+        float g = fm_exp2f(fm_log2f(fb > 0.01f ? fb : 0.01f) * (float)i);
+        int32_t x = 10 + (int32_t)(i * set.dly) * 7, h = (int32_t)(g * 50.0f);
+        if (x > 232 || (i && h < 1))
+            break;
+        cv_rect(x, 80 - h, 4, h > 0 ? h : 1, i ? mix565(K_CYAN, K_BG, 0.12f * (float)i) : K_INK);
+    }
+    ui_text(10, 90, 1, "DELAY", K_DIM);
+    {                                    /* SHATTER: shards, more and smaller as it climbs; lit when it strikes */
+        uint32_t n = 2u + set.shatter / 10u, k;
+        uint16_t c0 = sh.on ? K_INK : mix565(K_PINK, K_BG, set.sh_on ? 0.3f : 0.7f);
+        for (k = 0; k < n && set.shatter; k++) {
+            uint32_t h = wt_hash(k * 977u + 5u);
+            int32_t w = (int32_t)(36u >> (k % 4u)) + 2, x = 10 + (int32_t)(h % 200u), y = 112 + (int32_t)(h >> 9 & 63u);
+            cv_rect(x, y, w, 2 + (int32_t)(h >> 20 & 3u), k % 3u ? c0 : K_PINK);
+        }
+        ui_text(10, 186, 1, set.sh_on ? "SHATTER ON" : "SHATTER OFF", set.sh_on ? K_PINK : K_DIM);
+        ui_text(10 + ui_text_w(set.sh_on ? "SHATTER ON" : "SHATTER OFF", 1) + 8, 186, 1, "THE FX BUTTON: TAP OR HOLD", K_DIM);
+    }
+    sc_cpy(a, DLY[set.dly - 1u]);
+    ui_num(b, set.dfb, 3);
+    ui_num(c, set.shatter, 3);
+    ui_num(d, set.cutoff, 3);
+    v[0] = (float)(set.dly - 1u) / 3.0f;
+    v[1] = (float)set.dfb / 127.0f;
+    v[2] = (float)set.shatter / 127.0f;
+    v[3] = (float)set.cutoff / 127.0f;
+    idm_gauges(names, vals, v, K_PINK);
+}
+
+/* ---- EDIT 5: EDGE: the wavetable's warp and its amount, MOVE (the envelope across the table), DRIVE ---- */
+static void idm_edit_edge(void)
+{
+    const track_t *k = &set.trk[set.sel];
+    uint16_t col = ROLE_COL_OF(set.sel), dim = mix565(col, K_BG, 0.65f);
+    int wt = k->engine == E_WT;
+    int32_t x, ox = 0, oy = 0;
+    char b[8], c[8], d[8];
+    const char *names[4] = {"WARP", "AMOUNT", "MOVE", "DRIVE"}, *vals[4] = {WARP_NAME[k->wtype], b, c, d};
+    float v[4], a = (float)k->wamt / 127.0f, dr = (float)k->drive * (float)k->drive / (127.0f * 127.0f) * 14.0f;
+    for (x = 0; x <= 224; x++) {         /* a cycle warped (a sine, or the table's frame), then driven */
+        float p = (float)(x % 112) / 112.0f, y;
+        if (wt) {
+            voice_t tmp;
+            tmp.table = (uint8_t)(k->snd[SN_RATIO] >> 4);
+            y = wt_read(&tmp, wt_warp(k->wtype, a, p), (float)k->snd[SN_INDEX] / 127.0f * 7.0f, 0);
+            if (k->wtype == W_FOLD && a > 0.0f)
+                y = dsp_sin(y * (0.25f + a * 1.6f));
+        } else
+            y = dsp_sin(p);
+        if (dr > 0.0f)
+            y = fm_tanhf(y * (1.0f + dr)) * (1.0f + dr * 0.08f) / (1.0f + dr * 0.25f) * 1.6f;
+        y = fm_clampf(y, -1.2f, 1.2f);
+        if (x)
+            cv_line(8 + ox, oy, 8 + x, 96 - (int32_t)(y * 44.0f), wt || x > 112 ? col : dim);
+        ox = x;
+        oy = 96 - (int32_t)(y * 44.0f);
+    }
+    cv_rect(8, 96, 224, 1, K_FAINT);
+    if (!wt)
+        ui_text(8, 156, 1, "WARP AND MOVE: THE WT ENGINE", K_DIM);
+    else {
+        ui_text(8, 150, 2, TABLE_NAME[k->snd[SN_RATIO] >> 4], K_INK);
+        ui_text(8, 172, 1, "MOVE: THE ENVELOPE ACROSS THE TABLE", K_DIM);
+    }
+    ui_num(b, k->wamt, 3);
+    ui_num(c, k->wmove, 3);
+    ui_num(d, k->drive, 3);
+    v[0] = (float)k->wtype / (float)(NWARP - 1);
+    v[1] = a;
+    v[2] = (float)k->wmove / 127.0f;
+    v[3] = (float)k->drive / 127.0f;
+    idm_gauges(names, vals, v, col);
+}
+
 static void idm_splash(uint32_t t)
 {
     float f = (float)t / (float)SPLASH_MS;
@@ -1395,12 +2525,14 @@ static void idm_screen(void)
     if (ui.ctx == CTX_HOME) {
         sc_cpy(t, IDM_ROLE);
         sc_cat(t, "  ");
-        sc_cat(t, ui.page[0] == HP_KEY ? "KEY" : ui.page[0] == HP_MIXER ? "MIXER" : kn);
+        sc_cat(t, ui.page[0] == HP_STRATA ? kn : HOME_PAGE[ui.page[0]]);
         idm_header(t, "", ui.page[0], NHOME);
         if (ui.page[0] == HP_STRATA)
             idm_home_strata();
         else if (ui.page[0] == HP_KEY)
             idm_home_key();
+        else if (ui.page[0] == HP_FX)
+            idm_home_fx();
         else
             idm_home_mixer();
     } else {
@@ -1412,6 +2544,14 @@ static void idm_screen(void)
             idm_edit_steps();
         else if (ui.page[1] == EP_TRACK)
             idm_edit_track();
+        else if (ui.page[1] == EP_STEPX)
+            idm_edit_stepx();
+        else if (ui.page[1] == EP_MOTION)
+            idm_edit_motion();
+        else if (ui.page[1] == EP_VOICE)
+            idm_edit_voice();
+        else if (ui.page[1] == EP_EDGE)
+            idm_edit_edge();
         else
             idm_edit_sound(ui.page[1] == EP_SHAPE);
     }
@@ -1450,7 +2590,7 @@ void app_frame(void)
     for (i = 0; i < NTRACK; i++)
         alive |= trk_glow[i] > 0.02f;
     if (now - ui.boot < SPLASH_MS + 100u || playing || alive || (ui.msg_until && now >= ui.msg_until)
-        || (ui.ctx == CTX_EDIT && ui.page[1] != EP_STEPS && ui.page[1] != EP_TRACK))
+        || (ui.ctx == CTX_EDIT && ui.page[1] != EP_STEPS && ui.page[1] != EP_STEPX && ui.page[1] != EP_TRACK))
         ui.redraw = 1;
     if (ui.msg_until && now >= ui.msg_until)
         ui.msg_until = 0;
@@ -1491,8 +2631,38 @@ int app_expect(const char *what, int *got)
         *got = s->on;
     else if (!strcmp(what, "deg"))
         *got = s->deg;
-    else if (!strcmp(what, "shape"))
-        *got = s->shape;
+    else if (!strcmp(what, "colour"))
+        *got = s->colour;
+    else if (!strcmp(what, "rat"))
+        *got = s->rat;
+    else if (!strcmp(what, "chance"))
+        *got = s->chance;
+    else if (!strcmp(what, "slide"))
+        *got = s->slide;
+    else if (!strcmp(what, "late"))
+        *got = s->late;
+    else if (!strcmp(what, "engine"))
+        *got = k->engine;
+    else if (!strcmp(what, "mutate"))
+        *got = k->mutate;
+    else if (!strcmp(what, "lshape"))
+        *got = k->lshape;
+    else if (!strcmp(what, "ltarget"))
+        *got = k->ltarget;
+    else if (!strcmp(what, "scene"))
+        *got = set.scene;
+    else if (!strcmp(what, "shatter"))
+        *got = set.shatter;
+    else if (!strcmp(what, "shon"))
+        *got = set.sh_on;
+    else if (!strncmp(what, "shin", 4))
+        *got = set.trk[atoi(what + 4) % NTRACK].shin;
+    else if (!strcmp(what, "dly"))
+        *got = set.dly;
+    else if (!strcmp(what, "wtype"))
+        *got = k->wtype;
+    else if (!strcmp(what, "drive"))
+        *got = k->drive;
     else if (!strcmp(what, "brush"))
         *got = k->brush;
     else if (!strcmp(what, "voicing"))
