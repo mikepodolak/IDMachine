@@ -42,9 +42,10 @@
 #include "idm_lfo.c"
 #include "idm_fx.c"
 #include "idm_clock.c"
+#include "voice.h"
 
 #define IDM_ROLE "SCAPE"
-#define IDM_VERSION "0.5.2 STRATA"
+#define IDM_VERSION "0.5.3 STRATA"
 #define NTRACK 8
 #define NSTEP 16
 
@@ -113,9 +114,7 @@ static const char *const VOICING_NAME[NVOICING] = {"CLOSE", "DROP", "SPREAD"};
 static const uint8_t RATE16[NRATE] = {1, 2, 4, 8, 16};    /* 16ths a step */
 static const char *const RATE_NAME[NRATE] = {"1/16", "1/8", "1/4", "1/2", "1/1"};
 
-enum { E_FM, E_VA, E_WT, NENGINE };
 static const char *const ENGINE_NAME[NENGINE] = {"FM", "VA", "WT"};
-enum { W_BEND, W_SYNC, W_MIRROR, W_FOLD, NWARP };
 static const char *const WARP_NAME[NWARP] = {"BEND", "SYNC", "MIRROR", "FOLD"};
 #define NTABLE 8
 static const char *const TABLE_NAME[NTABLE] = {"GLASS", "SHARD", "VOX", "SYNC", "FOLD", "DIGI", "FMX", "NOISE"};
@@ -576,23 +575,7 @@ static uint32_t smp;                     /* samples, always counting: when thing
 #define NVOICE 16
 static const float RATIO[16] = {0.25f, 0.5f, 1.0f, 1.5f, 2.0f, 2.5f, 3.0f, 3.5f,
                                 4.0f,  5.0f, 6.0f, 7.0f, 8.0f, 9.0f, 11.0f, 13.0f};
-#define HELD 0xFFFFFFFFu
-typedef struct {
-    float f, ft, kg;                     /* cycles a sample; gliding to ft by kg */
-    float p1, p2, p3, prev;              /* phases (turns); FM: carrier, modulator; VA: two oscillators, a sub */
-    float ratio, index, ienv, ki, fb;    /* FM; ienv also VA's filter envelope */
-    float y1, y2, y3, y4, cut, res, envamt, wave, det, gcut;   /* VA: the ladder; its cutoff and envelope */
-    float wpos, wmove, wamt, drive;      /* WT: the table's position, the envelope's reach over it, the warp; DRIVE */
-    float hpx, hpy;                      /* a DC blocker (a warp, a drive, a feedback can lean the wave off centre) */
-    float amp, sus, ka, kd, kr, gain, pl, pr;            /* the envelope; the voice's level and pan */
-    float last, dc;                      /* its last output; a stolen voice's, fading (no click) */
-    float held;                          /* CRUSH: the held sample */
-    svf_c_t fc;
-    svf_t sf;
-    uint32_t age, off;                   /* off: the sample it lets go (HELD: a key holds it) */
-    uint8_t on, stage, trk, key, engine, hold, holdc, qbits;   /* stage 0 attack, 1 decay, 2 release */
-    uint8_t table, wtype;
-} voice_t;
+#define HELD SV_HELD
 static voice_t vox[NVOICE];
 static uint32_t vox_age;
 static volatile float trk_glow[NTRACK];  /* each track's last note, falling: the screens see it */
@@ -605,6 +588,15 @@ static void voice_release(voice_t *v)
 {
     if (v->on && v->stage < 2u)
         v->stage = 2;
+}
+
+static void trk_release_at(uint32_t t, uint32_t at)   /* the track's notes let go at a sample (this block's or after) */
+{
+    uint32_t i;
+    for (i = 0; i < NVOICE; i++)
+        if (vox[i].on && vox[i].trk == t && !vox[i].key && vox[i].stage < 2u
+            && (vox[i].off == HELD || (int32_t)(vox[i].off - at) > 0))
+            vox[i].off = at;
 }
 
 static void trk_release(uint32_t t)      /* the track's notes let go */
@@ -625,7 +617,8 @@ static uint32_t rnd_u(void)
 }
 static float rnd_f(void) { return (float)(rnd_u() >> 8) * (1.0f / 16777216.0f); }   /* 0..1 */
 
-static voice_t *voice_on(uint32_t t, int32_t note, float vel, uint32_t len, uint32_t key, float cents)
+/* a note on: at (the sample it starts: this block or after), len (samples to its release; HELD: a key holds it) */
+static voice_t *voice_on(uint32_t t, int32_t note, float vel, uint32_t at, uint32_t len, uint32_t key, float cents)
 {
     const track_t *k = &set.trk[t];
     const uint8_t *P = k->snd;
@@ -648,10 +641,10 @@ static voice_t *voice_on(uint32_t t, int32_t note, float vel, uint32_t len, uint
     v->dc = v->on ? v->last : 0.0f;      /* (taken while sounding: where it was fades out, not jumps) */
     v->on = 0;
     v->engine = k->engine;
-    v->p1 = v->p2 = v->p3 = v->prev = 0.0f;
+    v->p1 = v->p2 = v->prev = 0.0f;
     v->y1 = v->y2 = v->y3 = v->y4 = 0.0f;
     v->hpx = v->hpy = 0.0f;
-    v->sf.ic1 = v->sf.ic2 = 0.0f;
+    v->ic1 = v->ic2 = 0.0f;
     if (k->engine != E_FM) {             /* VA, WT: drift, the analog's slop, a few cents each note */
         cents += (rnd_f() - 0.5f) * 8.0f;
         v->p1 = rnd_f();
@@ -671,7 +664,6 @@ static voice_t *voice_on(uint32_t t, int32_t note, float vel, uint32_t len, uint
     v->res = (float)P[SN_FEEDBK] / 127.0f * 0.98f;
     v->cut = 30.0f * fm_exp2f((float)P[SN_FILTER] / 127.0f * 9.0f) * fm_exp2f(((float)note - 60.0f) / 24.0f);
     v->det = ROLE_POLY[t] ? 1.0f + (ROLE_DETUNE[t] + 5.0f) * 0.000578f : 0.5f;   /* poly: a detuned pair; mono: a sub */
-    v->gcut = 0.0f;
     v->table = (uint8_t)(P[SN_RATIO] >> 4);
     v->wpos = (float)P[SN_INDEX] / 127.0f;
     v->wmove = (float)k->wmove / 127.0f * (0.5f + 0.5f * vel);
@@ -688,7 +680,8 @@ static voice_t *voice_on(uint32_t t, int32_t note, float vel, uint32_t len, uint
     v->sus = (float)P[SN_SUSTAIN] / 127.0f;
     if (k->engine == E_FM) {
         float cut = 70.0f * fm_exp2f((float)P[SN_FILTER] / 127.0f * 7.9f) * (0.8f + 0.4f * vel);
-        v->fc = svf_coef(svf_g(cut), 1.1f);
+        svf_c_t fc = svf_coef(svf_g(cut), 1.1f);
+        v->fa1 = fc.a1, v->fa2 = fc.a2, v->fa3 = fc.a3;
     }
     v->hold = (uint8_t)(1u + k->crush / 9u);                /* CRUSH: held 1..15 samples, then fewer bits */
     v->qbits = (uint8_t)(k->crush > 64u ? 12u - (k->crush - 64u) / 8u : 0u);
@@ -699,7 +692,8 @@ static voice_t *voice_on(uint32_t t, int32_t note, float vel, uint32_t len, uint
     v->pl = 1.0f - (pan > 0.0f ? pan : 0.0f) * 0.7f;
     v->pr = 1.0f + (pan < 0.0f ? pan : 0.0f) * 0.7f;
     v->trk = (uint8_t)t;
-    v->off = len == HELD ? HELD : smp + len;
+    v->off = len == HELD ? HELD : at + len;
+    v->start = (uint16_t)((int32_t)(at - smp) > 0 ? at - smp : 0u);
     v->key = (uint8_t)key;
     v->age = ++vox_age;
     v->on = 1;
@@ -711,25 +705,10 @@ static float snd_l[APP_BLOCK], snd_r[APP_BLOCK];   /* the dry mix being built; t
 static float shb_l[APP_BLOCK], shb_r[APP_BLOCK];   /* the tracks SHATTER takes, apart */
 static float trk_pitch[NTRACK], trk_cutmul[NTRACK], trk_timbre[NTRACK];   /* each track's LFO, this block */
 
-static float blep(float t, float dt)     /* the polyBLEP: a saw's step, smoothed */
-{
-    if (t < dt) {
-        t /= dt;
-        return t + t - t * t - 1.0f;
-    }
-    if (t > 1.0f - dt) {
-        t = (t - 1.0f) / dt;
-        return t * t + t + t + 1.0f;
-    }
-    return 0.0f;
-}
-
 /* The wavetables: eight of SCAPE's own, each eight frames to morph across, each frame a cycle of 256 drawn in the time
  * domain (a process: a formant sweep, random spikes, vowels, a synced saw, a fold, steps, FM, noisy spectra), then
  * band-limited by its own harmonics: 48 (to ~460 Hz) and 12 (above), so the high notes don't fold back as much. Made
  * at boot (a fraction of a second), kept in the pool. */
-#define WT_N 256
-#define WT_FRAMES 8
 static int16_t wt_tab[NTABLE][WT_FRAMES][2][WT_N] PLAT_POOL;
 static uint32_t wt_hash(uint32_t a) { a ^= a >> 16; a *= 0x7FEB352Du; a ^= a >> 15; a *= 0x846CA68Bu; return a ^ a >> 16; }
 static float wt_rnd(uint32_t a) { return (float)(wt_hash(a) >> 8) * (1.0f / 16777216.0f); }
@@ -862,151 +841,113 @@ static float wt_warp(uint32_t type, float a, float p)   /* WARP on the phase */
     }
 }
 
-static float wt_osc(voice_t *v, float f, float timbre)   /* WT: two reads (a detuned twin, or an octave down) */
-{
-    float fpos = fm_clampf(v->wpos + v->wmove * v->ienv + (timbre - 1.0f) * 0.5f, 0.0f, 1.0f) * (float)(WT_FRAMES - 1u);
-    uint32_t lv = f * 48.0f > 0.45f ? 1u : 0u;
-    float x, o2;
-    v->p1 += f;
-    if (v->p1 >= 1.0f)
-        v->p1 -= 1.0f;
-    v->p2 += f * v->det;
-    if (v->p2 >= 1.0f)
-        v->p2 -= 1.0f;
-    x = wt_read(v, wt_warp(v->wtype, v->wamt, v->p1), fpos, lv);
-    o2 = wt_read(v, wt_warp(v->wtype, v->wamt, v->p2), fpos, v->det > 0.9f ? lv : 0u);
-    x = (x + o2 * (v->det > 0.9f ? 1.0f : 0.6f)) * 0.5f;
-    if (v->wtype == W_FOLD && v->wamt > 0.0f)   /* FOLD: the output folded */
-        x = dsp_sin(x * (0.25f + v->wamt * 1.6f));
-    return x;
-}
 
 /* the CPU page (HOME 5): each block's time, by who spent it, in % of the block's budget (5.8 ms); averaged and the
  * worst lately; the blocks that ran over; the voices; the samples the output had to clip */
 #define CPU_BUDGET ((float)APP_BLOCK / 44100.0f * 1e6f * (float)PLAT_TICKS_PER_US)
-static uint32_t cpu_t[NTRACK], cpu_fx, cpu_sh;
+static uint32_t cpu_t[NTRACK], cpu_t2[NTRACK], cpu_fx, cpu_sh;
 static float cpu_avg_t[NTRACK], cpu_avg_fx, cpu_avg_sh, cpu_avg, cpu_peak, cpu_peak_t[NTRACK];
-static uint32_t cpu_peak_at, cpu_over, cpu_clip, cpu_blocks;
+static uint32_t cpu_peak_at, cpu_over, cpu_clip, cpu_blocks, cpu_shed;
 static uint8_t cpu_vox, cpu_vox_peak;
 
-static void voices_render(uint32_t at, uint32_t n)   /* audio interrupt: every voice, samples at .. at+n-1 */
+/* the voices, a block: each voice's ctx worked out here, then the voices split between the two cores by what they
+ * cost (FM 1, VA 2, WT 3), each core into its own buffers; the second core's added in after */
+static float c2_snd[2][APP_BLOCK], c2_shb[2][APP_BLOCK], c2_fd[APP_BLOCK], c2_fr[APP_BLOCK];
+static float sv_tmp[2][APP_BLOCK];
+static sv_ctx_t sv_ctx[NVOICE];
+static uint8_t c2_list[NVOICE], c2_n;
+static uint32_t c2_ticks[NTRACK];
+static uint8_t two_cores;
+
+static void c2_job(uint32_t arg)         /* the second core: its share of the voices */
 {
-    uint32_t i, j;
+    uint32_t j;
+    (void)arg;
+    for (j = 0; j < c2_n; j++) {
+        voice_t *v = &vox[c2_list[j]];
+        uint32_t t0 = plat_ticks24();
+        PLAT_FAR(sv_render)(v, &sv_ctx[c2_list[j]]);
+        c2_ticks[v->trk] += plat_ticks24() - t0;
+    }
+}
+
+static void voices_render(uint32_t n)    /* audio interrupt: every voice, the whole block */
+{
+    static const uint8_t COST[NENGINE] = {1, 2, 3};
+    uint32_t i, j, load[2] = {0, 0}, on2;
+    uint8_t mine[NVOICE], nm = 0;
+    c2_n = 0;
+    for (i = 0; i < n; i++)
+        c2_snd[0][i] = c2_snd[1][i] = c2_shb[0][i] = c2_shb[1][i] = c2_fd[i] = c2_fr[i] = 0.0f;
     for (j = 0; j < NVOICE; j++) {
         voice_t *v = &vox[j];
-        uint32_t t, t0 = plat_ticks24();
-        float send, sd, sr, pm, q = 0.0f, *ol, *or_;
+        sv_ctx_t *c = &sv_ctx[j];
+        uint32_t t, core;
+        float send;
+        int32_t d;
         if (!v->on)
             continue;
         t = v->trk;
-        ol = set.trk[t].shin ? shb_l : snd_l;
-        or_ = set.trk[t].shin ? shb_r : snd_r;
+        core = two_cores && load[1] < load[0] ? 1u : 0u;
+        load[core] += COST[v->engine];
         send = (float)set.trk[t].send / 127.0f;
-        sd = send * 0.45f;
-        sr = send * 0.6f;
-        pm = trk_pitch[t];
-        if (v->qbits)
-            q = (float)(1u << v->qbits);
+        c->sd = send * 0.45f;
+        c->sr = send * 0.6f;
+        if (send > 0.0f)
+            fx_sent = 1;
+        c->pm = trk_pitch[t];
+        c->timbre = trk_timbre[t];
+        c->n = n;
+        d = v->off == HELD || v->stage == 2u ? (int32_t)n : (int32_t)(v->off - smp);
+        c->rel = (uint32_t)(d < 0 ? 0 : d > (int32_t)n ? (int32_t)n : d);
+        c->wt = &wt_tab[v->table][0][0][0];
+        c->tmp = sv_tmp[core];
         if (v->engine != E_FM) {         /* the cutoff, a block's worth at once (the envelope moves slowly enough) */
             float fc = v->cut * fm_exp2f(v->ienv * v->envamt) * trk_cutmul[t];
             if (fc > 16000.0f)
                 fc = 16000.0f;
-            v->gcut = 1.0f - fm_exp2f(-6.2832f * fc / SR * 1.4427f);
+            c->gcut = 1.0f - fm_exp2f(-6.2832f * fc / SR * 1.4427f);
         }
-        for (i = at; i < at + n; i++) {
-            float y, f;
-            v->f += (v->ft - v->f) * v->kg;
-            f = v->f * pm;
-            if (v->engine == E_FM) {
-                float m, c;
-                m = dsp_sin(v->p2 + v->fb * v->prev);
-                v->prev = m;
-                c = dsp_sin(v->p1 + v->index * trk_timbre[t] * (0.25f + 0.75f * v->ienv) * m);
-                v->p2 += f * v->ratio;
-                v->p1 += f;
-                if (v->p2 >= 64.0f)      /* (phases kept small: float precision) */
-                    v->p2 -= 64.0f;
-                if (v->p1 >= 64.0f)
-                    v->p1 -= 64.0f;
-                y = svf_tick(&v->sf, c, &v->fc).lp;
-            } else {
-                float x;
-                if (v->engine == E_WT)
-                    x = wt_osc(v, f, trk_timbre[t]);
-                else {
-                float w = v->wave, saw, pul, o2, pw;
-                v->p1 += f;
-                if (v->p1 >= 1.0f)
-                    v->p1 -= 1.0f;
-                saw = 2.0f * v->p1 - 1.0f - blep(v->p1, f);
-                pw = w < 0.5f ? 0.5f : 0.5f - (w - 0.5f) * 0.84f;
-                pw = fm_clampf(pw + (trk_timbre[t] - 1.0f) * 0.3f, 0.06f, 0.94f);
-                {
-                    float p = v->p1 + pw, s2;
-                    if (p >= 1.0f)
-                        p -= 1.0f;
-                    s2 = 2.0f * p - 1.0f - blep(p, f);
-                    pul = saw - s2;
-                }
-                x = w < 0.5f ? saw * (1.0f - w * 2.0f) + pul * w * 2.0f : pul;
-                v->p2 += f * v->det;     /* the second: a detuned twin (poly) or a square an octave down (mono) */
-                if (v->p2 >= 1.0f)
-                    v->p2 -= 1.0f;
-                if (v->det > 0.9f)
-                    o2 = 2.0f * v->p2 - 1.0f - blep(v->p2, f * v->det);
-                else
-                    o2 = v->p2 < 0.5f ? 0.6f : -0.6f;
-                x = (x + o2) * 0.5f;
-                }
-                x = fm_tanhf(x * 1.4f - v->res * 4.0f * v->y4);   /* the ladder: four poles, driven */
-                v->y1 += v->gcut * (x - v->y1);
-                v->y2 += v->gcut * (v->y1 - v->y2);
-                v->y3 += v->gcut * (v->y2 - v->y3);
-                v->y4 += v->gcut * (v->y3 - v->y4);
-                y = v->y4 * (1.0f + v->res * 1.2f);
-            }
-            {                            /* (the DC blocker: 20 Hz) */
-                float hp = y - v->hpx + 0.9972f * v->hpy;
-                v->hpx = y;
-                v->hpy = hp;
-                y = hp;
-            }
-            if (v->drive > 0.0f)         /* DRIVE: into a hard knee, the level kept */
-                y = fm_tanhf(y * (1.0f + v->drive)) * (1.0f + v->drive * 0.08f) / (1.0f + v->drive * 0.25f) * 1.6f;
-            v->ienv *= v->ki;
-            if (v->stage == 0u) {
-                v->amp += (1.05f - v->amp) * v->ka;
-                if (v->amp >= 1.0f) {
-                    v->amp = 1.0f;
-                    v->stage = 1;
-                }
-            } else if (v->stage == 1u)
-                v->amp = v->sus + (v->amp - v->sus) * v->kd;
-            else
-                v->amp *= v->kr;
-            y *= v->amp * v->gain;
-            if (v->hold > 1u || q > 0.0f) {   /* CRUSH */
-                if (v->holdc == 0u) {
-                    v->held = q > 0.0f ? (float)(int32_t)(y * q * 4.0f) / (q * 4.0f) : y;
-                }
-                if (++v->holdc >= v->hold)
-                    v->holdc = 0;
-                y = v->held;
-            }
-            y += v->dc;
-            v->dc *= 0.985f;
-            v->last = y;
-            ol[i] += y * v->pl;
-            or_[i] += y * v->pr;
-            fx_snd_d[i] += y * sd;
-            fx_snd_r[i] += y * sr;
+        if (core) {
+            c->ol = set.trk[t].shin ? c2_shb[0] : c2_snd[0];
+            c->or_ = set.trk[t].shin ? c2_shb[1] : c2_snd[1];
+            c->fd = c2_fd;
+            c->fr = c2_fr;
+            c2_list[c2_n++] = (uint8_t)j;
+        } else {
+            c->ol = set.trk[t].shin ? shb_l : snd_l;
+            c->or_ = set.trk[t].shin ? shb_r : snd_r;
+            c->fd = fx_snd_d;
+            c->fr = fx_snd_r;
+            mine[nm++] = (uint8_t)j;
         }
-        cpu_t[t] += plat_ticks24() - t0;
-        if (v->stage == 2u && v->amp < 0.0005f)
-            v->on = 0;
-        if (send > 0.0f)
-            fx_sent = 1;
     }
+    for (j = 0; j < NTRACK; j++)
+        c2_ticks[j] = 0;
+    on2 = c2_n && plat_cpu2_on() && plat_cpu2_run(c2_job, 0);
+    for (j = 0; j < nm; j++) {
+        voice_t *v = &vox[mine[j]];
+        uint32_t t0 = plat_ticks24();
+        PLAT_FAR(sv_render)(v, &sv_ctx[mine[j]]);
+        cpu_t[v->trk] += plat_ticks24() - t0;
+    }
+    if (c2_n && (!on2 || plat_cpu2_wait() != 0)) {   /* it didn't take it, or dropped it: here, then */
+        for (j = 0; j < c2_n; j++)
+            sv_ctx[c2_list[j]].tmp = sv_tmp[0];
+        c2_job(0);
+        two_cores = 0;
+    }
+    for (j = 0; j < NTRACK; j++)         /* (the CPU page: the second core's share, on its own clock) */
+        cpu_t2[j] += c2_ticks[j];
+    if (c2_n)
+        for (i = 0; i < n; i++) {
+            snd_l[i] += c2_snd[0][i];
+            snd_r[i] += c2_snd[1][i];
+            shb_l[i] += c2_shb[0][i];
+            shb_r[i] += c2_shb[1][i];
+            fx_snd_d[i] += c2_fd[i];
+            fx_snd_r[i] += c2_fr[i];
+        }
 }
 
 /* ---------------------------------------------------------------- the clock --- */
@@ -1050,15 +991,15 @@ static void ev_fire(const ev_t *e)       /* a note now; a mono track's SLIDE gli
                 if (v->on && v->trk == t && v->stage < 2u && !v->key) {
                     v->ft = dsp_note_f((float)e->note) / SR;
                     v->kg = 1.0f - dsp_fall(0.002f + (float)set.trk[t].glide * (float)set.trk[t].glide * 0.000025f);
-                    v->off = smp + e->len;
+                    v->off = e->at + e->len;
                     trk_glow[t] = 1.0f;
                     return;
                 }
             }
         }
-        trk_release(t);
+        trk_release_at(t, e->at);
     }
-    voice_on(t, e->note, e->vel, e->len, 0, 0.0f);
+    voice_on(t, e->note, e->vel, e->at, e->len, 0, 0.0f);
 }
 
 /* a step comes round: its chance, where MUTATE has taken it, the LFO's NOTES; its chord; its hits */
@@ -1243,7 +1184,7 @@ static volatile float out_level;
 
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
-    uint32_t i, at = 0, cpu0 = plat_ticks24(), tx;
+    uint32_t i, cpu0 = plat_ticks24(), tx;
     float gain = (float)master_q12 / 4096.0f * 8300000.0f, g = 0.0f, pk = 0.0f;
     int filt = set.cutoff < 127u;
     fx_par_t fp;
@@ -1253,12 +1194,13 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         snd_l[i] = snd_r[i] = shb_l[i] = shb_r[i] = fx_snd_d[i] = fx_snd_r[i] = 0.0f;
     fx_sent = 0;
     trk_lfos(n);
-    while (at < n) {                     /* render to the next thing due (a 16th, a note, a release), do it, go on */
-        float spb = SR * 15.0f / idm_bpm();
-        uint32_t m = n - at, j;
-        if (playing) {
+    {                                    /* the block's timeline: its 16ths (each sets what's due), then what's due */
+        uint32_t blk = smp, j, k;
+        float spb = SR * 15.0f / idm_bpm(), pos = 0.0f;
+        while (playing) {                /* the 16ths that fall in this block, each at its sample */
             float to = spb - s16_acc;
             if (to <= 0.0f) {
+                smp = blk + (uint32_t)pos;
                 idm_tick();
                 s16++;
                 s16_acc -= spb;
@@ -1266,41 +1208,37 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
                     s16_acc = 0.0f;
                 continue;
             }
-            if ((float)m > to)
-                m = (uint32_t)to + 1u;
-        }
-        for (j = 0; j < ev_n;) {         /* notes due now */
-            int32_t d = (int32_t)(evq[j].at - smp);
-            if (d <= 0) {
-                ev_t e = evq[j];
-                evq[j] = evq[--ev_n];
-                ev_fire(&e);
-                continue;
+            if (pos + to >= (float)n) {
+                s16_acc += (float)n - pos;
+                break;
             }
-            if ((uint32_t)d < m)
-                m = (uint32_t)d;
-            j++;
+            pos += to;
+            s16_acc += to;
         }
-        for (j = 0; j < NVOICE; j++) {   /* gates due now */
-            voice_t *v = &vox[j];
-            int32_t d;
-            if (!v->on || v->stage == 2u || v->off == HELD)
-                continue;
-            d = (int32_t)(v->off - smp);
-            if (d <= 0)
-                voice_release(v);
-            else if ((uint32_t)d < m)
-                m = (uint32_t)d;
+        smp = blk;
+        for (;;) {                       /* the notes due in this block, in time order */
+            int32_t best = -1;
+            uint32_t bat = 0;
+            for (j = 0; j < ev_n; j++) {
+                int32_t d = (int32_t)(evq[j].at - (blk + n));
+                if (d < 0 && (best < 0 || (int32_t)(evq[j].at - bat) < 0)) {
+                    best = (int32_t)j;
+                    bat = evq[j].at;
+                }
+            }
+            if (best < 0)
+                break;
+            {
+                ev_t e = evq[best];
+                evq[best] = evq[--ev_n];
+                if ((int32_t)(e.at - blk) < 0)
+                    e.at = blk;
+                ev_fire(&e);
+            }
         }
-        if (m > n - at)
-            m = n - at;
-        if (m == 0u)
-            m = 1;
-        voices_render(at, m);
-        if (playing)
-            s16_acc += (float)m;
-        smp += m;
-        at += m;
+        (void)k;
+        voices_render(n);
+        smp = blk + n;
     }
     idm_place();
     {
@@ -1360,15 +1298,35 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         cpu_avg_sh += ((float)cpu_sh / CPU_BUDGET * 100.0f - cpu_avg_sh) * 0.02f;
         if (tot > 100.0f)
             cpu_over++;
+        if (tot > 92.0f) {               /* near the edge: the quietest tail (else, over it, the quietest note) goes, fast */
+            int32_t pick = -1;
+            float best = 1e9f;
+            for (t = 0; t < NVOICE; t++) {
+                voice_t *v = &vox[t];
+                float sc;
+                if (!v->on || v->key || (v->stage < 2u && tot < 100.0f))
+                    continue;
+                sc = v->amp * v->gain + (v->stage < 2u ? 1.0f : 0.0f);
+                if (sc < best) {
+                    best = sc;
+                    pick = (int32_t)t;
+                }
+            }
+            if (pick >= 0) {
+                vox[pick].stage = 2;
+                vox[pick].kr = 0.995f;   /* (~5 ms) */
+                cpu_shed++;
+            }
+        }
         if (tot > cpu_peak || now - cpu_peak_at > 4000u) {   /* the worst lately, its shares kept */
             cpu_peak = tot;
             cpu_peak_at = now;
             for (t = 0; t < NTRACK; t++)
-                cpu_peak_t[t] = (float)cpu_t[t] / CPU_BUDGET * 100.0f;
+                cpu_peak_t[t] = (float)(cpu_t[t] + cpu_t2[t]) / CPU_BUDGET * 100.0f;
         }
         for (t = 0; t < NTRACK; t++) {
-            cpu_avg_t[t] += ((float)cpu_t[t] / CPU_BUDGET * 100.0f - cpu_avg_t[t]) * 0.02f;
-            cpu_t[t] = 0;
+            cpu_avg_t[t] += ((float)(cpu_t[t] + cpu_t2[t]) / CPU_BUDGET * 100.0f - cpu_avg_t[t]) * 0.02f;
+            cpu_t[t] = cpu_t2[t] = 0;
         }
         cpu_fx = cpu_sh = 0;
         cpu_blocks++;
@@ -1395,6 +1353,7 @@ void app_init(void)
     for (t = 0; t < NTRACK; t++)
         trk_pitch[t] = trk_cutmul[t] = trk_timbre[t] = 1.0f;
     wt_init();
+    two_cores = plat_cpu2_set(1) == 0;   /* the second core: half the voices (else one core does it all) */
 }
 
 static void idm_play_from_top(void)
@@ -1499,7 +1458,7 @@ static void idm_chord_key(uint32_t k, int w, uint32_t vel)
         if (vox[i].on && vox[i].trk == t && (!ROLE_POLY[t] || vox[i].key))
             voice_release(&vox[i]);
     for (i = 0; i < n; i++)
-        voice_on(t, notes[i], 0.35f + 0.65f * (float)vel / 127.0f, HELD, k + 1u,
+        voice_on(t, notes[i], 0.35f + 0.65f * (float)vel / 127.0f, smp, HELD, k + 1u,
                  n > 1u ? ROLE_DETUNE[t] * ((float)i - 0.5f * (float)(n - 1u)) / (float)n * 2.0f : 0.0f);
     trk_last_deg[t] = (int8_t)w;
     ui.chord_key = (uint8_t)(w + 1);
@@ -1549,7 +1508,7 @@ static void idm_knob(uint32_t i, int32_t e)   /* K1..K4: whatever the page shows
             set.trk[t].level = bump(set.trk[t].level, e * 4, 0, 127);
         } else if (ui.page[CTX_HOME] == HP_CPU) {   /* K1: the counts back to 0 */
             if (i == 0u)
-                cpu_over = cpu_clip = 0, cpu_vox_peak = 0, cpu_peak = 0.0f;
+                cpu_over = cpu_clip = cpu_shed = 0, cpu_vox_peak = 0, cpu_peak = 0.0f;
         } else if (ui.page[CTX_HOME] == HP_FX) {   /* DELAY FEEDBK SHATTER FILTER */
             if (i == 0u)
                 set.dly = bump(set.dly, one, 1, 4);
@@ -2590,7 +2549,11 @@ static void idm_home_cpu(void)
     ui_text(128, 206, 1, "CLIPPED", K_DIM);
     ui_num(t, (int32_t)cpu_clip, 1);
     ui_text(180, 206, 1, t, cpu_clip ? K_AMBER : K_MID);
-    ui_text(8, 224, 1, "K1: COUNTS TO ZERO", K_DIM);
+    ui_text(8, 224, 1, "SHED", K_DIM);
+    ui_num(t, (int32_t)cpu_shed, 1);
+    ui_text(40, 224, 1, t, cpu_shed ? K_AMBER : K_MID);
+    ui_text(128, 224, 1, two_cores ? "2 CORES" : "1 CORE", two_cores ? K_MID : K_AMBER);
+    ui_text_r(234, 224, 1, "K1: ZERO", K_DIM);
 }
 
 static void idm_splash(uint32_t t)
