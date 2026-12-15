@@ -140,7 +140,8 @@ typedef struct {
     uint8_t len, rate, oct, level, mute, send, brush, engine;   /* brush: the COLOUR the keys play and write */
     uint8_t glide, crush, mutate, lshape;
     int8_t lrate, ldepth;
-    uint8_t ltarget, wtype, wamt, wmove, drive, rsv[3];   /* EDGE: the warp, its amount; MOVE: the envelope to
+    uint8_t ltarget, wtype, wamt, wmove, drive, shin, rsv[2];   /* shin: SHATTER takes this track (the mixer's black keys) */
+    /* EDGE: the warp, its amount; MOVE: the envelope to
                                           * the table's position; DRIVE */
     uint8_t snd[NSND];
 } track_t;
@@ -167,7 +168,7 @@ static int idm_settings_ok(void)
             || k->brush >= NCOLOUR || k->engine >= NENGINE || k->glide > 127u || k->crush > 127u || k->mutate > 127u
             || k->lshape >= NSHAPE || k->lrate < LFO_RATE_MIN || k->lrate > LFO_RATE_MAX || k->ldepth < -63
             || k->ldepth > 63 || k->ltarget >= NLTARGET || k->wtype >= NWARP || k->wamt > 127u || k->wmove > 127u
-            || k->drive > 127u)
+            || k->drive > 127u || k->shin > 1u)
             return 0;
         for (i = 0; i < NSND; i++)
             if (k->snd[i] > 127u)
@@ -300,7 +301,7 @@ static void scene_clear(void)
     for (t = 0; t < NTRACK; t++) {
         track_t *k = &set.trk[t];
         k->len = 16, k->rate = 0, k->oct = 4, k->level = 90, k->send = 30;
-        k->lrate = 2, k->ltarget = LT_FILTER;
+        k->lrate = 2, k->ltarget = LT_FILTER, k->shin = 1;
         for (i = 0; i < NSTEP; i++) {
             step_t *s = &k->st[i];
             s->gate = 1, s->vel = 100, s->rat = 1, s->chance = 100;
@@ -707,6 +708,7 @@ static voice_t *voice_on(uint32_t t, int32_t note, float vel, uint32_t len, uint
 }
 
 static float snd_l[APP_BLOCK], snd_r[APP_BLOCK];   /* the dry mix being built; the sends go to fx_snd_* */
+static float shb_l[APP_BLOCK], shb_r[APP_BLOCK];   /* the tracks SHATTER takes, apart */
 static float trk_pitch[NTRACK], trk_cutmul[NTRACK], trk_timbre[NTRACK];   /* each track's LFO, this block */
 
 static float blep(float t, float dt)     /* the polyBLEP: a saw's step, smoothed */
@@ -885,10 +887,12 @@ static void voices_render(uint32_t at, uint32_t n)   /* audio interrupt: every v
     for (j = 0; j < NVOICE; j++) {
         voice_t *v = &vox[j];
         uint32_t t;
-        float send, sd, sr, pm, q = 0.0f;
+        float send, sd, sr, pm, q = 0.0f, *ol, *or_;
         if (!v->on)
             continue;
         t = v->trk;
+        ol = set.trk[t].shin ? shb_l : snd_l;
+        or_ = set.trk[t].shin ? shb_r : snd_r;
         send = (float)set.trk[t].send / 127.0f;
         sd = send * 0.45f;
         sr = send * 0.6f;
@@ -984,8 +988,8 @@ static void voices_render(uint32_t at, uint32_t n)   /* audio interrupt: every v
             y += v->dc;
             v->dc *= 0.985f;
             v->last = y;
-            snd_l[i] += y * v->pl;
-            snd_r[i] += y * v->pr;
+            ol[i] += y * v->pl;
+            or_[i] += y * v->pr;
             fx_snd_d[i] += y * sd;
             fx_snd_r[i] += y * sr;
         }
@@ -1157,7 +1161,8 @@ static void trk_lfos(uint32_t n)         /* each track's LFO on a block, and wha
 
 /* ---------------------------------------------------------------- SHATTER --- */
 /* The whole sound, kept a third of a second back; now and then (SHATTER: how often, how far) a 16th or an 8th of it
- * grabbed and repeated (while it's on: the FX button; off in every scene to start): plainly, each repeat half the last (down to a 64th: it shatters), an octave down, or
+ * grabbed and repeated (while it's on: the FX button; off in every scene to start; only the tracks it takes: the
+ * mixer's black keys, all of them to start): plainly, each repeat half the last (down to a 64th: it shatters), an octave down, or
  * backwards; for an 8th or a quarter note, then the sound comes back. */
 #define SH_N 16384u
 static int16_t sh_buf[2][SH_N] PLAT_POOL;
@@ -1236,7 +1241,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     if (n > APP_BLOCK)
         n = APP_BLOCK;
     for (i = 0; i < n; i++)
-        snd_l[i] = snd_r[i] = fx_snd_d[i] = fx_snd_r[i] = 0.0f;
+        snd_l[i] = snd_r[i] = shb_l[i] = shb_r[i] = fx_snd_d[i] = fx_snd_r[i] = 0.0f;
     fx_sent = 0;
     trk_lfos(n);
     while (at < n) {                     /* render to the next thing due (a 16th, a note, a release), do it, go on */
@@ -1303,7 +1308,11 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
             fp.dly_frames = (float)(FX_DLY_MAX - 4u);
         fx_render(snd_l, snd_r, n, &fp, fx_sent);
     }
-    shatter_run(snd_l, snd_r, n);
+    shatter_run(shb_l, shb_r, n);        /* (the tracks it takes; the delay and reverb ring on through it) */
+    for (i = 0; i < n; i++) {
+        snd_l[i] += shb_l[i];
+        snd_r[i] += shb_r[i];
+    }
     if (filt)                            /* FILTER: the master low-pass, 120 Hz .. open */
         g = svf_g(120.0f * fm_exp2f((float)set.cutoff / 127.0f * 7.4f));
     for (i = 0; i < n; i++) {
@@ -1638,8 +1647,19 @@ static void idm_input(void)
             idm_key_up(k);
             continue;
         }
-        if (!(keys & bit) || (ui.keys & bit) || w < 0)
+        if (!(keys & bit) || (ui.keys & bit))
             continue;
+        if (w < 0) {                     /* black keys: on the mixer, which tracks SHATTER takes */
+            static const uint8_t BK[11] = PLAT_BLACK_KEYS;
+            uint32_t b;
+            for (b = 0; b < NTRACK; b++)
+                if (BK[b] == k && ui.ctx == CTX_HOME && ui.page[CTX_HOME] == HP_MIXER) {
+                    set.trk[b].shin ^= 1u;
+                    set_dirty = 1;
+                    ui.redraw = 1;
+                }
+            continue;
+        }
         if (ui.ctx == CTX_HOME && ui.page[CTX_HOME] == HP_MIXER) {   /* the mixer: white keys mute tracks */
             if (w < NTRACK) {
                 set.trk[w].mute ^= 1u;
@@ -2030,6 +2050,8 @@ static void idm_home_mixer(void)
             int on = (int32_t)d * 8 < (int32_t)k->level;
             ui_disc(x, 186 - 8 * (int32_t)d, 2, on ? (k->mute ? K_DIM : col) : K_FAINT);
         }
+        if (k->shin)                     /* SHATTER takes it: a shard over the column */
+            cv_rect(x - 5, 58, 10, 2, set.sh_on ? K_PINK : mix565(K_PINK, K_BG, 0.6f));
         if (k->mute)
             ui_text_c(x, 194, 1, "M", K_RED);
         else if (trk_glow[i] > 0.3f)
@@ -2038,7 +2060,7 @@ static void idm_home_mixer(void)
         ui_text_c(x, 206, 1, v, lit ? K_AMBER : K_MID);
     }
     ui_brackets(2 + 120 * (int32_t)bank, 22, 116, 194, 6, K_CYAN_DIM);
-    ui_text(6, 224, 1, "WHITE KEYS MUTE  K1-K4 LEVELS", K_DIM);
+    ui_text(6, 224, 1, "WHITE: MUTE  BLACK: SHATTER", K_DIM);
 }
 
 /* ---- EDIT 1: the steps: a column a step, its chord's notes as bars at their heights ---- */
@@ -2633,6 +2655,8 @@ int app_expect(const char *what, int *got)
         *got = set.shatter;
     else if (!strcmp(what, "shon"))
         *got = set.sh_on;
+    else if (!strncmp(what, "shin", 4))
+        *got = set.trk[atoi(what + 4) % NTRACK].shin;
     else if (!strcmp(what, "dly"))
         *got = set.dly;
     else if (!strcmp(what, "wtype"))

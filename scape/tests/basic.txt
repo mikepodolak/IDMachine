@@ -50,8 +50,20 @@ key w0 up
 wait 30
 expect mute0 1
 spin K1 -2
+# black keys: which tracks SHATTER takes (all, to start)
+expect shin0 1
+key b0 down 100
+wait 30
+key b0 up
+wait 30
+expect shin0 0
 wait 300
 shot mixer.png
+key b0 down 100
+wait 30
+key b0 up
+wait 30
+expect shin0 1
 key w0 down 100
 wait 30
 key w0 up
