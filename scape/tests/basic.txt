@@ -6,7 +6,7 @@ wait 600
 shot splash.png
 wait 1600
 shot home.png
-expect scene 0
+expect scene 1
 expect key 4
 expect scale 3
 expect sel 5
@@ -90,11 +90,6 @@ wait 600
 release FX
 wait 20
 expect shon 0
-# HOME 5: CPU
-spin SELECT 1
-expect page 4
-wait 1500
-shot cpu.png
 spin SELECT 1
 expect page 0
 # EDIT 1: the steps of T4 CHORD: K1 the step, K2 the colour, K3 the voicing, K4 the length
@@ -186,19 +181,87 @@ spin K3 1
 expect oct 5
 wait 100
 shot track.png
-# the scenes: PRESET
-tap HOME
+# PRESET: a sound for the track (T4 CHORD), family by family; its steps stay
 spin PRESET 1
+expect preset 6
+expect engine 0
+expect len 8
+spin PRESET 3
+expect preset 9
+expect engine 1
+wait 200
+shot preset.png
+# GLO: DEMOS (K1 one, key 1 LOAD, twice) and CPU
+tap GLO
+expect ctx 2
+expect page 0
+spin K1 1
+key w0 down 100
+wait 30
+key w0 up
+wait 30
 expect scene 1
+key w0 down 100
+wait 30
+key w0 up
+wait 30
+expect scene 2
 expect key 9
 expect bpm 104
-wait 2000
-shot broken.png
-spin PRESET 1
-expect scene 2
+wait 300
+shot demos.png
+spin K1 1
+key w0 down 100
+wait 30
+key w0 up
+wait 30
+key w0 down 100
+wait 30
+key w0 up
+wait 30
+expect scene 3
 expect bpm 138
-wait 2000
-shot fracture.png
+spin SELECT 1
+expect page 1
+wait 1500
+shot cpu.png
+spin K1 -1
+spin K1 -3
+expect scene 3
+key w0 down 100
+wait 30
+key w0 up
+wait 30
+key w0 down 100
+wait 30
+key w0 up
+wait 30
+expect scene 3
+spin SELECT -1
+spin K1 -3
+key w0 down 100
+wait 30
+key w0 up
+wait 30
+key w0 down 100
+wait 30
+key w0 up
+wait 30
+expect scene 0
+expect bpm 110
+spin K1 3
+key w0 down 100
+wait 30
+key w0 up
+wait 30
+key w0 down 100
+wait 30
+key w0 up
+wait 30
+expect scene 3
+tap GLO
+expect ctx 1
+tap HOME
 tap PLAY
 expect playing 0
 wait 1500
@@ -208,5 +271,5 @@ wait 50
 expect dirty 0
 reboot
 wait 2400
-expect scene 2
+expect scene 3
 expect bpm 138

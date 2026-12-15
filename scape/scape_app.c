@@ -45,7 +45,7 @@
 #include "voice.h"
 
 #define IDM_ROLE "SCAPE"
-#define IDM_VERSION "0.5.3 STRATA"
+#define IDM_VERSION "0.5.4 STRATA"
 #define NTRACK 8
 #define NSTEP 16
 
@@ -63,6 +63,12 @@ static void sc_cpy(char *d, const char *s)
         ;
 }
 static void sc_cat(char *d, const char *s) { sc_cpy(d + sc_len(d), s); }
+static int strcmp_s(const char *a, const char *b)
+{
+    while (*a && *a == *b)
+        a++, b++;
+    return (int)(uint8_t)*a - (int)(uint8_t)*b;
+}
 #define ROLE_COL_OF(t) TRACK_COLOUR[t]   /* each track its colour (core/ui.c), the same eight as PULSE's */
 
 /* ------------------------------------------------------------------ the theory --- */
@@ -139,7 +145,8 @@ typedef struct {
     uint8_t len, rate, oct, level, mute, send, brush, engine;   /* brush: the COLOUR the keys play and write */
     uint8_t glide, crush, mutate, lshape;
     int8_t lrate, ldepth;
-    uint8_t ltarget, wtype, wamt, wmove, drive, shin, rsv[2];   /* shin: SHATTER takes this track (the mixer's black keys) */
+    uint8_t ltarget, wtype, wamt, wmove, drive, shin, preset, rsv;   /* shin: SHATTER takes this track (the mixer's
+                                          * black keys); preset: the sound PRESET last gave it (NOPRESET: its own) */
     /* EDGE: the warp, its amount; MOVE: the envelope to
                                           * the table's position; DRIVE */
     uint8_t snd[NSND];
@@ -241,8 +248,8 @@ static uint32_t chord_notes(uint32_t t, const step_t *s, int32_t deg, int32_t *o
  *   FRACTURE  EVEL's braindance (Hexalyne, Qebo), Richard Devine's harder side: C# Locrian at 138, shards: wavetable
  *             bursts synced and folded and driven, clusters, a bass that snarls and slides, crushed noise in fours, and
  *             SHATTER breaking the whole of it up */
-#define NSCENE 3
-static const char *const SCENE_NAME[NSCENE] = {"COLD", "BROKEN", "FRACTURE"};
+#define NSCENE 4                         /* (with INIT: nothing written) */
+static const char *const SCENE_NAME[NSCENE] = {"INIT", "COLD", "BROKEN", "FRACTURE"};
 
 static void trk_sound(uint32_t t, uint32_t engine, uint8_t a, uint8_t b, uint8_t c, uint8_t d, uint8_t e, uint8_t f,
                       uint8_t g, uint8_t h)
@@ -544,16 +551,118 @@ static void scene_fracture(void)        /* C# Locrian, 138 */
     set.sel = T_LEAD;
 }
 
+/* ------------------------------------------------------------------ the sounds --- */
+/* PRESET (on any page) gives the selected track a sound: its engine, its voice, its EDGE, GLIDE and CRUSH, its LFO.
+ * Not its steps, level, send, rate or length. In families, scrolled family by family. */
+#define NOPRESET 255u
+enum { F_BASS, F_KEYS, F_PADS, F_LEADS, F_NOISE, F_DRONES, NFAM };
+static const char *const FAM_NAME[NFAM] = {"BASS", "KEYS", "PADS", "LEADS", "NOISE", "DRONES"};
+typedef struct {
+    const char *name;
+    uint8_t fam, engine, snd[NSND];
+    uint8_t wtype, wamt, wmove, drive, glide, crush;
+    uint8_t lshape;
+    int8_t lrate, ldepth;
+    uint8_t ltarget;
+} preset_t;
+#define P_NOLFO LS_SINE, 2, 0, LT_FILTER
+static const preset_t PRESET[] = {
+    /*  name      family   engine  RATIO/WAVE/TABLE ... CUTOFF          EDGE: warp amt move drive  GLIDE CRUSH  LFO */
+    {"ROUND", F_BASS, E_FM, {16, 16, 4, 50, 0, 60, 70, 40}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},
+    {"SUBSAW", F_BASS, E_VA, {20, 50, 0, 20, 50, 30, 50, 36}, W_BEND, 0, 0, 0, 24, 0, P_NOLFO},
+    {"DARK", F_BASS, E_VA, {10, 70, 0, 26, 92, 34, 30, 30}, W_BEND, 0, 0, 0, 40, 0, LS_DRIFT, -1, 30, LT_FILTER},
+    {"ACID", F_BASS, E_VA, {80, 90, 0, 20, 110, 26, 10, 26}, W_BEND, 0, 0, 20, 40, 0, P_NOLFO},
+    {"SNARL", F_BASS, E_VA, {10, 90, 0, 18, 105, 22, 20, 22}, W_BEND, 0, 0, 110, 30, 0, LS_SH, 4, 30, LT_PITCH},
+    {"RUBBER", F_BASS, E_FM, {16, 48, 0, 34, 22, 52, 64, 68}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},
+    {"PLUCK", F_KEYS, E_FM, {16, 52, 0, 44, 28, 30, 8, 78}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},
+    {"HOLLOW", F_KEYS, E_FM, {32, 64, 0, 26, 30, 22, 0, 100}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},
+    {"GLASS", F_KEYS, E_FM, {88, 60, 0, 22, 14, 20, 0, 90}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},
+    {"FOURTH", F_KEYS, E_VA, {40, 50, 0, 30, 60, 30, 10, 44}, W_BEND, 0, 0, 0, 0, 0, LS_TRI, -2, 40, LT_FILTER},
+    {"NINTHS", F_KEYS, E_VA, {30, 40, 2, 40, 40, 40, 30, 60}, W_BEND, 0, 0, 0, 0, 0, LS_SINE, -1, 30, LT_FILTER},
+    {"CHOP", F_KEYS, E_VA, {8, 40, 0, 16, 30, 20, 0, 70}, W_BEND, 0, 0, 0, 0, 70, P_NOLFO},
+    {"FOLD", F_KEYS, E_WT, {64, 60, 0, 16, 30, 14, 0, 90}, W_FOLD, 60, 80, 90, 0, 30, LS_SH, 4, 40, LT_TIMBRE},
+    {"DIGI", F_KEYS, E_WT, {80, 40, 0, 14, 20, 12, 0, 110}, W_BEND, 80, 60, 40, 0, 0, P_NOLFO},
+    {"WIDE", F_PADS, E_VA, {8, 30, 70, 100, 30, 100, 100, 46}, W_BEND, 0, 0, 0, 0, 0, LS_SINE, -2, 44, LT_FILTER},
+    {"SOFT", F_PADS, E_VA, {10, 10, 90, 90, 20, 90, 90, 40}, W_BEND, 0, 0, 0, 0, 0, LS_SINE, -1, 40, LT_TIMBRE},
+    {"CLUSTR", F_PADS, E_VA, {0, 20, 100, 100, 70, 100, 100, 24}, W_BEND, 0, 0, 0, 0, 0, LS_DRIFT, -2, 50, LT_FILTER},
+    {"VOX", F_PADS, E_WT, {32, 40, 80, 90, 30, 100, 90, 60}, W_BEND, 0, 0, 0, 0, 0, LS_TRI, -2, 50, LT_TIMBRE},
+    {"DIRT", F_PADS, E_WT, {112, 30, 60, 80, 40, 100, 100, 40}, W_MIRROR, 40, 0, 60, 0, 50, LS_DRIFT, -1, 50, LT_TIMBRE},
+    {"FMPAD", F_PADS, E_FM, {16, 24, 98, 104, 30, 104, 92, 58}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},
+    {"SQ101", F_LEADS, E_VA, {80, 64, 0, 30, 70, 40, 40, 50}, W_BEND, 0, 0, 0, 30, 0, LS_TRI, 1, 36, LT_FILTER},
+    {"REED", F_LEADS, E_FM, {16, 46, 14, 52, 62, 62, 72, 68}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},
+    {"METAL", F_LEADS, E_FM, {56, 70, 0, 30, 30, 24, 0, 96}, W_BEND, 0, 0, 0, 0, 30, LS_SH, 3, 34, LT_TIMBRE},
+    {"SHARD", F_LEADS, E_WT, {16, 20, 0, 20, 60, 18, 0, 100}, W_SYNC, 70, 90, 80, 20, 0, LS_SH, 5, 50, LT_TIMBRE},
+    {"SYNC", F_LEADS, E_WT, {48, 0, 0, 30, 40, 30, 50, 80}, W_BEND, 0, 100, 30, 0, 0, P_NOLFO},
+    {"DRIFT", F_LEADS, E_FM, {32, 30, 20, 60, 20, 60, 60, 60}, W_BEND, 0, 0, 0, 0, 0, LS_DRIFT, -1, 24, LT_PITCH},
+    {"SHADOW", F_LEADS, E_FM, {32, 24, 18, 62, 0, 40, 30, 66}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},
+    {"BREATH", F_NOISE, E_FM, {24, 20, 72, 84, 122, 72, 52, 80}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},
+    {"TICK", F_NOISE, E_FM, {40, 30, 0, 18, 127, 16, 0, 110}, W_BEND, 0, 0, 0, 0, 96, LS_SH, 5, 50, LT_PITCH},
+    {"CLICK", F_NOISE, E_FM, {72, 40, 0, 14, 110, 14, 0, 118}, W_BEND, 0, 0, 0, 0, 70, P_NOLFO},
+    {"GRIT", F_NOISE, E_FM, {40, 30, 0, 12, 127, 12, 0, 120}, W_BEND, 0, 0, 0, 0, 120, LS_SH, 5, 63, LT_PITCH},
+    {"DUST", F_NOISE, E_FM, {64, 20, 0, 10, 127, 10, 0, 127}, W_BEND, 0, 0, 0, 0, 110, LS_SH, 6, 60, LT_PITCH},
+    {"HISS", F_NOISE, E_WT, {112, 90, 40, 60, 10, 60, 60, 90}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},
+    {"LOW", F_DRONES, E_FM, {8, 40, 110, 110, 60, 110, 110, 40}, W_BEND, 0, 0, 0, 0, 0, LS_DRIFT, -3, 30, LT_TIMBRE},
+    {"HALF", F_DRONES, E_FM, {8, 26, 96, 104, 12, 110, 110, 46}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},
+    {"HUM", F_DRONES, E_VA, {0, 10, 110, 110, 20, 110, 110, 30}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},
+    {"GLOW", F_DRONES, E_WT, {0, 60, 110, 110, 20, 110, 110, 60}, W_MIRROR, 30, 0, 0, 0, 0, LS_SINE, -3, 40, LT_TIMBRE},
+};
+#define NPRESET (sizeof PRESET / sizeof PRESET[0])
+static const uint8_t ROLE_FAM[NTRACK] = {F_BASS, F_DRONES, F_LEADS, F_KEYS, F_KEYS, F_LEADS, F_NOISE, F_PADS};
+
+static void trk_preset(uint32_t t, uint32_t p)   /* a sound onto a track */
+{
+    const preset_t *P = &PRESET[p % NPRESET];
+    track_t *k = &set.trk[t];
+    uint32_t i;
+    k->engine = P->engine;
+    for (i = 0; i < NSND; i++)
+        k->snd[i] = P->snd[i];
+    k->wtype = P->wtype, k->wamt = P->wamt, k->wmove = P->wmove, k->drive = P->drive;
+    k->glide = P->glide, k->crush = P->crush;
+    k->lshape = P->lshape, k->lrate = P->lrate, k->ldepth = P->ldepth, k->ltarget = P->ltarget;
+    k->preset = (uint8_t)(p % NPRESET);
+}
+
+static uint32_t preset_first(uint32_t fam)   /* a family's first sound */
+{
+    uint32_t i;
+    for (i = 0; i < NPRESET; i++)
+        if (PRESET[i].fam == fam)
+            return i;
+    return 0;
+}
+
+/* INIT: nothing written; each track a sound from its family, its register, its rate */
+static void scene_init(void)
+{
+    static const char *const SND[NTRACK] = {"SUBSAW", "LOW", "SHADOW", "NINTHS", "PLUCK", "SQ101", "BREATH", "WIDE"};
+    static const uint8_t RATE[NTRACK] = {0, 4, 0, 1, 1, 0, 0, 3}, OCT[NTRACK] = {2, 2, 5, 4, 4, 5, 5, 4};
+    static const uint8_t LEVEL[NTRACK] = {110, 50, 60, 76, 76, 96, 58, 50}, SEND[NTRACK] = {0, 40, 90, 50, 60, 50, 80, 70};
+    uint32_t t, p;
+    set.bpm = 110, set.key = 9, set.scale = 1, set.dly = 3;
+    for (t = 0; t < NTRACK; t++) {
+        for (p = 0; p < NPRESET; p++)
+            if (!strcmp_s(PRESET[p].name, SND[t]))
+                trk_preset(t, p);
+        trk_seq(t, RATE[t], 16, OCT[t], LEVEL[t], SEND[t]);
+    }
+    set.sel = T_CHORD;
+}
+
 static void idm_scene(uint32_t n)
 {
     uint32_t t;
     scene_clear();
+    for (t = 0; t < NTRACK; t++)
+        set.trk[t].preset = NOPRESET;
     if (n == 1u)
-        scene_broken();
+        scene_cold();
     else if (n == 2u)
+        scene_broken();
+    else if (n == 3u)
         scene_fracture();
     else
-        scene_cold();
+        scene_init();
     set.scene = (uint8_t)n;
     for (t = 0; t < NTRACK; t++) {      /* the brush: the track's first chord's colour */
         uint32_t i;
@@ -566,7 +675,7 @@ static void idm_scene(uint32_t n)
     }
 }
 
-static void idm_settings_defaults(void) { idm_scene(0); }
+static void idm_settings_defaults(void) { idm_scene(1); }   /* (the first start: COLD playing, to hear) */
 
 /* ------------------------------------------------------------------ the voices --- */
 static volatile uint8_t playing;
@@ -1382,17 +1491,20 @@ static void idm_stop(void)
 
 /* ------------------------------------------------------------------------ UI --- */
 #define SPLASH_MS 1800u
-enum { CTX_HOME, CTX_EDIT };
-enum { HP_STRATA, HP_KEY, HP_MIXER, HP_FX, HP_CPU, NHOME };
+enum { CTX_HOME, CTX_EDIT, CTX_GLO };
+enum { HP_STRATA, HP_KEY, HP_MIXER, HP_FX, NHOME };
+enum { GP_DEMOS, GP_CPU, NGLO };
+static const char *const GLO_PAGE[NGLO] = {"DEMOS", "CPU"};
 enum { EP_STEPS, EP_STEPX, EP_SOUND, EP_SHAPE, EP_EDGE, EP_MOTION, EP_VOICE, EP_TRACK, NEDIT };
-static const char *const HOME_PAGE[NHOME] = {"STRATA", "KEY", "MIXER", "FX", "CPU"};
+static const char *const HOME_PAGE[NHOME] = {"STRATA", "KEY", "MIXER", "FX"};
 static const char *const EDIT_PAGE[NEDIT] = {"STEPS", "STEP+", "SOUND", "SHAPE", "EDGE", "MOTION", "VOICE", "TRACK"};
 static struct {
     uint32_t keys, btn, boot, knob_at, msg_until;
     int32_t knob_last;
     char msg[2][20];
     uint32_t fx_at;                      /* the FX button's press (SHATTER: a hold is momentary) */
-    uint8_t ctx, page[2], redraw, cur, chord_key, fx_mom;   /* cur: the STEPS page's step; chord_key: the last chord key + 1 */
+    uint32_t demo_at;                    /* GLO DEMOS: when LOAD was first pressed (a second press within 3 s loads) */
+    uint8_t ctx, page[3], redraw, cur, chord_key, fx_mom, glo_from, demo, demo_arm;   /* cur: the STEPS page's step; chord_key: the last chord key + 1 */
 } ui;
 
 void app_say(const char *a, const char *b)
@@ -1502,13 +1614,22 @@ static void idm_knob(uint32_t i, int32_t e)   /* K1..K4: whatever the page shows
 {
     track_t *k = &set.trk[set.sel];
     int32_t one = e > 0 ? 1 : -1;
+    if (ui.ctx == CTX_GLO) {
+        if (ui.page[CTX_GLO] == GP_CPU && i == 0u)   /* CPU: K1 the counts back to 0 */
+            cpu_over = cpu_clip = cpu_shed = 0, cpu_vox_peak = 0, cpu_peak = 0.0f;
+        else if (ui.page[CTX_GLO] == GP_DEMOS && i == 0u) {   /* DEMOS: K1 one */
+            ui.demo = (uint8_t)((((int32_t)ui.demo + e) % NSCENE + NSCENE) % NSCENE);
+            ui.demo_arm = 0;
+        }
+        ui.knob_at = plat_ms();
+        ui.knob_last = (int32_t)i;
+        ui.redraw = 1;
+        return;
+    }
     if (ui.ctx == CTX_HOME) {
         if (ui.page[CTX_HOME] == HP_MIXER) {
             uint32_t t = (set.sel / 4u) * 4u + i;
             set.trk[t].level = bump(set.trk[t].level, e * 4, 0, 127);
-        } else if (ui.page[CTX_HOME] == HP_CPU) {   /* K1: the counts back to 0 */
-            if (i == 0u)
-                cpu_over = cpu_clip = cpu_shed = 0, cpu_vox_peak = 0, cpu_peak = 0.0f;
         } else if (ui.page[CTX_HOME] == HP_FX) {   /* DELAY FEEDBK SHATTER FILTER */
             if (i == 0u)
                 set.dly = bump(set.dly, one, 1, 4);
@@ -1663,7 +1784,27 @@ static void idm_input(void)
                 }
             continue;
         }
-        if (ui.ctx == CTX_HOME && ui.page[CTX_HOME] == HP_MIXER) {   /* the mixer: white keys mute tracks */
+        if (ui.ctx == CTX_GLO) {         /* GLO DEMOS: white key 1 loads the chosen (pressed again within 3 s) */
+            if (ui.page[CTX_GLO] == GP_DEMOS && w == 0) {
+                if (!ui.demo_arm || plat_ms() - ui.demo_at > 3000u) {
+                    ui.demo_arm = 1;
+                    ui.demo_at = plat_ms();
+                    app_say("LOAD AGAIN", "TO REPLACE ALL");
+                } else {
+                    uint32_t was = playing;
+                    app_panic();
+                    idm_scene(ui.demo);
+                    if (was) {
+                        idm_play_from_top();
+                        playing = 1;
+                    }
+                    set_dirty = 1;
+                    ui.cur = 0;
+                    ui.demo_arm = 0;
+                    app_say("LOADED", SCENE_NAME[ui.demo]);
+                }
+            }
+        } else if (ui.ctx == CTX_HOME && ui.page[CTX_HOME] == HP_MIXER) {   /* the mixer: white keys mute tracks */
             if (w < NTRACK) {
                 set.trk[w].mute ^= 1u;
                 if (set.trk[w].mute)
@@ -1696,6 +1837,17 @@ static void idm_input(void)
                 app_say("SAVED", "");
             } else
                 app_say("SAVE", "FAILED");
+        } else if (k == B_GLO) {         /* GLO: the global pages (DEMOS, CPU); again: back */
+            if (ui.ctx == CTX_GLO)
+                ui.ctx = ui.glo_from;
+            else {
+                ui.glo_from = ui.ctx;
+                ui.ctx = CTX_GLO;
+                ui.demo = set.scene;
+                ui.demo_arm = 0;
+            }
+            ui.knob_last = -1;
+            ui.redraw = 1;
         } else if (k == B_EDIT || k == B_HOME) {
             ui.ctx = k == B_EDIT ? CTX_EDIT : CTX_HOME;
             ui.knob_last = -1;
@@ -1718,12 +1870,12 @@ static void idm_input(void)
         }
     }
     if ((e = plat_enc(EN_SELECT)) != 0) {   /* SELECT: the page */
-        uint32_t n = ui.ctx == CTX_HOME ? NHOME : NEDIT;
+        uint32_t n = ui.ctx == CTX_HOME ? NHOME : ui.ctx == CTX_GLO ? NGLO : NEDIT;
         ui.page[ui.ctx] = (uint8_t)(((int32_t)ui.page[ui.ctx] + e % (int32_t)n + (int32_t)n) % (int32_t)n);
         ui.knob_last = -1;
         ui.redraw = 1;
         if (ann_on())
-            ann_say(ui.ctx == CTX_HOME ? HOME_PAGE[ui.page[0]] : EDIT_PAGE[ui.page[1]], 0, ANN_NOW);
+            ann_say(ui.ctx == CTX_HOME ? HOME_PAGE[ui.page[0]] : ui.ctx == CTX_GLO ? GLO_PAGE[ui.page[2]] : EDIT_PAGE[ui.page[1]], 0, ANN_NOW);
     }
     if ((e = plat_enc(EN_ALGO)) != 0) {     /* ALGO: the track */
         char t[20];
@@ -1735,17 +1887,14 @@ static void idm_input(void)
         trk_name(t, set.sel);
         app_say(t, "");
     }
-    if ((e = plat_enc(EN_PRESET)) != 0) {   /* PRESET: the scene */
-        uint32_t sc = (uint32_t)(((int32_t)set.scene + e % NSCENE + NSCENE) % NSCENE), was = playing;
-        app_panic();
-        idm_scene(sc);
-        if (was) {
-            idm_play_from_top();
-            playing = 1;
-        }
+    if ((e = plat_enc(EN_PRESET)) != 0) {   /* PRESET: a sound for the track, family by family */
+        track_t *tk = &set.trk[set.sel];
+        int32_t p = tk->preset == NOPRESET ? (int32_t)preset_first(ROLE_FAM[set.sel]) - (e > 0 ? 1 : 0) : (int32_t)tk->preset;
+        p = ((p + e) % (int32_t)NPRESET + (int32_t)NPRESET) % (int32_t)NPRESET;
+        trk_preset(set.sel, (uint32_t)p);
         set_dirty = 1;
-        ui.cur = 0;
-        app_say("SCENE", SCENE_NAME[sc]);
+        ui.redraw = 1;
+        app_say(FAM_NAME[PRESET[p].fam], PRESET[p].name);
     }
     for (k = EN_K1; k <= EN_K4; k++)
         if ((e = plat_enc((int)k)) != 0)
@@ -1768,7 +1917,7 @@ static void idm_input(void)
                     lk |= 1u << WK[k];
         }
         plat_leds(btn | (set.sh_on ? 1u << B_FX : 0u) | (playing ? 1u << B_PLAY : 0u) | (set_dirty ? 1u << B_SAVE : 0u)
-                      | (ui.ctx == CTX_EDIT ? 1u << B_EDIT : 1u << B_HOME),
+                      | (ui.ctx == CTX_EDIT ? 1u << B_EDIT : ui.ctx == CTX_GLO ? 1u << B_GLO : 1u << B_HOME),
                   lk);
     }
 }
@@ -2189,6 +2338,13 @@ static void idm_edit_sound(int shape)
     float v[4];
     uint32_t i, o = shape ? 4u : 0u;
     idm_timbre(26, 150);
+    if (k->preset != NOPRESET) {         /* the sound PRESET gave it */
+        char pn[20];
+        sc_cpy(pn, FAM_NAME[PRESET[k->preset].fam]);
+        sc_cat(pn, " ");
+        sc_cat(pn, PRESET[k->preset].name);
+        ui_text_r(234, 24, 1, pn, K_DIM);
+    }
     if (shape) {                         /* the envelope under it: attack, decay to the sustain, release */
         float at = secs(k->snd[SN_ATTACK], 0.0008f, 3.0f), dc = secs(k->snd[SN_DECAY], 0.03f, 6.0f) * 0.6f;
         float rl = secs(k->snd[SN_RELEASE], 0.01f, 6.0f) * 0.6f, su = (float)k->snd[SN_SUSTAIN] / 127.0f, tot;
@@ -2507,7 +2663,7 @@ static void idm_edit_edge(void)
     idm_gauges(names, vals, v, col);
 }
 
-/* ---- HOME 5: CPU: how much of each block's time the sound takes, and who takes it (K1: the counts back to 0) ---- */
+/* ---- GLO CPU: how much of each block's time the sound takes, and who takes it (K1: the counts back to 0) ---- */
 static void idm_home_cpu(void)
 {
     char t[24];
@@ -2556,6 +2712,26 @@ static void idm_home_cpu(void)
     ui_text_r(234, 224, 1, "K1: ZERO", K_DIM);
 }
 
+/* ---- GLO DEMOS: INIT (nothing written) and the three demos; K1 one, white key 1 LOAD (twice: it replaces all) ---- */
+static void idm_glo_demos(void)
+{
+    static const char *const ABOUT[NSCENE] = {"NOTHING WRITTEN: A SOUND A TRACK", "E PHRYGIAN 116: AUTECHRE, GESCOM",
+                                              "A DORIAN 104: FUNCKARMA, PLAID", "C# LOCRIAN 138: EVEL'S BRAINDANCE"};
+    uint32_t i;
+    for (i = 0; i < NSCENE; i++) {
+        int32_t y = 34 + 36 * (int32_t)i;
+        int cur = i == ui.demo;
+        if (cur)
+            cv_rect(4, y - 4, 232, 32, K_FAINT);
+        ui_text(12, y, 2, SCENE_NAME[i], cur ? K_INK : K_MID);
+        ui_text(12, y + 17, 1, ABOUT[i], cur ? K_MID : K_DIM);
+        if (i == set.scene)
+            cv_rect(4, y - 4, 3, 32, K_PINK);
+    }
+    ui_text(8, 190, 1, ui.demo_arm ? "PRESS KEY 1 AGAIN TO LOAD" : "K1: CHOOSE   KEY 1: LOAD", ui.demo_arm ? K_AMBER : K_DIM);
+    ui_text(8, 206, 1, "LOADING REPLACES EVERYTHING", K_DIM);
+}
+
 static void idm_splash(uint32_t t)
 {
     float f = (float)t / (float)SPLASH_MS;
@@ -2574,7 +2750,15 @@ static void idm_screen(void)
 {
     char t[24], kn[12];
     key_name(kn);
-    if (ui.ctx == CTX_HOME) {
+    if (ui.ctx == CTX_GLO) {
+        sc_cpy(t, "GLOBAL  ");
+        sc_cat(t, GLO_PAGE[ui.page[2]]);
+        idm_header(t, "", ui.page[2], NGLO);
+        if (ui.page[2] == GP_CPU)
+            idm_home_cpu();
+        else
+            idm_glo_demos();
+    } else if (ui.ctx == CTX_HOME) {
         sc_cpy(t, IDM_ROLE);
         sc_cat(t, "  ");
         sc_cat(t, ui.page[0] == HP_STRATA ? kn : HOME_PAGE[ui.page[0]]);
@@ -2585,8 +2769,6 @@ static void idm_screen(void)
             idm_home_key();
         else if (ui.page[0] == HP_FX)
             idm_home_fx();
-        else if (ui.page[0] == HP_CPU)
-            idm_home_cpu();
         else
             idm_home_mixer();
     } else {
@@ -2644,7 +2826,7 @@ void app_frame(void)
     for (i = 0; i < NTRACK; i++)
         alive |= trk_glow[i] > 0.02f;
     if (now - ui.boot < SPLASH_MS + 100u || playing || alive || (ui.msg_until && now >= ui.msg_until)
-        || (ui.ctx == CTX_HOME && ui.page[0] == HP_CPU) || (ui.ctx == CTX_EDIT && ui.page[1] != EP_STEPS && ui.page[1] != EP_STEPX && ui.page[1] != EP_TRACK))
+        || (ui.ctx == CTX_GLO && ui.page[2] == GP_CPU) || (ui.ctx == CTX_EDIT && ui.page[1] != EP_STEPS && ui.page[1] != EP_STEPX && ui.page[1] != EP_TRACK))
         ui.redraw = 1;
     if (ui.msg_until && now >= ui.msg_until)
         ui.msg_until = 0;
@@ -2705,6 +2887,8 @@ int app_expect(const char *what, int *got)
         *got = k->ltarget;
     else if (!strcmp(what, "scene"))
         *got = set.scene;
+    else if (!strcmp(what, "preset"))
+        *got = k->preset;
     else if (!strcmp(what, "shatter"))
         *got = set.shatter;
     else if (!strcmp(what, "shon"))
