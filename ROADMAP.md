@@ -24,6 +24,12 @@ Before any of it: every screen on one sheet for a design pass on spacing, header
 ## SCAPE
 
 The melodic unit: its own firmware for a second FM-1, with PULSE hosting it over USB-C (a powered hub between them).
+The plan in full: [IDMachine SCAPE: the plan](https://claude.ai/artifact/L4x4D4JjJHt9d3Giumu5fT).
+
+- **0.5 (in progress):** eight role tracks stacked as strata; key and scale; steps as scale degrees holding chords of
+  up to four notes (colour, voicing); an FM voice on every track; the shared delay and reverb; following PULSE's clock.
+- **Next:** the generative overlays (GEN, a Markov walk, chance), playing in and recording, presets and randomising,
+  more engines (wavetable, physical models, granular), songs.
 
 ## In the browser
 
