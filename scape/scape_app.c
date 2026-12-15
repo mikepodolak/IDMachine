@@ -45,7 +45,7 @@
 #include "voice.h"
 
 #define IDM_ROLE "SCAPE"
-#define IDM_VERSION "0.5.4 STRATA"
+#define IDM_VERSION "0.5.5 STRATA"
 #define NTRACK 8
 #define NSTEP 16
 
@@ -1558,6 +1558,114 @@ static void key_name(char *b)            /* "D MIN" */
 }
 
 /* a chord key (white key w, 0..13: degree w): the selected track plays it, held while the key is */
+/* REC: the chord keys write into the selected track as they're played. Playing: each to the step nearest when it
+ * was pressed (by the track's rate), held for as long as it was held, over what's there (an overdub: the rest stays).
+ * Stopped: to the STEPS page's step, and on to the next. */
+static uint8_t rec_on;
+static struct {
+    float at;                            /* the press, in 16ths since PLAY */
+    uint8_t on, trk, step;
+} rec_key[NKEYS];
+
+static float idm_now16(void)             /* where the clock is, in 16ths since PLAY (between 16ths too) */
+{
+    float spb = SR * 15.0f / idm_bpm();
+    return playing && s16 ? (float)(s16 - 1u) + fm_minf(s16_acc / spb, 1.0f) : 0.0f;
+}
+
+static void rec_press(uint32_t k, int w, uint32_t vel)
+{
+    track_t *tk = &set.trk[set.sel];
+    step_t *s;
+    uint32_t r = RATE16[tk->rate], pos;
+    if (playing) {
+        float now = idm_now16();
+        pos = ((uint32_t)(now / (float)r + 0.5f)) % tk->len;
+        rec_key[k].at = now;
+    } else {
+        pos = ui.cur % tk->len;
+        ui.cur = (uint8_t)((pos + 1u) % tk->len);
+    }
+    s = &tk->st[pos];
+    s->on = 1, s->deg = (uint8_t)w, s->colour = tk->brush, s->voicing = 0, s->gate = 1;
+    s->vel = (uint8_t)clamp((int32_t)(40u + vel * 87u / 127u), 1, 127);
+    s->rat = 1, s->chance = 100, s->slide = 0, s->late = 0;
+    mut[set.sel][pos] = 0;
+    rec_key[k].on = (uint8_t)playing;
+    rec_key[k].trk = set.sel;
+    rec_key[k].step = (uint8_t)pos;
+    set_dirty = 1;
+}
+
+static void rec_release(uint32_t k)      /* its length: as long as it was held */
+{
+    track_t *tk;
+    float held;
+    if (!rec_key[k].on)
+        return;
+    rec_key[k].on = 0;
+    tk = &set.trk[rec_key[k].trk];
+    held = idm_now16() - rec_key[k].at;
+    tk->st[rec_key[k].step].gate = (uint8_t)clamp((int32_t)(held / (float)RATE16[tk->rate] + 0.5f), 1, NSTEP);
+}
+
+/* UNDO (OCT DN) and REDO (OCT UP), as PULSE's: the tracks as they were before the last edit. A frame watches them: the
+ * first change after a still moment keeps the still state; once they've been still 0.7 s, that's the next still state.
+ * A demo loaded: nothing to undo */
+static track_t undo_buf[NTRACK] PLAT_POOL, undo_shadow[NTRACK] PLAT_POOL;
+static uint32_t undo_hash, undo_at;
+static uint8_t undo_ok, undo_editing, undo_done, undo_reset = 1;
+static uint32_t idm_sum(const void *p, uint32_t n)
+{
+    const uint8_t *b = (const uint8_t *)p;
+    uint32_t h = 2166136261u, i;
+    for (i = 0; i < n; i++)
+        h = (h ^ b[i]) * 16777619u;
+    return h;
+}
+static void idm_undo_watch(void)
+{
+    uint32_t h = idm_sum(set.trk, sizeof set.trk), now = plat_ms();
+    if (undo_reset) {
+        memcpy(undo_shadow, set.trk, sizeof undo_shadow);
+        undo_hash = h;
+        undo_ok = undo_editing = undo_done = 0;
+        undo_reset = 0;
+        return;
+    }
+    if (h != undo_hash) {
+        if (!undo_editing) {             /* an edit begins: what was there before it */
+            memcpy(undo_buf, undo_shadow, sizeof undo_buf);
+            undo_ok = 1;
+            undo_done = 0;
+            undo_editing = 1;
+        }
+        undo_hash = h;
+        undo_at = now;
+    } else if (undo_editing && now - undo_at > 700u) {
+        memcpy(undo_shadow, set.trk, sizeof undo_shadow);
+        undo_editing = 0;
+    }
+}
+static int idm_undo(int redo)            /* OCT DN: back to before the last edit; OCT UP: forward again. 1: done */
+{
+    static track_t tmp;
+    uint32_t t;
+    if (!undo_ok || undo_done != (uint8_t)redo)
+        return 0;
+    for (t = 0; t < NTRACK; t++) {
+        tmp = set.trk[t];
+        set.trk[t] = undo_buf[t];
+        undo_buf[t] = tmp;
+    }
+    memcpy(undo_shadow, set.trk, sizeof undo_shadow);
+    undo_hash = idm_sum(set.trk, sizeof set.trk);
+    undo_editing = 0;
+    undo_done = (uint8_t)!redo;
+    set_dirty = 1;
+    return 1;
+}
+
 static void idm_chord_key(uint32_t k, int w, uint32_t vel)
 {
     uint32_t t = set.sel, n, i;
@@ -1579,6 +1687,7 @@ static void idm_chord_key(uint32_t k, int w, uint32_t vel)
 static void idm_key_up(uint32_t k)
 {
     uint32_t i;
+    rec_release(k);
     for (i = 0; i < NVOICE; i++)
         if (vox[i].on && vox[i].key == k + 1u) {
             vox[i].key = 0;
@@ -1794,6 +1903,7 @@ static void idm_input(void)
                     uint32_t was = playing;
                     app_panic();
                     idm_scene(ui.demo);
+                    undo_reset = 1;
                     if (was) {
                         idm_play_from_top();
                         playing = 1;
@@ -1815,8 +1925,11 @@ static void idm_input(void)
             idm_write_step(w);
             if (w < 15)
                 idm_chord_key(k, w, touch_vel(k));
-        } else if (w < 14)
+        } else if (w < 14) {
+            if (rec_on)                  /* REC: written as it's played */
+                rec_press(k, w, touch_vel(k));
             idm_chord_key(k, w, touch_vel(k));
+        }
         ui.redraw = 1;
     }
     for (k = 0; k < NB; k++) {
@@ -1863,7 +1976,15 @@ static void idm_input(void)
             ui.fx_mom = !set.sh_on;
             set.sh_on ^= 1u;
             app_say("SHATTER", set.sh_on ? "ON" : "OFF");
-        } else if (k != B_SEL && k != B_OCTDN && k != B_OCTUP) {
+        } else if (k == B_REC) {         /* REC: the chord keys write as they're played (an overdub) */
+            rec_on ^= 1u;
+            app_say("REC", rec_on ? (playing ? "ON: OVERDUB" : "ON: STEP BY STEP") : "OFF");
+        } else if (k == B_OCTDN || k == B_OCTUP) {   /* UNDO, REDO */
+            if (idm_undo(k == B_OCTUP))
+                app_say(k == B_OCTUP ? "REDONE" : "UNDONE", "");
+            else
+                app_say(k == B_OCTUP ? "NOTHING TO REDO" : "NOTHING TO UNDO", "");
+        } else if (k != B_SEL) {
             static const char *const NAME[NB] = {"FX", "SEL", "ENV", "LFO", "EDIT", "GLO", "HOME", "SAVE",
                                                  "ARP", "SEQ", "PLAY", "REC", "OCT-", "OCT+"};
             app_say(NAME[k], "COMING");
@@ -1916,7 +2037,7 @@ static void idm_input(void)
                 if (!set.trk[k].mute)
                     lk |= 1u << WK[k];
         }
-        plat_leds(btn | (set.sh_on ? 1u << B_FX : 0u) | (playing ? 1u << B_PLAY : 0u) | (set_dirty ? 1u << B_SAVE : 0u)
+        plat_leds(btn | (set.sh_on ? 1u << B_FX : 0u) | (rec_on && (!playing || (plat_ms() / 250u) & 1u) ? 1u << B_REC : 0u) | (playing ? 1u << B_PLAY : 0u) | (set_dirty ? 1u << B_SAVE : 0u)
                       | (ui.ctx == CTX_EDIT ? 1u << B_EDIT : ui.ctx == CTX_GLO ? 1u << B_GLO : 1u << B_HOME),
                   lk);
     }
@@ -1948,6 +2069,8 @@ static void idm_header(const char *left, const char *right_hint, uint32_t pi, ui
     ui_text_r(234, 6, 1, t, playing ? K_AMBER : K_MID);
     if (ext_bpm > 0.0f)
         ui_text_r(234 - 22, 6, 1, "IN", K_AMBER);
+    if (rec_on)                          /* REC: a red dot, beating while it plays */
+        ui_disc(150, 9, 3, !playing || (plat_ms() / 250u) & 1u ? K_RED : mix565(K_RED, K_BG, 0.5f));
     if (set.sh_on)                       /* SHATTER on: a shard by the tempo, lit when it strikes */
         cv_rect(234 - (ext_bpm > 0.0f ? 44 : 26), 8, 10, 3, sh.on ? K_INK : K_PINK);
     cv_rect(6, 18, 228, 1, K_DIM);
@@ -2823,6 +2946,7 @@ void app_frame(void)
     int alive = 0;
     idm_midi_in();
     idm_input();
+    idm_undo_watch();
     for (i = 0; i < NTRACK; i++)
         alive |= trk_glow[i] > 0.02f;
     if (now - ui.boot < SPLASH_MS + 100u || playing || alive || (ui.msg_until && now >= ui.msg_until)
@@ -2889,6 +3013,13 @@ int app_expect(const char *what, int *got)
         *got = set.scene;
     else if (!strcmp(what, "preset"))
         *got = k->preset;
+    else if (!strcmp(what, "rec"))
+        *got = rec_on;
+    else if (!strncmp(what, "st", 2) && what[2] >= '0' && what[2] <= '9') {   /* stN: step N's degree (-1: off) */
+        const step_t *q = &k->st[atoi(what + 2) % NSTEP];
+        *got = q->on ? (int)q->deg : -1;
+    } else if (!strncmp(what, "gate", 4) && what[4] >= '0' && what[4] <= '9')
+        *got = k->st[atoi(what + 4) % NSTEP].gate;
     else if (!strcmp(what, "shatter"))
         *got = set.shatter;
     else if (!strcmp(what, "shon"))

@@ -1,0 +1,56 @@
+# SCAPE REC: stopped, the chord keys write step by step; playing, each to the step nearest its press, as long as it
+# was held, over what's there (an overdub). OCT DN undoes the last edit, OCT UP redoes it.
+wait 2400
+tap GLO
+spin K1 -1
+key w0 down 100
+wait 30
+key w0 up
+wait 30
+key w0 down 100
+wait 30
+key w0 up
+wait 30
+expect scene 0
+tap GLO
+expect ctx 0
+expect sel 3
+expect st0 -1
+# stopped: step by step
+tap REC
+expect rec 1
+key w0 down 100
+wait 40
+key w0 up
+wait 40
+key w4 down 100
+wait 40
+key w4 up
+wait 40
+expect st0 0
+expect st1 4
+wait 900
+# undo, redo
+tap OCT-
+wait 20
+expect st0 -1
+expect st1 -1
+tap OCT+
+wait 20
+expect st0 0
+expect st1 4
+# playing: CHORD's steps are 1/8s (110 BPM: 273 ms); pressed ~1 s in (step 4), held ~600 ms (two steps)
+tap PLAY
+wait 1000
+key w2 down 100
+wait 600
+key w2 up
+wait 40
+expect st4 2
+expect gate4 2
+expect st0 0
+wait 1500
+shot rec.png
+tap REC
+expect rec 0
+tap PLAY
