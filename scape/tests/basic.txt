@@ -90,6 +90,11 @@ wait 600
 release FX
 wait 20
 expect shon 0
+# HOME 5: CPU
+spin SELECT 1
+expect page 4
+wait 1500
+shot cpu.png
 spin SELECT 1
 expect page 0
 # EDIT 1: the steps of T4 CHORD: K1 the step, K2 the colour, K3 the voicing, K4 the length
