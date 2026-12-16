@@ -1,0 +1,61 @@
+# SCAPE THE BRAIN: one chord every track follows. LEADS KEYS: a chord key sets it (held till the next); a track that
+# FOLLOWS MOVE plays its pattern from that chord (written in i), FIT snaps each note to the chord's nearest tone. LEADS
+# a track: its steps set the chord as they come round. OFF: all as written.
+wait 2400
+tap GLO
+spin K1 -1
+key w0 down 100
+wait 30
+key w0 up
+wait 30
+key w0 down 100
+wait 30
+key w0 up
+wait 30
+expect scene 0
+tap GLO
+expect lead 1
+expect brdeg -1
+# the bass (T1): one step, degree iii
+spin ALGO -3
+expect sel 0
+expect follow 1
+tap REC
+key w2 down 100
+wait 40
+key w2 up
+wait 40
+tap REC
+expect st0 2
+tap PLAY
+wait 2400
+expect last1 2
+# the keys lead: v, and the bass moves with it (iii from v: vii)
+key w4 down 100
+wait 60
+key w4 up
+expect brdeg 4
+wait 2400
+expect last1 6
+# the BRAIN page: the bass FITs instead (iii to v's nearest tone: ii, the fifth of v)
+spin SELECT 2
+expect page 2
+shot brain_follow.png
+spin K2 1
+expect follow 2
+wait 2400
+expect last1 1
+# the bass leads: its iii is the chord
+spin K1 1
+expect lead 2
+wait 2400
+expect brdeg 2
+shot brain_lead.png
+# OFF: as written
+spin K1 -1
+spin K1 -1
+expect lead 0
+spin K2 -1
+wait 2400
+expect last1 2
+tap PLAY
