@@ -2993,24 +2993,39 @@ static void idm_form(uint32_t t, int32_t cx, int32_t cy, int32_t r, float e)
             }
         }
         break;
-    case F_AIR: {                        /* a ribbon twisting, sheer: its edges bright, between them a faint veil */
-        int32_t k, n = r * 6, lx0 = 0, ly0 = 0, lx1 = 0, ly1 = 0;
-        for (k = 0; k <= n; k++) {
-            float sv = (float)k / (float)n, sx, sy, w, lt;
-            int32_t x0, y0, x1, y1;
-            sx = -0.95f + 1.75f * sv;
-            sy = -0.55f + 1.25f * sv * sv - 0.35f * dsp_sin(sv * 0.5f);
-            w = 0.34f * dsp_sin(sv * 0.75f + ph * 0.2f + e * 0.1f);   /* (the twist: its width through zero) */
-            x0 = cx + (int32_t)((sx - 0.6f * w) * fr), y0 = cy + (int32_t)((sy + 0.8f * w) * fr);
-            x1 = cx + (int32_t)((sx + 0.6f * w) * fr), y1 = cy + (int32_t)((sy - 0.8f * w) * fr);
-            lt = (w < 0.0f ? -w : w) / 0.34f;
-            if (k % 2 == 0)              /* the veil: sheer, pale, every other strand */
-                cv_line(x0, y0, x1, y1, mix565(K_BG, mix565(ramp_at(rp, sv), K_INK, 0.3f), 0.32f + 0.38f * lt));
-            if (k) {                     /* the edges: thin and bright, lighter where it faces the light */
-                cv_line(lx0, ly0, x0, y0, mix565(ramp_at(rp, sv), K_INK, 0.25f + 0.25f * lt));
-                cv_line(lx1, ly1, x1, y1, mix565(ramp_at(rp, sv), K_INK, 0.15f + 0.2f * lt));
+    case F_AIR: {                        /* a silk ribbon: a thin sweep along the top, a twist, then a broad lobe falling
+                                          * away; drawn as strands along it, bright at its edges and nearly clear between
+                                          * (light through glass) */
+        static const float KX[8] = {-1.2f, -0.95f, -0.45f, -0.05f, 0.18f, 0.5f, 0.78f, 1.0f};
+        static const float KY[8] = {-0.6f, -0.62f, -0.7f, -0.42f, 0.05f, 0.5f, 0.82f, 1.0f};
+        static const float KW[8] = {0.0f, 0.03f, 0.16f, 0.0f, -0.24f, -0.36f, -0.08f, 0.0f};   /* (signed: the twist) */
+        int32_t k, v, n = r * 4, nv = 13;
+        fr *= 1.15f;
+        for (v = 0; v < nv; v++) {
+            float vv = -1.0f + 2.0f * (float)v / (float)(nv - 1), av = vv < 0.0f ? -vv : vv, edge = av * av * av;
+            int32_t px = 0, py = 0;
+            for (k = 0; k <= n; k++) {
+                float sv = (float)k / (float)n * 4.999f, u, u2, u3, sx, sy, w, dx, dy, ln;
+                uint32_t j = (uint32_t)sv + 1u;
+                int32_t x0, y0;
+                u = sv - (float)(j - 1u), u2 = u * u, u3 = u2 * u;
+#define CR(P) (0.5f * (2.0f * P[j] + (-P[j - 1u] + P[j + 1u]) * u + (2.0f * P[j - 1u] - 5.0f * P[j] + 4.0f * P[j + 1u] - P[j + 2u]) * u2 \
+                       + (-P[j - 1u] + 3.0f * P[j] - 3.0f * P[j + 1u] + P[j + 2u]) * u3))
+                sx = CR(KX);
+                sy = CR(KY);
+                w = CR(KW) * (1.0f + e * 0.15f + 0.05f * dsp_sin(ph));
+#undef CR
+                dx = KX[j + 1u] - KX[j], dy = KY[j + 1u] - KY[j];   /* (the normal: across the spine) */
+                ln = fm_sqrtf(dx * dx + dy * dy) + 1e-4f;
+                x0 = cx + (int32_t)((sx - dy / ln * w * vv) * fr);
+                y0 = cy + (int32_t)((sy + dx / ln * w * vv) * fr);
+                if (k) {
+                    float sp = (float)k / (float)n, face = fm_clampf((w < 0.0f ? -w : w) * 6.0f, 0.3f, 1.0f);
+                    uint16_t col = mix565(ramp_at(rp, sp), K_INK, 0.15f + 0.4f * edge);
+                    cv_line(px, py, x0, y0, mix565(K_BG, col, fm_clampf((0.3f + 0.75f * edge) * face, 0.0f, 1.0f)));
+                }
+                px = x0, py = y0;
             }
-            lx0 = x0, ly0 = y0, lx1 = x1, ly1 = y1;
         }
         break;
     }
