@@ -45,7 +45,7 @@
 #include "voice.h"
 
 #define IDM_ROLE "SCAPE"
-#define IDM_VERSION "0.5.7 STRATA"
+#define IDM_VERSION "0.5.8 STRATA"
 #define NTRACK 8
 #define NSTEP 16
 
@@ -143,7 +143,9 @@ static const char *const SND_NAME[NENGINE][NSND] = {
 typedef struct {
     uint8_t on, deg, colour, voicing;    /* deg 0..13 (two octaves of the scale) */
     uint8_t gate, vel, rat, chance;      /* gate in steps; rat: hits in the step, 1..4; chance: 0..100 % */
-    uint8_t slide, late, rsv[2];         /* late: eighths of a 16th behind the grid, 0..7 */
+    uint8_t slide, late;                 /* late: eighths of a 16th behind the grid, 0..7 */
+    int8_t oct;                          /* octaves from the track's, -3..3 (the keys' OCT when it was written) */
+    uint8_t rsv;
 } step_t;
 typedef struct {
     step_t st[NSTEP];
@@ -151,7 +153,7 @@ typedef struct {
     uint8_t glide, crush, mutate, lshape;
     int8_t lrate, ldepth;
     uint8_t ltarget, wtype, wamt, wmove, drive, shin, preset, fam;   /* fam: its sound's family (its name, its form) */
-    uint8_t plays, rsv2[3];              /* PLAYS: PL_MONO .. PL_ECHO + u */   /* shin: SHATTER takes this track (the mixer's
+    uint8_t plays, trim, rsv2[2];        /* PLAYS: PL_MONO .. PL_ECHO + u; trim: its sound's level (32: as is) */   /* shin: SHATTER takes this track (the mixer's
                                           * black keys); preset: the sound PRESET last gave it (NOPRESET: its own) */
     /* EDGE: the warp, its amount; MOVE: the envelope to
                                           * the table's position; DRIVE */
@@ -182,7 +184,7 @@ static int idm_settings_ok(void)
             || k->brush >= NCOLOUR || k->engine >= NENGINE || k->glide > 127u || k->crush > 127u || k->mutate > 127u
             || k->lshape >= NSHAPE || k->lrate < LFO_RATE_MIN || k->lrate > LFO_RATE_MAX || k->ldepth < -63
             || k->ldepth > 63 || k->ltarget >= NLTARGET || k->wtype >= NWARP || k->wamt > 127u || k->wmove > 127u
-            || k->drive > 127u || k->shin > 1u || k->fam >= NFAM || k->plays >= NPLAYS || k->plays == PL_ECHO + t)
+            || k->drive > 127u || k->shin > 1u || k->trim == 0u || k->fam >= NFAM || k->plays >= NPLAYS || k->plays == PL_ECHO + t)
             return 0;
         for (i = 0; i < NSND; i++)
             if (k->snd[i] > 127u)
@@ -190,7 +192,8 @@ static int idm_settings_ok(void)
         for (i = 0; i < NSTEP; i++) {
             const step_t *s = &k->st[i];
             if (s->deg > 13u || s->colour >= NCOLOUR || s->voicing >= NVOICING || s->gate < 1u || s->gate > NSTEP
-                || s->rat < 1u || s->rat > 4u || s->chance > 100u || s->slide > 1u || s->late > 7u)
+                || s->rat < 1u || s->rat > 4u || s->chance > 100u || s->slide > 1u || s->late > 7u
+                || s->oct < -3 || s->oct > 3)
                 return 0;
         }
     }
@@ -319,6 +322,7 @@ static void scene_clear(void)
         k->lrate = 2, k->ltarget = LT_FILTER, k->shin = 1;
         k->fam = (uint8_t)t;
         k->plays = DEF_PLAYS[t];
+        k->trim = 32;
         for (i = 0; i < NSTEP; i++) {
             step_t *s = &k->st[i];
             s->gate = 1, s->vel = 100, s->rat = 1, s->chance = 100;
@@ -576,6 +580,9 @@ typedef struct {
     int8_t lrate, ldepth;
     uint8_t ltarget;
 } preset_t;
+/* each sound's level, set by ear's stand-in: every one held on a mono track and measured, then brought to the same
+ * loudness (32: as it is) */
+static const uint8_t PRESET_TRIM[] = {11, 31, 40, 30, 26, 4, 10, 6, 85, 79, 18, 14, 9, 30, 48, 8, 34, 74, 25, 111, 29, 37, 98, 52, 26, 124, 63, 102, 45, 47, 57, 6, 106, 69, 12, 5, 6, 68, 76, 72, 66, 26, 11, 26, 68, 34, 12, 4};
 #define P_NOLFO LS_SINE, 2, 0, LT_FILTER
 static const preset_t PRESET[NFAM * FAMSIZE] = {   /* a family's six, in family order (BASS .. PAD) */
     /*  name   engine  RATIO/WAVE/TABLE INDEX/ENV/POS ATT REL FB/RESO DECAY SUS CUT   EDGE: warp amt move drive
@@ -589,12 +596,12 @@ static const preset_t PRESET[NFAM * FAMSIZE] = {   /* a family's six, in family 
     {"LOW", E_FM, {8, 40, 110, 110, 60, 110, 110, 40}, W_BEND, 0, 0, 0, 0, 0, LS_DRIFT, -3, 30, LT_TIMBRE},   /* DRONE */
     {"HALF", E_FM, {8, 26, 96, 104, 12, 110, 110, 46}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},
     {"HUM", E_VA, {0, 10, 110, 110, 20, 110, 110, 30}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},
-    {"GLOW", E_WT, {0, 60, 110, 110, 20, 110, 110, 60}, W_MIRROR, 30, 0, 0, 0, 0, LS_SINE, -3, 40, LT_TIMBRE},
+    {"GLOW", E_WT, {0, 60, 110, 110, 20, 110, 110, 86}, W_MIRROR, 30, 0, 0, 0, 0, LS_SINE, -3, 40, LT_TIMBRE},
     {"TIDE", E_VA, {30, 20, 110, 110, 60, 110, 110, 34}, W_BEND, 0, 0, 0, 0, 0, LS_SINE, -4, 50, LT_FILTER},
     {"RUST", E_WT, {64, 20, 110, 110, 30, 110, 110, 40}, W_FOLD, 40, 0, 50, 0, 40, LS_DRIFT, -3, 40, LT_TIMBRE},
     {"SHADOW", E_FM, {32, 24, 18, 62, 0, 40, 30, 66}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},           /* AIR */
     {"ECHO", E_FM, {32, 30, 0, 40, 40, 30, 0, 70}, W_BEND, 0, 0, 0, 0, 50, P_NOLFO},
-    {"MIST", E_WT, {32, 50, 30, 70, 20, 60, 40, 60}, W_BEND, 0, 30, 0, 0, 0, LS_TRI, -1, 30, LT_TIMBRE},
+    {"MIST", E_WT, {32, 50, 30, 70, 20, 60, 40, 88}, W_BEND, 0, 30, 0, 0, 0, LS_TRI, -1, 30, LT_TIMBRE},
     {"WISP", E_FM, {64, 18, 30, 80, 0, 50, 40, 80}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},
     {"BLUR", E_VA, {10, 20, 20, 60, 20, 40, 40, 50}, W_BEND, 0, 0, 0, 0, 0, LS_DRIFT, -1, 20, LT_PITCH},
     {"HOLLOW", E_FM, {32, 64, 0, 26, 30, 22, 0, 100}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},
@@ -625,7 +632,7 @@ static const preset_t PRESET[NFAM * FAMSIZE] = {   /* a family's six, in family 
     {"WIDE", E_VA, {8, 30, 70, 100, 30, 100, 100, 46}, W_BEND, 0, 0, 0, 0, 0, LS_SINE, -2, 44, LT_FILTER},   /* PAD */
     {"SOFT", E_VA, {10, 10, 90, 90, 20, 90, 90, 40}, W_BEND, 0, 0, 0, 0, 0, LS_SINE, -1, 40, LT_TIMBRE},
     {"CLUSTR", E_VA, {0, 20, 100, 100, 70, 100, 100, 24}, W_BEND, 0, 0, 0, 0, 0, LS_DRIFT, -2, 50, LT_FILTER},
-    {"VOX", E_WT, {32, 40, 80, 90, 30, 100, 90, 60}, W_BEND, 0, 0, 0, 0, 0, LS_TRI, -2, 50, LT_TIMBRE},
+    {"VOX", E_WT, {32, 40, 80, 90, 30, 100, 90, 92}, W_BEND, 0, 0, 0, 0, 0, LS_TRI, -2, 50, LT_TIMBRE},
     {"DIRT", E_WT, {112, 30, 60, 80, 40, 100, 100, 40}, W_MIRROR, 40, 0, 60, 0, 50, LS_DRIFT, -1, 50, LT_TIMBRE},
     {"FMPAD", E_FM, {16, 24, 98, 104, 30, 104, 92, 58}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},
 };
@@ -644,6 +651,7 @@ static void trk_preset(uint32_t t, uint32_t p)   /* a sound onto a track */
     k->lshape = P->lshape, k->lrate = P->lrate, k->ldepth = P->ldepth, k->ltarget = P->ltarget;
     k->preset = (uint8_t)(p % NPRESET);
     k->fam = (uint8_t)((p % NPRESET) / FAMSIZE);
+    k->trim = PRESET_TRIM[p % NPRESET];
 }
 
 
@@ -808,7 +816,7 @@ static voice_t *voice_on(uint32_t t, int32_t note, float vel, uint32_t at, uint3
     v->qbits = (uint8_t)(k->crush > 64u ? 12u - (k->crush - 64u) / 8u : 0u);
     v->holdc = 0;
     v->held = 0.0f;
-    v->gain = vel * (float)k->level / 127.0f * 0.15f * ROLE_GAIN[k->fam] * (k->engine == E_VA ? 0.8f : 1.0f);
+    v->gain = vel * (float)k->level / 127.0f * 0.15f * (float)k->trim * (1.0f / 32.0f) * ROLE_GAIN[k->fam] * (k->engine == E_VA ? 0.8f : 1.0f);
     pan = fm_clampf(ROLE_PAN[t] + cents * 0.02f, -1.0f, 1.0f);
     v->pl = 1.0f - (pan > 0.0f ? pan : 0.0f) * 0.7f;
     v->pr = 1.0f + (pan < 0.0f ? pan : 0.0f) * 0.7f;
@@ -1147,7 +1155,7 @@ static void play_step(uint32_t t, uint32_t pos, float vel)
             rat++;                       /* (a sudden burst) */
         mut[t][pos] = (int8_t)clamp(o, -4, 4);
     }
-    deg = (int32_t)s->deg + mut[t][pos];
+    deg = (int32_t)s->deg + 7 * (int32_t)s->oct + mut[t][pos];
     if (k->ltarget == LT_NOTES)          /* the LFO's NOTES: scale steps from it */
         deg += (int32_t)(trk_lfo[t].out * 7.0f + (trk_lfo[t].out >= 0.0f ? 0.5f : -0.5f));
     deg = clamp(deg, -7, 20);
@@ -1519,6 +1527,7 @@ static struct {
     uint32_t fx_at;                      /* the FX button's press (SHATTER: a hold is momentary) */
     uint32_t ov_until;                   /* PRESET: the sound shown, until */
     uint32_t demo_at;                    /* GLO DEMOS: when LOAD was first pressed (a second press within 3 s loads) */
+    int8_t koct;                         /* OCT-/OCT+: the keys' octave, -3..3 */
     uint8_t ctx, page[3], redraw, cur, chord_key, fx_mom, glo_from, demo, demo_arm, sel_used;   /* sel_used: SEL held
                                           * for something else (PRESET, SPACE): its release clears nothing */   /* cur: the STEPS page's step; chord_key: the last chord key + 1 */
 } ui;
@@ -1603,7 +1612,7 @@ static void rec_press(uint32_t k, int w, uint32_t vel)
         ui.cur = (uint8_t)((pos + 1u) % tk->len);
     }
     s = &tk->st[pos];
-    s->on = 1, s->deg = (uint8_t)w, s->colour = tk->brush, s->voicing = 0, s->gate = 1;
+    s->on = 1, s->deg = (uint8_t)w, s->colour = tk->brush, s->voicing = 0, s->gate = 1, s->oct = ui.koct;
     s->vel = (uint8_t)clamp((int32_t)(40u + vel * 87u / 127u), 1, 127);
     s->rat = 1, s->chance = 100, s->slide = 0, s->late = 0;
     mut[set.sel][pos] = 0;
@@ -1625,7 +1634,7 @@ static void rec_release(uint32_t k)      /* its length: as long as it was held *
     tk->st[rec_key[k].step].gate = (uint8_t)clamp((int32_t)(held / (float)RATE16[tk->rate] + 0.5f), 1, NSTEP);
 }
 
-/* UNDO (OCT DN) and REDO (OCT UP), as PULSE's: the tracks as they were before the last edit. A frame watches them: the
+/* UNDO (SEL + OCT-) and REDO (SEL + OCT+), as PULSE's (there, OCT alone): the tracks as they were before the last edit. A frame watches them: the
  * first change after a still moment keeps the still state; once they've been still 0.7 s, that's the next still state.
  * A demo loaded: nothing to undo */
 static track_t undo_buf[NTRACK] PLAT_POOL, undo_shadow[NTRACK] PLAT_POOL;
@@ -1689,7 +1698,7 @@ static void idm_chord_key(uint32_t k, int w, uint32_t vel)
     step_t s;
     memset(&s, 0, sizeof s);
     s.on = 1, s.deg = (uint8_t)w, s.colour = set.trk[t].brush, s.gate = 1, s.vel = 100, s.rat = 1, s.chance = 100;
-    n = chord_notes(t, &s, w, notes);
+    n = chord_notes(t, &s, w + 7 * ui.koct, notes);   /* (OCT-/OCT+: the keys an octave down or up) */
     for (i = 0; i < NVOICE; i++)         /* (a new chord on a mono track takes over) */
         if (vox[i].on && vox[i].trk == t && (!trk_poly(t) || vox[i].key))
             voice_release(&vox[i]);
@@ -1721,6 +1730,7 @@ static void idm_write_step(int w)        /* STEPS: a degree (or, the top key, a 
     else {
         s->on = 1;
         s->deg = (uint8_t)(w > 13 ? 13 : w);
+        s->oct = ui.koct;
         s->colour = k->brush;
         if (!s->gate)
             s->gate = 1;
@@ -2005,7 +2015,17 @@ static void idm_input(void)
         } else if (k == B_REC) {         /* REC: the chord keys write as they're played (an overdub) */
             rec_on ^= 1u;
             app_say("REC", rec_on ? (playing ? "ON: OVERDUB" : "ON: STEP BY STEP") : "OFF");
-        } else if (k == B_OCTDN || k == B_OCTUP) {   /* UNDO, REDO */
+        } else if ((k == B_OCTDN || k == B_OCTUP) && !(btn & 1u << B_SEL)) {   /* OCT: the keys' octave */
+            ui.koct = (int8_t)clamp((int32_t)ui.koct + (k == B_OCTUP ? 1 : -1), -3, 3);
+            {
+                char o[8];
+                o[0] = ui.koct < 0 ? '-' : '+';
+                o[1] = (char)('0' + (ui.koct < 0 ? -ui.koct : ui.koct));
+                o[2] = 0;
+                app_say("OCTAVE", ui.koct ? o : "0");
+            }
+        } else if (k == B_OCTDN || k == B_OCTUP) {   /* SEL held: UNDO, REDO */
+            ui.sel_used = 1;
             if (idm_undo(k == B_OCTUP))
                 app_say(k == B_OCTUP ? "REDONE" : "UNDONE", "");
             else
@@ -2110,6 +2130,13 @@ static void idm_header(const char *left, const char *right_hint, uint32_t pi, ui
     ui_text_r(234, 6, 1, t, playing ? K_AMBER : K_MID);
     if (ext_bpm > 0.0f)
         ui_text_r(234 - 22, 6, 1, "IN", K_AMBER);
+    if (ui.koct) {                       /* the keys' octave, when not 0 */
+        char o[4];
+        o[0] = ui.koct < 0 ? '-' : '+';
+        o[1] = (char)('0' + (ui.koct < 0 ? -ui.koct : ui.koct));
+        o[2] = 0;
+        ui_text(136, 6, 1, o, K_CYAN);
+    }
     if (rec_on)                          /* REC: a red dot, beating while it plays */
         ui_disc(150, 9, 3, !playing || (plat_ms() / 250u) & 1u ? K_RED : mix565(K_RED, K_BG, 0.5f));
     if (set.sh_on)                       /* SHATTER on: a shard by the tempo, lit when it strikes */
@@ -3342,6 +3369,10 @@ int app_expect(const char *what, int *got)
         *got = k->plays;
     else if (!strcmp(what, "fam"))
         *got = k->fam;
+    else if (!strcmp(what, "koct"))
+        *got = ui.koct;
+    else if (!strcmp(what, "soct"))
+        *got = s->oct;
     else if (!strcmp(what, "rec"))
         *got = rec_on;
     else if (!strncmp(what, "st", 2) && what[2] >= '0' && what[2] <= '9') {   /* stN: step N's degree (-1: off) */

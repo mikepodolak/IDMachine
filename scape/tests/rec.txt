@@ -1,5 +1,6 @@
 # SCAPE REC: stopped, the chord keys write step by step; playing, each to the step nearest its press, as long as it
-# was held, over what's there (an overdub). OCT DN undoes the last edit, OCT UP redoes it.
+# was held, over what's there (an overdub). SEL + OCT- undoes the last edit, SEL + OCT+ redoes it; OCT alone moves
+# the keys an octave (and what they write remembers it).
 wait 2400
 tap GLO
 spin K1 -1
@@ -31,11 +32,15 @@ expect st0 0
 expect st1 4
 wait 900
 # undo, redo
+press SEL
 tap OCT-
+release SEL
 wait 20
 expect st0 -1
 expect st1 -1
+press SEL
 tap OCT+
+release SEL
 wait 20
 expect st0 0
 expect st1 4
@@ -51,6 +56,17 @@ expect gate4 2
 expect st0 0
 wait 1500
 shot rec.png
+# OCT+: the keys an octave up; a step written so remembers it
+tap PLAY
+tap OCT+
+expect koct 1
+key w3 down 100
+wait 40
+key w3 up
+wait 40
+expect st2 3
+tap OCT-
+expect koct 0
 tap REC
 expect rec 0
 tap PLAY
