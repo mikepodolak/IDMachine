@@ -3017,8 +3017,11 @@ static void idm_form(uint32_t t, int32_t cx, int32_t cy, int32_t r, float e)
 #undef CR
                 dx = KX[j + 1u] - KX[j], dy = KY[j + 1u] - KY[j];   /* (the normal: across the spine) */
                 ln = fm_sqrtf(dx * dx + dy * dy) + 1e-4f;
-                x0 = cx + (int32_t)((sx - dy / ln * w * vv) * fr);
-                y0 = cy + (int32_t)((sy + dx / ln * w * vv) * fr);
+                {                        /* (turned 45 degrees: it lies along, not down) */
+                    float qx = sx - dy / ln * w * vv, qy = sy + dx / ln * w * vv;
+                    x0 = cx + (int32_t)((qx * 0.7071f + qy * 0.7071f) * fr);
+                    y0 = cy + (int32_t)((qy * 0.7071f - qx * 0.7071f - 0.12f) * fr);
+                }
                 if (k) {
                     float sp = (float)k / (float)n, face = fm_clampf((w < 0.0f ? -w : w) * 6.0f, 0.3f, 1.0f);
                     uint16_t col = mix565(ramp_at(rp, sp), K_INK, 0.15f + 0.4f * edge);
