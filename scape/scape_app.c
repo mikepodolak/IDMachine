@@ -3077,19 +3077,32 @@ static void idm_form(uint32_t t, int32_t cx, int32_t cy, int32_t r, float e)
             }
         break;
     }
-    default: {                           /* PAD: a soft pillow, rings within rings, breathing */
-        float b = 1.0f + 0.04f * dsp_sin(ph) + e * 0.06f;
-        for (i = 0; i < 4; i++) {
-            float sc = (1.0f - 0.22f * (float)i) * b, ax = fr * 1.25f * sc, ay = fr * 0.8f * sc;
-            int32_t yy;
-            for (yy = -(int32_t)ay; yy <= (int32_t)ay; yy++) {
-                float u = (float)yy / ay, u4 = u * u * u * u, wv;
-                int32_t w;
-                wv = 1.0f - u4;          /* (a superellipse: a pillow, not an oval) */
-                wv = wv > 0.0f ? fm_sqrtf(fm_sqrtf(wv)) : 0.0f;
-                w = (int32_t)(ax * wv * (u < -0.6f ? 1.0f - 0.08f * dsp_sin(0.25f) : 1.0f));
-                cv_rect(cx - w, cy + yy + (int32_t)(fr * 0.06f * (float)i), 2 * w, 1,
-                        mix565(ramp_at(rp, (float)i / 3.0f), K_INK, i == 0 ? 0.1f * (1.0f - u) : 0.0f));
+    default: {                           /* PAD: a soft pillow, a dip in its top, rings within it blending, lit above */
+        float b = 1.0f + 0.04f * dsp_sin(ph) + e * 0.06f, ax = fr * 1.3f * b, ay = fr * 0.82f * b;
+        static const ramp_t PAD_IN = {{RGB(240, 140, 190), RGB(206, 150, 214), RGB(188, 158, 222), RGB(246, 208, 182)}};
+        int32_t yy;
+        for (yy = -(int32_t)ay - 2; yy <= (int32_t)ay; yy++) {
+            for (x = -(int32_t)ax; x <= (int32_t)ax; x++) {
+                float nx = (float)x / ax, ny = (float)yy / ay, n2, d, q, rq, edge, lt;
+                if (ny < 0.0f)           /* (the dip in the top, in the middle) */
+                    ny *= 1.0f + 0.14f * fm_exp2f(-nx * nx * 9.0f);
+                n2 = nx * nx * nx * nx + ny * ny * ny * ny;
+                if (n2 > 1.0f)
+                    continue;
+                d = fm_sqrtf(fm_sqrtf(n2));   /* 0 at the heart, 1 at the rim */
+                q = d * 4.0f;            /* four rings: each a step, its inner edge softened */
+                rq = fm_floorf(q);
+                edge = q - rq;
+                lt = (rq + fm_clampf((edge - 0.75f) * 4.0f, 0.0f, 1.0f)) / 4.0f;
+                {
+                    uint16_t c = ramp_at(&PAD_IN, lt);
+                    if (rq >= 3.0f)      /* (the rim: warm cream above, lavender below) */
+                        c = mix565(RGB(250, 214, 170), RGB(196, 160, 222), fm_clampf((ny + 0.6f) / 1.4f, 0.0f, 1.0f));
+                    c = mix565(c, K_INK, fm_clampf(-ny * 0.22f + 0.04f, 0.0f, 0.3f));   /* (lit from above) */
+                    if (edge < 0.12f && rq > 0.0f)   /* (a ring's lip: a soft shadow under it) */
+                        c = mix565(c, K_BG, 0.12f);
+                    cv_rect(cx + x, cy + yy, 1, 1, c);
+                }
             }
         }
         break;
