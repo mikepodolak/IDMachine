@@ -2938,7 +2938,7 @@ static void idm_splash(uint32_t t)
 /* ---- the forms (Mike's WAVEFORM OPTICS for SCAPE): each family a shape and a gradient of its own, stirring as the
  * track sounds ----
  *   BASS   a ribbon dipping once: gold to crimson         DRONE  three bars: teal, indigo, ice
- *   AIR    a ribbon twisting through the air: lavender to rose
+ *   AIR    a ribbon of wires twisting twice: lavender to rose
  *   CHORD  three diamonds stacked: peach, magenta, violet PLUCK  beads joined, rising and falling: lime to aqua
  *   LEAD   a swoosh climbing away: magenta to cyan        TEXTR  glitched tiles, skewed: violet to lime
  *   PAD    a soft pillow, rings within rings: peach to rose */
@@ -2961,6 +2961,45 @@ static const ramp_t FORM_RAMP[NFAM] = {
     {{RGB(200, 60, 255), RGB(74, 107, 255), RGB(40, 230, 230), RGB(184, 255, 46)}},    /* TEXTR */
     {{RGB(248, 210, 170), RGB(214, 168, 220), RGB(200, 150, 210), RGB(240, 140, 184)}},/* PAD */
 };
+
+/* anti-aliased lines (Xiaolin Wu's), blended into what's drawn already: the wire forms */
+static void aa_px(int32_t x, int32_t y, uint16_t c, float a)
+{
+    y += cv_oy;
+    if (a > 0.0f && (uint32_t)x < cv_w && y >= cv_y0 && y < cv_y1) {
+        uint32_t i = (uint32_t)y * cv_w + (uint32_t)x;
+        cv_px[i] = swap16(mix565(swap16(cv_px[i]), c, a > 1.0f ? 1.0f : a));
+    }
+}
+static void aa_line(float x0, float y0, float x1, float y1, uint16_t c, float a)
+{
+    int steep = fm_fabsf(y1 - y0) > fm_fabsf(x1 - x0);
+    float dx, dy, g, y;
+    int32_t x, xe;
+    if (steep) {
+        float t = x0;
+        x0 = y0, y0 = t, t = x1, x1 = y1, y1 = t;
+    }
+    if (x0 > x1) {
+        float t = x0;
+        x0 = x1, x1 = t, t = y0, y0 = y1, y1 = t;
+    }
+    dx = x1 - x0, dy = y1 - y0;
+    g = dx < 1e-4f ? 1.0f : dy / dx;
+    x = (int32_t)(x0 + 0.5f), xe = (int32_t)(x1 + 0.5f);
+    y = y0 + g * ((float)x - x0);
+    for (; x <= xe; x++, y += g) {
+        int32_t yi = (int32_t)fm_floorf(y);
+        float f = y - (float)yi;
+        if (steep) {
+            aa_px(yi, x, c, a * (1.0f - f));
+            aa_px(yi + 1, x, c, a * f);
+        } else {
+            aa_px(x, yi, c, a * (1.0f - f));
+            aa_px(x, yi + 1, c, a * f);
+        }
+    }
+}
 
 static void idm_form(uint32_t t, int32_t cx, int32_t cy, int32_t r, float e)
 {
@@ -2993,41 +3032,26 @@ static void idm_form(uint32_t t, int32_t cx, int32_t cy, int32_t r, float e)
             }
         }
         break;
-    case F_AIR: {                        /* a silk ribbon: a thin sweep along the top, a twist, then a broad lobe falling
-                                          * away; drawn as strands along it, bright at its edges and nearly clear between
-                                          * (light through glass) */
-        static const float KX[8] = {-1.2f, -0.95f, -0.45f, -0.05f, 0.18f, 0.5f, 0.78f, 1.0f};
-        static const float KY[8] = {-0.6f, -0.62f, -0.7f, -0.42f, 0.05f, 0.5f, 0.82f, 1.0f};
-        static const float KW[8] = {0.0f, 0.03f, 0.16f, 0.0f, -0.24f, -0.36f, -0.08f, 0.0f};   /* (signed: the twist) */
-        int32_t k, v, n = r * 4, nv = 13;
-        fr *= 1.15f;
+    case F_AIR: {                        /* a ribbon of wires, twisting twice as it travels: the wires gather at each
+                                          * twist and part between, the outer ones brightest (light through it) */
+        int32_t v, k, nv = 8, n = r * 3;
         for (v = 0; v < nv; v++) {
-            float vv = -1.0f + 2.0f * (float)v / (float)(nv - 1), av = vv < 0.0f ? -vv : vv, edge = av * av * av;
-            int32_t px = 0, py = 0;
+            float tv = -1.0f + 2.0f * (float)v / (float)(nv - 1), av = tv < 0.0f ? -tv : tv;
+            float vv = (tv < 0.0f ? -1.0f : 1.0f) * fm_sqrtf(av) * (0.85f + 0.15f * av);   /* (pushed to the edges) */
+            float edge = av * av, px = 0.0f, py = 0.0f;
             for (k = 0; k <= n; k++) {
-                float sv = (float)k / (float)n * 4.999f, u, u2, u3, sx, sy, w, dx, dy, ln;
-                uint32_t j = (uint32_t)sv + 1u;
-                int32_t x0, y0;
-                u = sv - (float)(j - 1u), u2 = u * u, u3 = u2 * u;
-#define CR(P) (0.5f * (2.0f * P[j] + (-P[j - 1u] + P[j + 1u]) * u + (2.0f * P[j - 1u] - 5.0f * P[j] + 4.0f * P[j + 1u] - P[j + 2u]) * u2 \
-                       + (-P[j - 1u] + 3.0f * P[j] - 3.0f * P[j + 1u] + P[j + 2u]) * u3))
-                sx = CR(KX);
-                sy = CR(KY);
-                w = CR(KW) * (1.0f + e * 0.15f + 0.05f * dsp_sin(ph));
-#undef CR
-                dx = KX[j + 1u] - KX[j], dy = KY[j + 1u] - KY[j];   /* (the normal: across the spine) */
-                ln = fm_sqrtf(dx * dx + dy * dy) + 1e-4f;
-                {                        /* (turned 45 degrees: it lies along, not down) */
-                    float qx = sx - dy / ln * w * vv, qy = sy + dx / ln * w * vv;
-                    x0 = cx + (int32_t)((qx * 0.7071f + qy * 0.7071f) * fr);
-                    y0 = cy + (int32_t)((qy * 0.7071f - qx * 0.7071f - 0.12f) * fr);
-                }
+                float sv = (float)k / (float)n, x, y, w, env;
+                env = fm_sqrtf(fm_maxf(dsp_sin(sv * 0.5f), 0.0f));
+                x = -1.25f + 2.5f * sv;
+                y = (0.32f + e * 0.06f) * dsp_sin(sv + 0.02f * dsp_sin(ph));
+                w = 0.38f * dsp_sin(sv * 1.5f - 0.1f + 0.25f + 0.03f * dsp_sin(ph)) * env;
+                x = (float)cx + x * fr;
+                y = (float)cy + (y + w * vv) * fr;
                 if (k) {
-                    float sp = (float)k / (float)n, face = fm_clampf((w < 0.0f ? -w : w) * 6.0f, 0.3f, 1.0f);
-                    uint16_t col = mix565(ramp_at(rp, sp), K_INK, 0.15f + 0.4f * edge);
-                    cv_line(px, py, x0, y0, mix565(K_BG, col, fm_clampf((0.3f + 0.75f * edge) * face, 0.0f, 1.0f)));
+                    uint16_t col = mix565(ramp_at(rp, sv), K_INK, 0.15f + 0.35f * edge);
+                    aa_line(px, py, x, y, col, 0.3f + 0.7f * edge);
                 }
-                px = x0, py = y0;
+                px = x, py = y;
             }
         }
         break;
