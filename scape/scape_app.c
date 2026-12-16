@@ -46,7 +46,7 @@
 #include "voice.h"
 
 #define IDM_ROLE "SCAPE"
-#define IDM_VERSION "0.6.0 BRAIN"
+#define IDM_VERSION "0.6.1 BRAIN"
 #define NTRACK 8
 #define NSTEP 16
 
@@ -244,6 +244,26 @@ static int32_t brain_fit(int32_t deg)
                 bd = d, best = c;
         }
     return best;
+}
+
+/* what the brain does to a follower's degree (and, a chord track that FITs, its colour): the notes played and drawn */
+static int32_t brain_apply(uint32_t t, int32_t deg, uint8_t *colour)
+{
+    const track_t *k = &set.trk[t];
+    if (!set.lead || br_deg < 0 || !k->follow || set.lead == LD_TRACK + t)
+        return deg;
+    if (k->follow & FL_MOVE)
+        deg += br_deg;
+    if (k->follow & FL_FIT) {
+        if (trk_poly(t)) {               /* a chord: the brain's, its root nearest where the step's was */
+            int32_t o = deg - br_deg;
+            o = o >= 0 ? (o + 3) / 7 : -((3 - o) / 7);
+            deg = br_deg + 7 * o;
+            *colour = br_col;
+        } else
+            deg = brain_fit(deg);
+    }
+    return deg;
 }
 
 /* a step's chord, voiced: up to four notes. CLOSE: each note the octave nearest to where the track's last chord sat
@@ -1204,19 +1224,13 @@ static void play_step(uint32_t t, uint32_t pos, float vel)
     if (set.lead == LD_TRACK + t) {      /* the leader: its step is the chord (unless the keys hold one) */
         if (!br_keys)
             brain_set(deg, trk_poly(t) ? s->colour : 1u);
-    } else if (set.lead && br_deg >= 0 && k->follow) {   /* the followers */
-        if (k->follow & FL_MOVE)
-            deg += br_deg;
-        if (k->follow & FL_FIT) {
-            if (trk_poly(t)) {           /* a chord: the brain's, its root nearest where the step's was */
-                int32_t o = deg - br_deg;
-                o = o >= 0 ? (o + 3) / 7 : -((3 - o) / 7);
-                deg = br_deg + 7 * o;
-                fit = *s;
-                fit.colour = br_col;
-                s = &fit;
-            } else
-                deg = brain_fit(deg);
+    } else {                             /* the followers */
+        uint8_t col = s->colour;
+        deg = brain_apply(t, deg, &col);
+        if (col != s->colour) {
+            fit = *s;
+            fit.colour = col;
+            s = &fit;
         }
     }
     deg = clamp(deg, -7, 20);
@@ -2279,16 +2293,21 @@ static void st_dotted(int32_t x0, int32_t x1, int32_t y, uint16_t c)
             cv_rect(x, y, 1, 1, c);
 }
 
+static uint8_t st_raw;                   /* (an echo's mark: its note already the brain's) */
 static void st_mark(uint32_t t, int32_t y0, uint32_t at16, const step_t *s, int32_t x0, int32_t x1, uint16_t c)
 {
-    const int8_t *sh = COLOUR[trk_poly(t) ? s->colour : 0];
-    int32_t i, w = x1 - x0, d = clamp((int32_t)s->deg + mut[t][(at16 / RATE16[set.trk[t].rate]) % set.trk[t].len], 0, 13);
+    uint8_t col = s->colour;             /* (as the brain has it: MOVEd up with the chord, FIT to its tones) */
+    int32_t d = (int32_t)s->deg + mut[t][(at16 / RATE16[set.trk[t].rate]) % set.trk[t].len];
+    if (!st_raw)
+        d = brain_apply(t, d, &col);
+    const int8_t *sh = COLOUR[trk_poly(t) ? col : 0];
+    int32_t i, w = x1 - x0;
     uint32_t f = set.trk[t].fam, sty;    /* how its marks look: by how it plays, then by its sound's family */
     sty = set.trk[t].plays == PL_ARP ? T_ARP : f == F_BASS ? T_BASS : f == F_DRONE ? T_DRONE : f == F_PAD ? T_PAD
         : f == F_TEXTR ? T_TEXTR : trk_poly(t) ? T_CHORD : T_LEAD;
     switch (sty) {
     case T_BASS: {                       /* mass: a block, its height the pitch */
-        int32_t h = 3 + d * 9 / 13;
+        int32_t h = 3 + clamp(d, 0, 13) * 9 / 13;
         st_span(x0, x1 - 1, y0 + ST_H - 2 - h, h, c);
         break;
     }
@@ -2373,12 +2392,16 @@ static void idm_home_strata(void)
                     if (trk_echo_of(u) == (int)i && !k->mute && !set.trk[u].mute) {
                         step_t g = *s;
                         int32_t gy = ST_TOP + (int32_t)(NTRACK - 1u - u) * ST_H;
-                        g.deg = (uint8_t)(s->deg + 2u > 13u ? 13u : s->deg + 2u);
+                        uint8_t gc = s->colour;   /* (from the brain's note, a third up; not moved again) */
+                        int32_t gd = brain_apply(i, (int32_t)s->deg, &gc) + 2;
+                        g.deg = (uint8_t)clamp(gd, 0, 22);
+                        st_raw = 1;
                         g.colour = 0;
                         st_mark(u, gy, (uint32_t)a, &g, x0 + (int32_t)GHOST_LATE * ST_PX,
                                 x0 + (int32_t)(GHOST_LATE + 2u) * ST_PX,
                                 (float)a + (float)GHOST_LATE + 2.0f <= now ? mix565(ROLE_COL_OF(u), K_BG, 0.55f)
                                                                            : ROLE_COL_OF(u));
+                        st_raw = 0;
                     }
             }
         }
