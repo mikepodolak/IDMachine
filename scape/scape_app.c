@@ -45,7 +45,7 @@
 #include "voice.h"
 
 #define IDM_ROLE "SCAPE"
-#define IDM_VERSION "0.5.8 STRATA"
+#define IDM_VERSION "0.5.9 STRATA"
 #define NTRACK 8
 #define NSTEP 16
 
@@ -580,9 +580,10 @@ typedef struct {
     int8_t lrate, ldepth;
     uint8_t ltarget;
 } preset_t;
-/* each sound's level, set by ear's stand-in: every one held on a mono track and measured, then brought to the same
- * loudness (32: as it is) */
-static const uint8_t PRESET_TRIM[] = {11, 31, 40, 30, 26, 4, 10, 6, 85, 79, 18, 14, 9, 30, 48, 8, 34, 74, 25, 111, 29, 37, 98, 52, 26, 124, 63, 102, 45, 47, 57, 6, 106, 69, 12, 5, 6, 68, 76, 72, 66, 26, 11, 26, 68, 34, 12, 4};
+/* each sound's level, by ear's stand-in: every one played on its own family's track (its register, mono or chords),
+ * held and tapped, its loudness measured as hearing weighs it (ITU BS.1770's K-weighting: the lows count less, the
+ * presence more), then all brought to the same (32: as it is) */
+static const uint8_t PRESET_TRIM[] = {7, 33, 52, 50, 32, 9, 9, 4, 37, 34, 11, 8, 14, 35, 65, 13, 63, 62, 25, 85, 24, 36, 71, 33, 21, 54, 41, 71, 31, 35, 82, 11, 101, 56, 20, 9, 9, 79, 86, 88, 80, 47, 10, 40, 147, 16, 12, 4};
 #define P_NOLFO LS_SINE, 2, 0, LT_FILTER
 static const preset_t PRESET[NFAM * FAMSIZE] = {   /* a family's six, in family order (BASS .. PAD) */
     /*  name   engine  RATIO/WAVE/TABLE INDEX/ENV/POS ATT REL FB/RESO DECAY SUS CUT   EDGE: warp amt move drive
@@ -659,7 +660,7 @@ static void trk_preset(uint32_t t, uint32_t p)   /* a sound onto a track */
 static void scene_init(void)
 {
     static const uint8_t RATE[NTRACK] = {0, 4, 0, 1, 1, 0, 0, 3}, OCT[NTRACK] = {2, 2, 5, 4, 4, 5, 5, 4};
-    static const uint8_t LEVEL[NTRACK] = {110, 50, 60, 76, 76, 96, 58, 50}, SEND[NTRACK] = {0, 40, 90, 50, 60, 50, 80, 70};
+    static const uint8_t LEVEL[NTRACK] = {104, 84, 84, 84, 84, 96, 80, 84}, SEND[NTRACK] = {0, 40, 90, 50, 60, 50, 80, 70};
     uint32_t t;
     set.bpm = 110, set.key = 9, set.scale = 1, set.dly = 3;
     for (t = 0; t < NTRACK; t++) {
