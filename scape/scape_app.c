@@ -24,11 +24,11 @@
  *         3 BRAIN    K: LEADS FOLLOWS CHORD ALL    the chord every track follows: the keys', or a track's steps
  *         4 MIXER    K: four tracks' levels        white keys mute T1..T8
  *         5 FX       K: DELAY FEEDBK SHATTER FILTER
- *         6 SONG     K: CURSOR PATTERN REPEATS CHORD   white keys 1-8 write that pattern into the chain at the cursor
- *                                                  (SEL held: in before it), the top key takes the entry out; SEL
- *                                                  alone: song mode on/off (PLAY runs the chain, from the cursor here)
- *   SEQ held + white key 1-8: that pattern (playing: at the bar's end); SEQ + SEL + key: this one copied there first;
- *   SEQ tapped: the SONG page
+ *         6 SONG     the 16 patterns and the chain (as PULSE); K: CURSOR PATTERN REPEATS LENGTH; a key writes
+ *                    that pattern into the chain (SEL held: inserts it); SEL + K4: a copy of the entry in (right),
+ *                    the entry out (left); SEL + K3: the entry's CHORD for the brain; SEL turns song mode on (PLAY
+ *                    runs the chain, from the cursor while this page shows)
+ *   HOME held + a white key: that pattern (A1 .. D4) next, at the bar's end; with SEL held too: the pattern copied there
  *   EDIT  1 STEPS    K: STEP COLOUR VOICING LENGTH white keys write the degree and move on, the top key a rest,
  *                                                  SEL clears the step
  *         2 STEP+    K: RATCHET CHANCE SLIDE LATE
@@ -52,7 +52,7 @@
 #include "voice.h"
 
 #define IDM_ROLE "SCAPE"
-#define IDM_VERSION "0.7.0 SONG"
+#define IDM_VERSION "0.7.1 SONG"
 #define NTRACK 8
 #define NSTEP 16
 
@@ -154,8 +154,8 @@ typedef struct {
     int8_t oct;                          /* octaves from the track's, -3..3 (the keys' OCT when it was written) */
     uint8_t rsv;
 } step_t;
-#define NPAT 8                           /* patterns 1..8 */
-#define NCHAIN 16                        /* the song's chain: up to 16 entries */
+#define NPAT 16                          /* patterns A1 .. D4 (as PULSE) */
+#define NCHAIN 32                        /* the song's chain: up to 32 entries */
 typedef struct {
     step_t st[NSTEP];
     uint8_t len, rate, oct, level, mute, send, brush, engine;   /* brush: the COLOUR the keys play and write */
@@ -179,7 +179,7 @@ typedef struct {
     uint8_t chain_pat[NCHAIN], chain_rep[NCHAIN], chain_chord[NCHAIN];   /* each entry: its pattern, its bars
                                           * (1..16), its chord for the brain (0: leave it; 1..7: i..vii) */
 } settings_t;
-#define SET_MAGIC 0x5343410Au            /* "SCA" 10 */
+#define SET_MAGIC 0x5343410Bu            /* "SCA" 11 */
 static settings_t set;
 static uint8_t set_dirty;
 /* THE BRAIN: one chord the tracks follow. LEADS: the keys you play (each a chord, held till the next), or a track's
@@ -212,8 +212,8 @@ static int step_ok(const step_t *s)
              || s->oct > 3);
 }
 
-/* PATTERNS: eight, each every track's steps, length and rate (the sounds, the mix and the brain stay the song's).
- * The tracks hold the one playing; the others wait here. HOME's SONG page chains them */
+/* PATTERNS: sixteen, A1 .. D4 as PULSE's, each every track's steps, length and rate (the sounds, the mix and the
+ * brain stay the song's). The tracks hold the one playing; the others wait here. HOME's SONG page chains them */
 typedef struct {
     step_t st[NSTEP];
     uint8_t len, rate;
@@ -233,6 +233,10 @@ static void lane_to(track_t *k, const lane_t *l)
     memcpy(k->st, l->st, sizeof k->st);
     k->len = l->len, k->rate = l->rate;
 }
+static void pat_name(char *b, uint32_t n)   /* "A1" .. "D4" */
+{
+    b[0] = (char)('A' + n / 4u), b[1] = (char)('1' + n % 4u), b[2] = 0;
+}
 static void lane_blank(lane_t *l, uint32_t rate)
 {
     uint32_t i;
@@ -242,15 +246,6 @@ static void lane_blank(lane_t *l, uint32_t rate)
         l->st[i].gate = 1, l->st[i].vel = 100, l->st[i].rat = 1, l->st[i].chance = 100;
 }
 static int lane_ok(const lane_t *l);
-static int pat_used(uint32_t n)          /* any step on in it (the playing one: the tracks') */
-{
-    uint32_t t, i;
-    for (t = 0; t < NTRACK; t++)
-        for (i = 0; i < NSTEP; i++)
-            if (n == set.pat ? set.trk[t].st[i].on : pat[n][t].st[i].on)
-                return 1;
-    return 0;
-}
 static void pat_reset_all(void)          /* (a scene) pattern 1 its steps, the rest empty, at each track's rate */
 {
     uint32_t p, t;
@@ -1366,6 +1361,34 @@ static void idm_load_pattern(uint32_t n, uint32_t at)   /* n the tracks' steps (
     set_dirty = 1;
 }
 
+static void chain_insert(uint32_t at, uint32_t p, uint32_t reps, uint32_t chord)   /* an entry at at, the rest along */
+{
+    uint32_t i;
+    if (set.song_len >= NCHAIN || at > set.song_len)
+        return;
+    for (i = set.song_len; i > at; i--)
+        set.chain_pat[i] = set.chain_pat[i - 1u], set.chain_rep[i] = set.chain_rep[i - 1u],
+        set.chain_chord[i] = set.chain_chord[i - 1u];
+    set.chain_pat[at] = (uint8_t)p, set.chain_rep[at] = (uint8_t)reps, set.chain_chord[at] = (uint8_t)chord;
+    set.song_len++;
+}
+
+static void chain_delete(uint32_t at)    /* the entry at at taken out, the rest moved back */
+{
+    uint32_t i;
+    if (at >= set.song_len)
+        return;
+    for (i = at; i + 1u < set.song_len; i++)
+        set.chain_pat[i] = set.chain_pat[i + 1u], set.chain_rep[i] = set.chain_rep[i + 1u],
+        set.chain_chord[i] = set.chain_chord[i + 1u];
+    set.song_len--;
+    set.chain_pat[set.song_len] = 0, set.chain_rep[set.song_len] = 1, set.chain_chord[set.song_len] = 0;
+    if (song_pos >= set.song_len)
+        song_pos = 0;
+    if (!set.song_len)
+        set.song_on = 0;
+}
+
 static void idm_bar_turn(void)           /* audio interrupt, a bar's first 16th: the song moves on, or the queued one */
 {
     if (set.song_on && set.song_len) {
@@ -1748,7 +1771,7 @@ static struct {
     uint32_t ov_until;                   /* PRESET: the sound shown, until */
     uint32_t demo_at;                    /* GLO DEMOS: when LOAD was first pressed (a second press within 3 s loads) */
     int8_t koct;                         /* OCT-/OCT+: the keys' octave, -3..3 */
-    uint8_t seq_used, song_cur;          /* SEQ held for a pattern (its release goes nowhere); SONG's cursor */
+    uint8_t song_cur;                    /* SONG: the chain entry the cursor is on (song_len: past the end, to add) */
     uint8_t ctx, page[3], redraw, cur, chord_key, fx_mom, glo_from, demo, demo_arm, sel_used;   /* sel_used: SEL held
                                           * for something else (PRESET, SPACE): its release clears nothing */   /* cur: the STEPS page's step; chord_key: the last chord key + 1 */
 } ui;
@@ -2014,17 +2037,36 @@ static void idm_knob(uint32_t i, int32_t e)   /* K1..K4: whatever the page shows
             }
             else
                 set.trk[t].level = bump(set.trk[t].level, e * 4, 0, 127);
-        } else if (ui.page[CTX_HOME] == HP_SONG) {   /* CURSOR PATTERN REPEATS CHORD */
-            uint32_t c = ui.song_cur;
+        } else if (ui.page[CTX_HOME] == HP_SONG) {   /* CURSOR PATTERN REPEATS LENGTH (as PULSE); SEL held: K3 the
+                                          * entry's CHORD for the brain, K4 a copy of the entry in (right), it out (left) */
+            uint32_t c = ui.song_cur, selh = plat_buttons() >> B_SEL & 1u;
             if (i == 0u)
-                ui.song_cur = (uint8_t)clamp((int32_t)c + one, 0, set.song_len < NCHAIN ? set.song_len : NCHAIN - 1);
-            else if (c < set.song_len) {
+                ui.song_cur = (uint8_t)clamp((int32_t)c + e, 0, set.song_len < NCHAIN ? set.song_len : NCHAIN - 1);
+            else if (i == 3u && selh) {
+                ui.sel_used = 1;
+                if (one > 0 && c < set.song_len)
+                    chain_insert(c, set.chain_pat[c], set.chain_rep[c], set.chain_chord[c]);
+                else if (one < 0)
+                    chain_delete(c);
+                if (ui.song_cur > set.song_len)
+                    ui.song_cur = set.song_len;
+            } else if (i == 3u) {
+                uint32_t q;
+                set.song_len = (uint8_t)clamp((int32_t)set.song_len + one, 0, NCHAIN);
+                for (q = set.song_len; q < NCHAIN; q++)   /* entries past the end start fresh */
+                    set.chain_pat[q] = 0, set.chain_rep[q] = 1, set.chain_chord[q] = 0;
+                if (ui.song_cur > set.song_len)
+                    ui.song_cur = set.song_len;
+                if (!set.song_len)
+                    set.song_on = 0;
+            } else if (c < set.song_len) {
                 if (i == 1u)
-                    set.chain_pat[c] = (uint8_t)(((int32_t)set.chain_pat[c] + one + NPAT) % NPAT);
-                else if (i == 2u)
-                    set.chain_rep[c] = bump(set.chain_rep[c], one, 1, 16);
-                else
+                    set.chain_pat[c] = (uint8_t)(((int32_t)set.chain_pat[c] + e % NPAT + NPAT) % NPAT);
+                else if (i == 2u && selh) {
                     set.chain_chord[c] = bump(set.chain_chord[c], one, 0, 7);
+                    ui.sel_used = 1;
+                } else if (i == 2u)
+                    set.chain_rep[c] = bump(set.chain_rep[c], e, 1, 16);
             }
         } else if (ui.page[CTX_HOME] == HP_BRAIN) {   /* LEADS FOLLOWS CHORD ALL */
             if (i == 0u)
@@ -2194,60 +2236,41 @@ static void idm_input(void)
         }
         if (!(keys & bit) || (ui.keys & bit))
             continue;
-        if (btn & 1u << B_SEQ) {         /* SEQ held + white key: that pattern next, at the bar's end (stopped: now);
-                                          * with SEL too: this one copied there first */
-            ui.seq_used = 1;
-            if (w >= 0 && w < NPAT) {
-                char nm[4] = {'P', (char)('1' + w), 0, 0};
-                if (btn & 1u << B_SEL && (uint32_t)w != set.pat) {
-                    uint32_t t;
+        if ((btn & 1u << B_HOME) && w >= 0) {   /* HOME held + white key: that pattern (A1 .. D4), at the bar's end
+                                          * (stopped: now); SEL held too: the playing one copied there (as PULSE) */
+            char nm[3];
+            pat_name(nm, (uint32_t)w);
+            if (btn & 1u << B_SEL) {
+                uint32_t t;
+                if ((uint32_t)w != set.pat)
                     for (t = 0; t < NTRACK; t++)
                         lane_from(&pat[w][t], &set.trk[t]);
-                    ui.sel_used = 1;
-                    set_dirty = 1;
-                }
-                if (playing && !(set.song_on && set.song_len)) {
-                    pat_next = (int8_t)w;
-                    app_say(btn & 1u << B_SEL ? "COPIED, NEXT" : "NEXT", nm);
-                } else if (!playing) {
-                    idm_load_pattern((uint32_t)w, 0u);
-                    app_say(btn & 1u << B_SEL ? "COPIED TO" : "PATTERN", nm);
-                } else
-                    app_say("SONG IS ON", "SEL ON SONG: OFF");
+                ui.sel_used = 1;
+                app_say("COPIED TO", nm);
+            } else if (!playing) {
+                idm_load_pattern((uint32_t)w, 0u);
+                app_say("PATTERN", nm);
+            } else {
+                pat_next = (int8_t)w;
+                app_say("NEXT", nm);
             }
+            set_dirty = 1;
             ui.redraw = 1;
             continue;
         }
         if (w >= 0 && ui.ctx == CTX_HOME && ui.page[CTX_HOME] == HP_SONG) {   /* SONG: a pattern into the chain */
-            uint32_t c = ui.song_cur, i;
-            if (w == 15) {               /* the top key: the entry out */
-                if (c < set.song_len) {
-                    for (i = c; i + 1u < set.song_len; i++)
-                        set.chain_pat[i] = set.chain_pat[i + 1u], set.chain_rep[i] = set.chain_rep[i + 1u],
-                        set.chain_chord[i] = set.chain_chord[i + 1u];
-                    set.song_len--;
-                    set.chain_pat[set.song_len] = 0, set.chain_rep[set.song_len] = 1, set.chain_chord[set.song_len] = 0;
-                    if (!set.song_len)
-                        set.song_on = 0;
-                    app_say("ENTRY", "OUT");
-                }
-            } else if (w < NPAT) {
-                if ((btn & 1u << B_SEL) && c < set.song_len && set.song_len < NCHAIN) {   /* SEL held: in before */
-                    for (i = set.song_len; i > c; i--)
-                        set.chain_pat[i] = set.chain_pat[i - 1u], set.chain_rep[i] = set.chain_rep[i - 1u],
-                        set.chain_chord[i] = set.chain_chord[i - 1u];
-                    set.song_len++;
-                    set.chain_rep[c] = 1, set.chain_chord[c] = 0;
-                    ui.sel_used = 1;
-                } else if (c >= set.song_len) {
-                    if (set.song_len >= NCHAIN)
-                        continue;
-                    c = set.song_len++;
-                    set.chain_rep[c] = 1, set.chain_chord[c] = 0;
-                }
+            uint32_t c = ui.song_cur < NCHAIN ? ui.song_cur : NCHAIN - 1u;
+            if ((btn & 1u << B_SEL) && c < set.song_len) {   /* SEL held: in before the cursor's entry */
+                chain_insert(c, (uint32_t)w, 1, 0);
+                ui.sel_used = 1;
+            } else {
                 set.chain_pat[c] = (uint8_t)w;
-                ui.song_cur = (uint8_t)(c + 1u < NCHAIN ? c + 1u : c);
+                if (c >= set.song_len) {
+                    set.song_len = (uint8_t)(c + 1u);
+                    set.chain_rep[c] = 1, set.chain_chord[c] = 0;
+                }
             }
+            ui.song_cur = (uint8_t)(c + 1u < NCHAIN ? c + 1u : c);
             set_dirty = 1;
             ui.redraw = 1;
             continue;
@@ -2341,8 +2364,6 @@ static void idm_input(void)
                 ann_say(ui.ctx == CTX_EDIT ? FAM_NAME[set.trk[set.sel].fam] : IDM_ROLE, 0, ANN_NOW);
         } else if (k == B_SEL) {
             ui.sel_used = 0;
-        } else if (k == B_SEQ) {         /* SEQ: held, the white keys pick a pattern; a tap, the SONG page */
-            ui.seq_used = 0;
         } else if (k == B_FX) {          /* SHATTER: a tap toggles it; held, it's on only while held */
             ui.fx_at = plat_ms();
             ui.fx_mom = !set.sh_on;
@@ -2417,13 +2438,6 @@ static void idm_input(void)
         set.sh_on = 0;                   /* (held: let go, it stops) */
         app_say("SHATTER", "OFF");
     }
-    if (!(btn & 1u << B_SEQ) && (ui.btn & 1u << B_SEQ) && !ui.seq_used) {   /* SEQ, a tap: SONG (again: STRATA) */
-        int on = ui.ctx == CTX_HOME && ui.page[CTX_HOME] == HP_SONG;
-        ui.ctx = CTX_HOME;
-        ui.page[CTX_HOME] = on ? HP_STRATA : HP_SONG;
-        ui.knob_last = -1;
-        ui.redraw = 1;
-    }
     if (!(btn & 1u << B_SEL) && (ui.btn & 1u << B_SEL) && !ui.sel_used && ui.ctx == CTX_HOME
         && ui.page[CTX_HOME] == HP_SONG) {   /* SONG: SEL, song mode on, off */
         set.song_on = (uint8_t)(set.song_len ? !set.song_on : 0u);
@@ -2441,17 +2455,15 @@ static void idm_input(void)
     plat_glow(1);
     {                                    /* LEDs: the mixer's live tracks on the white keys, else the keys held */
         uint32_t lk = keys;
-        if (btn & 1u << B_SEQ) {         /* SEQ held: the patterns with something in them */
-            static const uint8_t WK[16] = PLAT_WHITE_KEYS;
-            for (k = 0; k < NPAT; k++)
-                if (pat_used(k) || k == set.pat)
-                    lk |= 1u << WK[k];
-        }
         if (ui.ctx == CTX_HOME && ui.page[CTX_HOME] == HP_MIXER) {
             static const uint8_t WK[16] = PLAT_WHITE_KEYS;
             for (k = 0; k < NTRACK; k++)
                 if (!set.trk[k].mute)
                     lk |= 1u << WK[k];
+        }
+        if ((btn & 1u << B_HOME) || (ui.ctx == CTX_HOME && ui.page[CTX_HOME] == HP_SONG)) {
+            static const uint8_t WK[16] = PLAT_WHITE_KEYS;
+            lk = keys | 1u << WK[set.pat];   /* HOME held, SONG: the pattern playing (as PULSE) */
         }
         plat_leds(btn | (set.sh_on ? 1u << B_FX : 0u) | (rec_on && (!playing || (plat_ms() / 250u) & 1u) ? 1u << B_REC : 0u) | (playing ? 1u << B_PLAY : 0u) | (set_dirty ? 1u << B_SAVE : 0u)
                       | (ui.ctx == CTX_EDIT ? 1u << B_EDIT : ui.ctx == CTX_GLO ? 1u << B_GLO : 1u << B_HOME),
@@ -2491,14 +2503,19 @@ static void idm_header(const char *left, const char *right_hint, uint32_t pi, ui
         o[0] = ui.koct < 0 ? '-' : '+';
         o[1] = (char)('0' + (ui.koct < 0 ? -ui.koct : ui.koct));
         o[2] = 0;
-        ui_text(136, 6, 1, o, K_CYAN);
+        ui_text(140, 6, 1, o, K_CYAN);
     }
-    {                                    /* the pattern: P1..P8 (cyan: the song runs it); the next one, blinking */
-        char p[4] = {'P', (char)('1' + (pat_next >= 0 && (plat_ms() / 200u) & 1u ? (uint32_t)pat_next : set.pat)), 0, 0};
-        ui_text(112, 6, 1, p, pat_next >= 0 ? K_AMBER : set.song_on && set.song_len ? K_CYAN : K_MID);
+    {                                    /* the pattern playing, and the one queued: "A1>B2" (as PULSE) */
+        char pn[6];
+        pat_name(pn, set.pat);
+        if (pat_next >= 0) {
+            pn[2] = '>';
+            pat_name(pn + 3, (uint32_t)pat_next);
+        }
+        ui_text(104, 6, 1, pn, pat_next >= 0 ? K_AMBER : set.song_on && set.song_len ? K_CYAN : K_MID);
     }
     if (rec_on)                          /* REC: a red dot, beating while it plays */
-        ui_disc(150, 9, 3, !playing || (plat_ms() / 250u) & 1u ? K_RED : mix565(K_RED, K_BG, 0.5f));
+        ui_disc(160, 9, 3, !playing || (plat_ms() / 250u) & 1u ? K_RED : mix565(K_RED, K_BG, 0.5f));
     if (set.sh_on)                       /* SHATTER on: a shard by the tempo, lit when it strikes */
         cv_rect(234 - (ext_bpm > 0.0f ? 44 : 26), 8, 10, 3, sh.on ? K_INK : K_PINK);
     cv_rect(6, 18, 228, 1, K_DIM);
@@ -2827,81 +2844,91 @@ static void idm_home_brain(void)
     idm_gauges(names, vals, v, lc);
 }
 
-/* ---- HOME 6: SONG: the eight patterns, and the chain that plays them in order ---- */
+/* ---- HOME 6: SONG (as PULSE's): the sixteen patterns, and the chain that plays them in order ---- */
+static void song_chord(char *b, uint32_t c)   /* an entry's chord: "iv", "V" ("": none) */
+{
+    static const char *const RN[8] = {"", "i", "ii", "iii", "iv", "v", "vi", "vii"};
+    uint32_t j;
+    for (j = 0; RN[c][j]; j++)
+        b[j] = c && !chord_minor(c - 1u) ? (char)(RN[c][j] - 32) : RN[c][j];
+    b[j] = 0;
+}
+
 static void idm_home_song(void)
 {
-    static const char *const RN[8] = {"-", "i", "ii", "iii", "iv", "v", "vi", "vii"};
-    uint32_t i, j, bars = 0, c = ui.song_cur, run = playing && set.song_on && set.song_len && song_started;
-    char a[8], b[8], cc[8], d[8], t[20];
-    const char *names[4] = {"CURSOR", "PATTERN", "REPEATS", "CHORD"}, *vals[4] = {a, b, cc, d};
+    uint32_t i, t, selh = plat_buttons() >> B_SEL & 1u;
+    char a[6], b[6], c[6], d[6];
+    const char *names[4] = {"CURSOR", "PATTERN", selh ? "CHORD" : "REPEATS", "LENGTH"}, *vals[4] = {a, b, c, d};
     float v[4];
-    for (i = 0; i < set.song_len; i++)
-        bars += set.chain_rep[i];
-    ui_text(10, 28, 2, set.song_on ? "SONG ON" : "SONG OFF", set.song_on ? K_CYAN : K_MID);
-    ui_num(t, bars, 1);
-    sc_cat(t, bars == 1u ? " BAR" : " BARS");
-    ui_text_r(232, 33, 1, t, K_MID);
-    for (i = 0; i < NPAT; i++) {         /* the patterns: the playing one lit, the next outlined, the empty dim */
-        int32_t x = 6 + 29 * (int32_t)i;
-        int cur = i == set.pat, nx = pat_next == (int)i, used = pat_used(i);
-        t[0] = (char)('1' + i), t[1] = 0;
-        cv_rect(x, 50, 26, 18, cur ? mix565(K_AMBER, K_BG, 0.35f) : K_FAINT);
-        if (nx && (plat_ms() / 200u) & 1u) {
-            cv_rect(x, 50, 26, 1, K_AMBER);
-            cv_rect(x, 67, 26, 1, K_AMBER);
-            cv_rect(x, 50, 1, 18, K_AMBER);
-            cv_rect(x + 25, 50, 1, 18, K_AMBER);
-        }
-        ui_text_c(x + 13, 56, 1, t, cur ? K_INK : used ? K_MID : K_DIM);
-    }
-    for (i = 0; i < NCHAIN; i++) {      /* the chain: four rows of four; the cursor outlined, the playing one lit */
-        int32_t x = 6 + 58 * (int32_t)(i % 4u), y = 78 + 26 * (int32_t)(i / 4u);
-        int here = i == c, now = run && i == song_pos;
-        uint16_t oc = here ? K_INK : K_FAINT;
-        if (i < set.song_len) {
-            cv_rect(x, y, 54, 22, now ? mix565(K_CYAN, K_BG, 0.5f) : K_FAINT);
-            t[0] = 'P', t[1] = (char)('1' + set.chain_pat[i]), t[2] = 0;
-            ui_text(x + 4, y + 4, 1, t, K_INK);
-            ui_num(t, set.chain_rep[i], 1);
-            ui_text(x + 4, y + 13, 1, "X", K_DIM);
-            ui_text(x + 12, y + 13, 1, t, K_MID);
-            if (set.chain_chord[i]) {    /* (major in capitals, as on KEY) */
-                for (j = 0; RN[set.chain_chord[i]][j]; j++)
-                    t[j] = chord_minor(set.chain_chord[i] - 1u) ? RN[set.chain_chord[i]][j]
-                                                                : (char)(RN[set.chain_chord[i]][j] - 32);
-                t[j] = 0;
-                ui_textm(x + 50 - ui_text_w(t, 1), y + 4, 1, t, K_AMBER);
-            }
-            if (now) {                   /* how far through its bars */
-                int32_t w = 50 * (int32_t)song_rep / (int32_t)set.chain_rep[i];
-                cv_rect(x + 2, y + 20, w, 1, K_CYAN);
-            }
-        } else if (i == set.song_len)
-            ui_text_c(x + 27, y + 8, 1, "+", here ? K_INK : K_DIM);
-        if (here || i < set.song_len) {
-            cv_rect(x, y, 54, 1, oc);
-            cv_rect(x, y + 21, 54, 1, oc);
-            cv_rect(x, y, 1, 22, oc);
-            cv_rect(x + 53, y, 1, 22, oc);
+    for (i = 0; i < NPAT; i++) {         /* the grid: A..D down, 1..4 across; each track with steps, its colour */
+        int32_t x = 10 + 56 * (int32_t)(i % 4u), y = 26 + 22 * (int32_t)(i / 4u);
+        char nm[3];
+        int now = i == set.pat, next = pat_next == (int8_t)i;
+        pat_name(nm, i);
+        cv_rect(x, y, 50, 18, now ? K_CYAN_DIM : K_FAINT);
+        if (next)
+            ui_brackets(x - 1, y - 1, 52, 20, 4, K_AMBER);
+        ui_text(x + 4, y + 6, 1, nm, now ? K_INK : K_MID);
+        for (t = 0; t < NTRACK; t++) {
+            uint32_t j, on = 0;
+            for (j = 0; j < NSTEP && !on; j++)
+                on = now ? set.trk[t].st[j].on : pat[i][t].st[j].on;
+            cv_rect(x + 20 + 3 * (int32_t)t, y + 5, 2, 8, on ? ROLE_COL_OF(t) : K_DIM);
         }
     }
-    ui_num(a, c + 1u, 1);
-    if (c < set.song_len) {
-        b[0] = 'P', b[1] = (char)('1' + set.chain_pat[c]), b[2] = 0;
-        ui_num(cc, set.chain_rep[c], 1);
-        sc_cpy(d, RN[set.chain_chord[c]]);
-        if (set.chain_chord[c] && !chord_minor(set.chain_chord[c] - 1u))
-            for (j = 0; d[j]; j++)
-                d[j] = (char)(d[j] - 32);
+    cv_rect(8, 118, 224, 1, K_FAINT);
+    ui_text(8, 124, 1, "CHAIN", K_MID);
+    ui_text_r(232, 124, 1, set.song_on ? "SONG ON" : "SONG OFF: SEL", set.song_on ? K_AMBER : K_DIM);
+    ui_text(44, 124, 1, selh ? "KEY INS  K4 +/-" : "KEY WRITES", K_DIM);
+    {                                    /* the chain: entries in a row, scrolled to the cursor (playing: the song) */
+        int follow = set.song_on && playing && plat_ms() - ui.knob_at > 2000u;
+        uint32_t at = follow ? song_pos : ui.song_cur;
+        int32_t first = at > 3u ? (int32_t)at - 3 : 0, j;
+        for (j = 0; j < 6; j++) {
+            int32_t e = first + j, x = 8 + 38 * j;
+            if (e > (int32_t)set.song_len || e >= NCHAIN)
+                break;
+            if (e == (int32_t)set.song_len)   /* past the end: where a key adds */
+                ui_text(x + 6, 144, 1, "+", e == (int32_t)ui.song_cur ? K_INK : K_DIM);
+            else {
+                char nm[3], r[4] = {'X', 0, 0, 0}, ch[6];
+                int on = set.song_on && playing && song_started && e == (int32_t)song_pos;
+                pat_name(nm, set.chain_pat[e]);
+                ui_text(x + 4, 140, 2, nm, on ? K_AMBER : K_INK);
+                ui_num(r + 1, set.chain_rep[e], 1);
+                ui_text(x + 6, 158, 1, r, K_MID);
+                if (set.chain_chord[e]) {   /* its chord for the brain, below */
+                    song_chord(ch, set.chain_chord[e]);
+                    ui_textm(x + 17 - ui_text_w(ch, 1) / 2, 176, 1, ch, K_AMBER);
+                }
+                if (on)                  /* how far through its repeats */
+                    cv_rect(x + 2, 168, (30 * ((int32_t)song_rep + 1)) / (int32_t)set.chain_rep[e], 2, K_AMBER);
+            }
+            if (e == (int32_t)ui.song_cur)
+                ui_brackets(x, 136, 34, 36, 4, K_CYAN);
+        }
+    }
+    ui_num(a, ui.song_cur + 1u, 2);
+    if (ui.song_cur < set.song_len) {
+        pat_name(b, set.chain_pat[ui.song_cur]);
+        if (selh) {
+            song_chord(c, set.chain_chord[ui.song_cur]);
+            if (!c[0])
+                c[0] = '-', c[1] = 0;
+        } else {
+            c[0] = 'X';
+            ui_num(c + 1, set.chain_rep[ui.song_cur], 1);
+        }
     } else {
-        sc_cpy(b, "-");
-        sc_cpy(cc, "-");
-        sc_cpy(d, "-");
+        b[0] = '-', b[1] = 0;
+        c[0] = '-', c[1] = 0;
     }
-    v[0] = (float)c / (float)(NCHAIN - 1);
-    v[1] = c < set.song_len ? (float)set.chain_pat[c] / (float)(NPAT - 1) : 0.0f;
-    v[2] = c < set.song_len ? (float)(set.chain_rep[c] - 1u) / 15.0f : 0.0f;
-    v[3] = c < set.song_len ? (float)set.chain_chord[c] / 7.0f : 0.0f;
+    ui_num(d, set.song_len, 2);
+    v[0] = set.song_len ? (float)ui.song_cur / (float)set.song_len : 0.0f;
+    v[1] = ui.song_cur < set.song_len ? (float)set.chain_pat[ui.song_cur] / 15.0f : 0.0f;
+    v[2] = ui.song_cur >= set.song_len ? 0.0f
+           : selh ? (float)set.chain_chord[ui.song_cur] / 7.0f : (float)(set.chain_rep[ui.song_cur] - 1u) / 15.0f;
+    v[3] = (float)set.song_len / (float)NCHAIN;
     idm_gauges(names, vals, v, K_CYAN);
 }
 

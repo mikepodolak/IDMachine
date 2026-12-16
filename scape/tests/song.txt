@@ -1,7 +1,7 @@
-# SCAPE PATTERNS and SONG: eight patterns, each every track's steps (the sounds shared). SEQ held + white key: that
-# pattern (stopped: now; playing: at the bar's end); SEQ + SEL + key: this one copied there first. SEQ tapped: the
-# SONG page: white keys write patterns into the chain, K: CURSOR PATTERN REPEATS CHORD (the brain's, for that entry),
-# SEL turns song mode on; the top key takes an entry out. SAVE keeps every pattern.
+# SCAPE PATTERNS and SONG, as PULSE's: sixteen patterns A1 .. D4, each every track's steps (the sounds shared). HOME
+# held + white key: that pattern (stopped: now; playing: at the bar's end); HOME + SEL + key: the playing one copied
+# there. HOME 6 SONG: white keys write patterns into the chain, K: CURSOR PATTERN REPEATS LENGTH, SEL + K3 the entry's
+# chord for the brain, SEL + K4 an entry in/out, SEL turns song mode on. SAVE keeps every pattern.
 wait 2400
 tap GLO
 spin K1 -1
@@ -25,14 +25,19 @@ key w0 up
 wait 40
 tap REC
 expect st0 0
-# copied to pattern 2, and there: a V at step 2
-press SEQ
+# copied to A2, then there: a V at step 2
+press HOME
 press SEL
 key w1 down 100
 wait 30
 key w1 up
 release SEL
-release SEQ
+wait 30
+expect pat 0
+key w1 down 100
+wait 30
+key w1 up
+release HOME
 wait 30
 expect pat 1
 expect st0 0
@@ -47,22 +52,22 @@ wait 40
 tap REC
 expect st1 4
 # back to 1: no V there
-press SEQ
+press HOME
 key w0 down 100
 wait 30
 key w0 up
-release SEQ
+release HOME
 wait 30
 expect pat 0
 expect st1 -1
 # playing: 2 queued, in at the bar's end
 tap PLAY
 wait 300
-press SEQ
+press HOME
 key w1 down 100
 wait 30
 key w1 up
-release SEQ
+release HOME
 expect patnext 1
 expect pat 0
 wait 2300
@@ -70,8 +75,8 @@ expect pat 1
 expect patnext -1
 tap PLAY
 wait 100
-# the SONG page: 1, then 2 twice on V
-tap SEQ
+# the SONG page: A1, then A2 twice on v
+spin SELECT -1
 wait 30
 expect ctx 0
 expect page 5
@@ -89,17 +94,31 @@ spin K1 -1
 wait 20
 spin K3 1
 wait 20
-spin K4 1
+press SEL
+spin K3 1
 wait 20
-spin K4 1
+spin K3 1
 wait 20
-spin K4 1
+spin K3 1
 wait 20
-spin K4 1
+spin K3 1
 wait 20
-spin K4 1
+spin K3 1
 wait 20
 shot song.png
+release SEL
+wait 20
+expect songon 0
+# SEL + K4: a copy of the entry in, then out
+press SEL
+spin K4 1
+wait 20
+expect songlen 3
+spin K4 -1
+wait 20
+expect songlen 2
+release SEL
+wait 20
 spin K1 -1
 wait 20
 expect songcur 0
@@ -122,11 +141,11 @@ expect pat 0
 tap PLAY
 wait 100
 # kept: SAVE, a restart
-press SEQ
+press HOME
 key w1 down 100
 wait 30
 key w1 up
-release SEQ
+release HOME
 wait 30
 expect pat 1
 tap SAVE
@@ -137,11 +156,11 @@ expect pat 1
 expect songlen 2
 expect songon 1
 expect st1 4
-press SEQ
+press HOME
 key w0 down 100
 wait 30
 key w0 up
-release SEQ
+release HOME
 wait 30
 expect pat 0
 expect st0 0
