@@ -2993,31 +2993,47 @@ static void idm_form(uint32_t t, int32_t cx, int32_t cy, int32_t r, float e)
             }
         }
         break;
-    case F_AIR: {                        /* a ribbon twisting: two edges about a sweeping spine, crossing */
-        int32_t k, n = r * 5;
+    case F_AIR: {                        /* a ribbon twisting, sheer: its edges bright, between them a faint veil */
+        int32_t k, n = r * 6, lx0 = 0, ly0 = 0, lx1 = 0, ly1 = 0;
         for (k = 0; k <= n; k++) {
-            float sv = (float)k / (float)n, sx, sy, w, nx, ny;
+            float sv = (float)k / (float)n, sx, sy, w, lt;
+            int32_t x0, y0, x1, y1;
             sx = -0.95f + 1.75f * sv;
             sy = -0.55f + 1.25f * sv * sv - 0.35f * dsp_sin(sv * 0.5f);
-            w = 0.32f * dsp_sin(sv * 0.75f + ph * 0.2f + e * 0.1f);   /* (the twist: its width through zero) */
-            nx = -0.6f, ny = 0.8f;
-            {
-                int32_t x0 = cx + (int32_t)((sx + nx * w) * fr), y0 = cy + (int32_t)((sy + ny * w) * fr);
-                int32_t x1 = cx + (int32_t)((sx - nx * w) * fr), y1 = cy + (int32_t)((sy - ny * w) * fr);
-                float lt = 0.35f + 0.65f * (w < 0.0f ? -w : w) / 0.32f;   /* (the face turned to the light) */
-                cv_line(x0, y0, x1, y1, mix565(K_BG, ramp_at(rp, sv), lt));
-                cv_line(x0 + 1, y0, x1 + 1, y1, mix565(K_BG, ramp_at(rp, sv), lt));
+            w = 0.34f * dsp_sin(sv * 0.75f + ph * 0.2f + e * 0.1f);   /* (the twist: its width through zero) */
+            x0 = cx + (int32_t)((sx - 0.6f * w) * fr), y0 = cy + (int32_t)((sy + 0.8f * w) * fr);
+            x1 = cx + (int32_t)((sx + 0.6f * w) * fr), y1 = cy + (int32_t)((sy - 0.8f * w) * fr);
+            lt = (w < 0.0f ? -w : w) / 0.34f;
+            if (k % 2 == 0)              /* the veil: sheer, pale, every other strand */
+                cv_line(x0, y0, x1, y1, mix565(K_BG, mix565(ramp_at(rp, sv), K_INK, 0.3f), 0.32f + 0.38f * lt));
+            if (k) {                     /* the edges: thin and bright, lighter where it faces the light */
+                cv_line(lx0, ly0, x0, y0, mix565(ramp_at(rp, sv), K_INK, 0.25f + 0.25f * lt));
+                cv_line(lx1, ly1, x1, y1, mix565(ramp_at(rp, sv), K_INK, 0.15f + 0.2f * lt));
             }
+            lx0 = x0, ly0 = y0, lx1 = x1, ly1 = y1;
         }
         break;
     }
-    case F_CHORD:                        /* three diamonds, the bottom first, spreading as it sounds */
+    case F_CHORD:                        /* three diamonds, slabs stacked: each a thickness and a shadow on the one below */
         for (i = 2; i >= 0; i--) {
             int32_t dy = cy - r / 2 + i * (int32_t)(fr * (0.42f + e * 0.08f)), hh = r * 2 / 5, ww = r * 4 / 5;
-            for (y = -hh; y <= hh; y++) {
+            int32_t th = r / 10 > 2 ? r / 10 : 2, sh = r / 6 > 3 ? r / 6 : 3;
+            if (i < 2)                   /* its shadow, cast down onto the slab below */
+                for (y = -hh; y <= hh; y++) {
+                    int32_t w = ww * (hh - (y < 0 ? -y : y)) / hh;
+                    cv_rect(cx - w, dy + y + sh, 2 * w + 1, 1, mix565(ramp_at(rp, (float)(i + 1) / 3.0f), K_BG, 0.72f));
+                }
+            for (y = 0; y <= hh + th; y++) {   /* its edge: the lower half, deeper, the slab's thickness */
+                int32_t yy = y > hh ? hh : y, w = ww * (hh - yy) / hh;
+                if (w <= 0)
+                    continue;
+                cv_rect(cx - w, dy + y, 2 * w + 1, 1, mix565(ramp_at(rp, (float)i / 3.0f + 0.3f), K_BG, 0.45f));
+            }
+            for (y = -hh; y <= hh; y++) {  /* its face */
                 int32_t w = ww * (hh - (y < 0 ? -y : y)) / hh;
                 cv_rect(cx - w, dy + y, 2 * w + 1, 1,
-                        ramp_at(rp, (float)i / 3.0f + ((float)y / (float)hh + 1.0f) * 0.16f));
+                        mix565(ramp_at(rp, (float)i / 3.0f + ((float)y / (float)hh + 1.0f) * 0.16f), K_INK,
+                               y < 0 ? 0.12f * (float)(-y) / (float)hh : 0.0f));
             }
         }
         break;
@@ -3034,8 +3050,12 @@ static void idm_form(uint32_t t, int32_t cx, int32_t cy, int32_t r, float e)
             cv_line(px[i], py[i] + 1, px[i + 1], py[i + 1] + 1, ramp_at(rp, ((float)i + 0.5f) / 4.0f));
         }
         for (i = 0; i < 5; i++) {
-            int lit = e > 0.05f && (int32_t)(ph * 10.0f) % 5 == i;
-            ui_disc(px[i], py[i], r / 5 > 2 ? r / 5 : 2, lit ? K_INK : ramp_at(rp, (float)i / 4.0f));
+            int lit = e > 0.05f && (int32_t)(ph * 10.0f) % 5 == i, rad = r / 5 > 2 ? r / 5 : 2;
+            uint16_t bc = ramp_at(rp, (float)i / 4.0f);
+            if (lit)                     /* (sounding: a halo in its own colour) */
+                ui_disc(px[i], py[i], rad + 2, mix565(bc, K_BG, 0.5f));
+            ui_disc(px[i], py[i], rad, bc);
+            ui_disc(px[i] - rad / 3, py[i] - rad / 3, rad / 3 > 1 ? rad / 3 : 1, mix565(bc, K_INK, 0.35f));   /* (a glint) */
         }
         break;
     }
@@ -3059,7 +3079,7 @@ static void idm_form(uint32_t t, int32_t cx, int32_t cy, int32_t r, float e)
         break;
     }
     case F_TEXTR: {                      /* glitched tiles, skewed, the light from the lower left to the upper right */
-        static const char *const MAP[6] = {"a.a.BB", "..BBBa", "aBB.B.", "a.BBa.", "BB.BB.", ".aaBB."};
+        static const char *const MAP[6] = {"a.a.BB", "..BB.a", "aBB.a.", "a.BBa.", "BB.Ba.", ".a.B.a"};
         int32_t gx, gy, cw = r * 2 / 6;
         uint32_t flick = e > 0.05f ? (plat_ms() / 80u) % 6u : 9u;
         for (gy = 0; gy < 6; gy++)
@@ -3093,14 +3113,19 @@ static void idm_form(uint32_t t, int32_t cx, int32_t cy, int32_t r, float e)
                 q = d * 4.0f;            /* four rings: each a step, its inner edge softened */
                 rq = fm_floorf(q);
                 edge = q - rq;
-                lt = (rq + fm_clampf((edge - 0.75f) * 4.0f, 0.0f, 1.0f)) / 4.0f;
-                {
+                lt = rq / 4.0f;
+                {                        /* each ring a raised band: its outer edge caught by the light (above) or
+                                          * falling away (below), its inner edge a shadow cast by the ring within */
                     uint16_t c = ramp_at(&PAD_IN, lt);
+                    float up = -ny;      /* (above: + ; below: -) */
                     if (rq >= 3.0f)      /* (the rim: warm cream above, lavender below) */
                         c = mix565(RGB(250, 214, 170), RGB(196, 160, 222), fm_clampf((ny + 0.6f) / 1.4f, 0.0f, 1.0f));
-                    c = mix565(c, K_INK, fm_clampf(-ny * 0.22f + 0.04f, 0.0f, 0.3f));   /* (lit from above) */
-                    if (edge < 0.12f && rq > 0.0f)   /* (a ring's lip: a soft shadow under it) */
-                        c = mix565(c, K_BG, 0.12f);
+                    if (edge > 0.7f)     /* the outer lip */
+                        c = up > 0.0f ? mix565(c, K_INK, (edge - 0.7f) * 1.2f * up)
+                                      : mix565(c, K_BG, (edge - 0.7f) * 1.1f * -up);
+                    if (edge < 0.3f && rq > 0.0f)   /* the shadow of the ring within, stronger below */
+                        c = mix565(c, K_BG, (0.3f - edge) * (0.9f + 0.6f * fm_clampf(ny, 0.0f, 1.0f)));
+                    c = mix565(c, K_INK, fm_clampf(up * 0.15f, 0.0f, 0.15f));   /* (lit from above) */
                     cv_rect(cx + x, cy + yy, 1, 1, c);
                 }
             }
