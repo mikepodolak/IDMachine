@@ -2935,93 +2935,162 @@ static void idm_splash(uint32_t t)
     ui_text_c(120, 86, 1, IDM_VERSION, K_DIM);
 }
 
-/* ---- the forms: each family a shape of its own, each a different silhouette at a glance (PULSE's families have
- * theirs); lit from the top in the track's colour, deep below; each stirs when the track sounds ----
- *   BASS   a monolith: a solid block, heavy         DRONE  a ring, a gap turning slowly
- *   AIR    chevrons trailing away                   CHORD  columns: notes stacked side by side
- *   PLUCK  beads climbing, one lit                  LEAD   a spike, and a lesser one
- *   TEXTR  grains scattered, denser low             PAD    a cloud: a soft oval of fine rows */
+/* ---- the forms (Mike's WAVEFORM OPTICS for SCAPE): each family a shape and a gradient of its own, stirring as the
+ * track sounds ----
+ *   BASS   a ribbon dipping once: gold to crimson         DRONE  three bars: teal, indigo, ice
+ *   AIR    a ribbon twisting through the air: lavender to rose
+ *   CHORD  three diamonds stacked: peach, magenta, violet PLUCK  beads joined, rising and falling: lime to aqua
+ *   LEAD   a swoosh climbing away: magenta to cyan        TEXTR  glitched tiles, skewed: violet to lime
+ *   PAD    a soft pillow, rings within rings: peach to rose */
+typedef struct {
+    uint16_t c[4];
+} ramp_t;
+static uint16_t ramp_at(const ramp_t *rp, float t)   /* four colours, evenly along 0..1 */
+{
+    float u = fm_clampf(t, 0.0f, 0.999f) * 3.0f;
+    uint32_t i = (uint32_t)u;
+    return mix565(rp->c[i], rp->c[i + 1u], u - (float)i);
+}
+static const ramp_t FORM_RAMP[NFAM] = {
+    {{RGB(255, 214, 64), RGB(255, 110, 40), RGB(214, 24, 48), RGB(120, 0, 32)}},       /* BASS */
+    {{RGB(10, 160, 150), RGB(70, 60, 220), RGB(90, 120, 240), RGB(120, 236, 240)}},    /* DRONE */
+    {{RGB(150, 170, 255), RGB(176, 150, 230), RGB(226, 160, 200), RGB(250, 180, 190)}},/* AIR */
+    {{RGB(255, 180, 110), RGB(255, 80, 150), RGB(214, 58, 240), RGB(120, 44, 224)}},   /* CHORD */
+    {{RGB(214, 255, 58), RGB(150, 245, 130), RGB(70, 238, 200), RGB(30, 232, 224)}},   /* PLUCK */
+    {{RGB(255, 30, 200), RGB(130, 40, 255), RGB(40, 100, 255), RGB(20, 200, 255)}},    /* LEAD */
+    {{RGB(200, 60, 255), RGB(74, 107, 255), RGB(40, 230, 230), RGB(184, 255, 46)}},    /* TEXTR */
+    {{RGB(248, 210, 170), RGB(214, 168, 220), RGB(200, 150, 210), RGB(240, 140, 184)}},/* PAD */
+};
+
 static void idm_form(uint32_t t, int32_t cx, int32_t cy, int32_t r, float e)
 {
-    uint16_t c = ROLE_COL_OF(t), light = mix565(c, K_INK, 0.35f), deep = mix565(c, K_BG, 0.6f);
+    uint32_t f = set.trk[t].fam;
+    const ramp_t *rp = &FORM_RAMP[f];
     float ph = (float)(plat_ms() % 6000u) / 6000.0f, fr = (float)r;
-    int32_t i, y;
-    switch (set.trk[t].fam) {
-    case F_BASS: {                       /* a monolith, its top rising as it sounds */
-        int32_t w = r * 3 / 4, top = cy - r * 3 / 4 - (int32_t)(e * fr * 0.12f), bot = cy + r * 3 / 4;
-        for (y = top; y < bot; y++)
-            cv_rect(cx - w, y, 2 * w, 1, mix565(light, deep, (float)(y - top) / (float)(bot - top)));
-        cv_rect(cx - w, top, 2 * w, 2, K_INK);
-        break;
-    }
-    case F_DRONE: {                      /* a ring, thick, its gap turning */
-        int32_t k;
-        for (k = 0; k < 96; k++) {
-            float a = (float)k / 96.0f, gap = a - ph - fm_floorf(a - ph);
-            int32_t x0, y0;
-            if (gap < 0.08f)
+    int32_t i, x, y;
+    switch (f) {
+    case F_BASS: {                       /* the dip, deepening as it sounds; its colour by height */
+        float th = 0.19f, prev = 0.0f;
+        for (x = -r - 2; x <= r; x++) {
+            float u = (float)x / fr, au = u < 0.0f ? -u : u, yc, sl, te;
+            yc = au > 0.92f ? -0.45f : -0.45f + (0.8f + e * 0.12f) * (0.5f + 0.5f * dsp_sin(0.25f + au / 1.84f));
+            sl = (yc - prev) * fr;       /* (the slope: thicker in the vertical where it's steep, so it reads even) */
+            prev = yc;
+            if (x < -r)
                 continue;
-            x0 = cx + (int32_t)(fr * 0.8f * dsp_sin(a + 0.25f));
-            y0 = cy - (int32_t)(fr * 0.8f * dsp_sin(a));
-            ui_disc(x0, y0, 3 + (int32_t)(e * 2.0f), mix565(light, deep, 0.5f - 0.5f * dsp_sin(a)));
+            te = th * fm_sqrtf(1.0f + sl * sl);
+            for (y = (int32_t)((yc - te) * fr); y <= (int32_t)((yc + te) * fr); y++)
+                cv_rect(cx + x, cy + y, 1, 1, ramp_at(rp, ((float)y / fr + 0.62f) / 1.15f));
         }
         break;
     }
-    case F_AIR:                          /* chevrons, trailing away to the right, fainter */
-        for (i = 0; i < 4; i++) {
-            int32_t x0 = cx - r * 3 / 4 + i * (r * 2 / 5) + (i == 0 ? -(int32_t)(e * fr * 0.15f) : 0), h = r * 2 / 3;
-            uint16_t cc = mix565(light, K_BG, 0.22f * (float)i);
-            cv_line(x0, cy - h, x0 + h * 2 / 3, cy, cc);
-            cv_line(x0, cy + h, x0 + h * 2 / 3, cy, cc);
-            cv_line(x0 + 1, cy - h, x0 + 1 + h * 2 / 3, cy, cc);
-            cv_line(x0 + 1, cy + h, x0 + 1 + h * 2 / 3, cy, cc);
+    case F_DRONE:                        /* three bars, the gradient along them, drifting */
+        for (i = 0; i < 3; i++) {
+            int32_t y0 = cy - r / 3 + i * (r / 3), h = r / 7 > 2 ? r / 7 : 2;
+            for (x = -r; x <= r; x++) {
+                float u = ((float)x / fr + 1.0f) * 0.5f + 0.04f * dsp_sin(ph + (float)i * 0.3f) * (1.0f + e);
+                cv_rect(cx + x, y0 - h / 2, 1, h, ramp_at(rp, u));
+            }
         }
         break;
-    case F_CHORD: {                      /* columns: notes side by side, their heights a chord */
-        static const uint8_t H[4] = {6, 9, 7, 10};
-        for (i = 0; i < 4; i++) {
-            int32_t h = (int32_t)H[i] * r / 10 + (int32_t)(e * fr * 0.15f * (float)(i & 1)), x0 = cx - r + i * (r / 2);
-            int32_t top = cy + r * 3 / 4 - h;
-            for (y = top; y < cy + r * 3 / 4; y++)
-                cv_rect(x0, y, r / 2 - 3, 1, mix565(light, deep, (float)(y - top) / (float)(h > 0 ? h : 1)));
-        }
-        break;
-    }
-    case F_PLUCK:                        /* beads climbing, one lit */
-        for (i = 0; i < 5; i++) {
-            int lit = (int32_t)(ph * 10.0f) % 5 == i && e > 0.05f;
-            ui_disc(cx - r + i * (r / 2), cy + r / 2 - i * (r / 4), 2 + i * r / 24, lit ? K_INK : mix565(deep, light, (float)i / 4.0f));
-        }
-        break;
-    case F_LEAD: {                       /* a spike, and a lesser one */
-        int32_t h = (int32_t)(fr * (1.5f + e * 0.2f)), base = cy + r * 3 / 4;
-        for (y = 0; y < h; y++) {
-            int32_t w = (r / 3) * y / h;
-            cv_rect(cx - r / 6 - w, base - h + y, 2 * w + 1, 1, mix565(light, deep, (float)y / (float)h));
-            if (y > h / 2) {
-                int32_t w2 = (r / 4) * (y - h / 2) / (h / 2);
-                cv_rect(cx + r / 2 - w2, base - h + y, 2 * w2 + 1, 1, mix565(deep, K_BG, 0.2f));
+    case F_AIR: {                        /* a ribbon twisting: two edges about a sweeping spine, crossing */
+        int32_t k, n = r * 5;
+        for (k = 0; k <= n; k++) {
+            float sv = (float)k / (float)n, sx, sy, w, nx, ny;
+            sx = -0.95f + 1.75f * sv;
+            sy = -0.55f + 1.25f * sv * sv - 0.35f * dsp_sin(sv * 0.5f);
+            w = 0.32f * dsp_sin(sv * 0.75f + ph * 0.2f + e * 0.1f);   /* (the twist: its width through zero) */
+            nx = -0.6f, ny = 0.8f;
+            {
+                int32_t x0 = cx + (int32_t)((sx + nx * w) * fr), y0 = cy + (int32_t)((sy + ny * w) * fr);
+                int32_t x1 = cx + (int32_t)((sx - nx * w) * fr), y1 = cy + (int32_t)((sy - ny * w) * fr);
+                float lt = 0.35f + 0.65f * (w < 0.0f ? -w : w) / 0.32f;   /* (the face turned to the light) */
+                cv_line(x0, y0, x1, y1, mix565(K_BG, ramp_at(rp, sv), lt));
+                cv_line(x0 + 1, y0, x1 + 1, y1, mix565(K_BG, ramp_at(rp, sv), lt));
             }
         }
         break;
     }
-    case F_TEXTR:                        /* grains, denser low, some falling as it sounds */
-        for (i = 0; i < 70; i++) {
-            uint32_t h = st_hash((uint32_t)i * 2654435761u + 17u);
-            float fy = (float)(h & 255u) / 255.0f, fx2 = (float)(h >> 8 & 255u) / 255.0f;
-            int32_t xx;
-            fy = 1.0f - fy * fy;
-            y = cy - r + (int32_t)(fy * 2.0f * fr) + (h % 5u == 0u ? (int32_t)(e * 6.0f) : 0);
-            xx = cx - r * 5 / 4 + (int32_t)(fx2 * 2.5f * fr);
-            cv_rect(xx, y, (h >> 16) % 3u == 0u ? 2 : 1, (h >> 16) % 3u == 0u ? 2 : 1, mix565(light, deep, fy));
+    case F_CHORD:                        /* three diamonds, the bottom first, spreading as it sounds */
+        for (i = 2; i >= 0; i--) {
+            int32_t dy = cy - r / 2 + i * (int32_t)(fr * (0.42f + e * 0.08f)), hh = r * 2 / 5, ww = r * 4 / 5;
+            for (y = -hh; y <= hh; y++) {
+                int32_t w = ww * (hh - (y < 0 ? -y : y)) / hh;
+                cv_rect(cx - w, dy + y, 2 * w + 1, 1,
+                        ramp_at(rp, (float)i / 3.0f + ((float)y / (float)hh + 1.0f) * 0.16f));
+            }
         }
         break;
-    default: {                           /* PAD: a cloud, a soft oval of fine rows, breathing */
-        float b = 1.0f + 0.05f * dsp_sin(ph) + e * 0.08f;
-        for (y = -r * 2 / 3; y <= r * 2 / 3; y += 2) {
-            float u = (float)y / (fr * 0.67f);
-            int32_t w = (int32_t)(fr * 1.3f * b * fm_sqrtf(fm_clampf(1.0f - u * u, 0.0f, 1.0f)));
-            cv_rect(cx - w, cy + y, 2 * w, 1, mix565(light, deep, (u + 1.0f) * 0.5f));
+    case F_PLUCK: {                      /* beads joined: low, high, low, high, between; one lit as it sounds */
+        static const int8_t PY[5] = {5, -2, 4, -4, 1};
+        int32_t px[5], py[5];
+        for (i = 0; i < 5; i++) {
+            px[i] = cx - r + i * (r / 2);
+            py[i] = cy + PY[i] * r / 10;
+        }
+        for (i = 0; i < 4; i++)
+        {
+            cv_line(px[i], py[i], px[i + 1], py[i + 1], ramp_at(rp, ((float)i + 0.5f) / 4.0f));
+            cv_line(px[i], py[i] + 1, px[i + 1], py[i + 1] + 1, ramp_at(rp, ((float)i + 0.5f) / 4.0f));
+        }
+        for (i = 0; i < 5; i++) {
+            int lit = e > 0.05f && (int32_t)(ph * 10.0f) % 5 == i;
+            ui_disc(px[i], py[i], r / 5 > 2 ? r / 5 : 2, lit ? K_INK : ramp_at(rp, (float)i / 4.0f));
+        }
+        break;
+    }
+    case F_LEAD: {                       /* a swoosh: up from the low left, a hump, a dip, away to the top right */
+        static const float PX[7] = {-1.3f, -1.0f, -0.35f, 0.1f, 0.5f, 1.0f, 1.3f};
+        static const float PY[7] = {1.2f, 0.85f, -0.28f, 0.22f, 0.0f, -1.0f, -1.6f}, PW[7] = {0, 0.01f, 0.15f, 0.13f, 0.09f, 0.01f, 0};
+        int32_t k, n = r * 10;
+        for (k = 0; k <= n; k++) {       /* (Catmull-Rom through the keys) */
+            float sv = (float)k / (float)n * 3.999f, u, u2, u3, sx, sy, w;
+            uint32_t j = (uint32_t)sv + 1u;
+            u = sv - (float)(j - 1u), u2 = u * u, u3 = u2 * u;
+#define CR(P) (0.5f * (2.0f * P[j] + (-P[j - 1u] + P[j + 1u]) * u + (2.0f * P[j - 1u] - 5.0f * P[j] + 4.0f * P[j + 1u] - P[j + 2u]) * u2 \
+                       + (-P[j - 1u] + 3.0f * P[j] - 3.0f * P[j + 1u] + P[j + 2u]) * u3))
+            sx = CR(PX);
+            sy = CR(PY) - (j >= 4u ? e * 0.12f * u : 0.0f);
+            w = fm_maxf(CR(PW), 0.0f) + 0.015f;
+#undef CR
+            cv_rect(cx + (int32_t)(sx * fr), cy + (int32_t)((sy - w) * fr), 2, (int32_t)(2.0f * w * fr) + 1,
+                    ramp_at(rp, (float)k / (float)n));
+        }
+        break;
+    }
+    case F_TEXTR: {                      /* glitched tiles, skewed, the light from the lower left to the upper right */
+        static const char *const MAP[6] = {"a.a.BB", "..BBBa", "aBB.B.", "a.BBa.", "BB.BB.", ".aaBB."};
+        int32_t gx, gy, cw = r * 2 / 6;
+        uint32_t flick = e > 0.05f ? (plat_ms() / 80u) % 6u : 9u;
+        for (gy = 0; gy < 6; gy++)
+            for (gx = 0; gx < 6; gx++) {
+                char m = MAP[gy][gx];
+                int32_t x0, y0, w, h, k;
+                if (m == '.' || (uint32_t)gx == flick)
+                    continue;
+                w = m == 'B' ? cw : cw / 2;
+                h = m == 'B' ? cw - 2 : cw / 2;
+                x0 = cx - r + gx * cw + (5 - gy) * cw / 8 + (m == 'a' ? cw / 4 : 0);
+                y0 = cy - r + gy * cw + (m == 'a' ? cw / 4 : 0);
+                for (k = 0; k < h; k++)  /* (skewed: each row a step left) */
+                    cv_rect(x0 - k / 4, y0 + k, w, 1, ramp_at(rp, (float)(gx + 5 - gy) / 10.0f));
+            }
+        break;
+    }
+    default: {                           /* PAD: a soft pillow, rings within rings, breathing */
+        float b = 1.0f + 0.04f * dsp_sin(ph) + e * 0.06f;
+        for (i = 0; i < 4; i++) {
+            float sc = (1.0f - 0.22f * (float)i) * b, ax = fr * 1.25f * sc, ay = fr * 0.8f * sc;
+            int32_t yy;
+            for (yy = -(int32_t)ay; yy <= (int32_t)ay; yy++) {
+                float u = (float)yy / ay, u4 = u * u * u * u, wv;
+                int32_t w;
+                wv = 1.0f - u4;          /* (a superellipse: a pillow, not an oval) */
+                wv = wv > 0.0f ? fm_sqrtf(fm_sqrtf(wv)) : 0.0f;
+                w = (int32_t)(ax * wv * (u < -0.6f ? 1.0f - 0.08f * dsp_sin(0.25f) : 1.0f));
+                cv_rect(cx - w, cy + yy + (int32_t)(fr * 0.06f * (float)i), 2 * w, 1,
+                        mix565(ramp_at(rp, (float)i / 3.0f), K_INK, i == 0 ? 0.1f * (1.0f - u) : 0.0f));
+            }
         }
         break;
     }
