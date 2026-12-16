@@ -45,7 +45,7 @@
 #include "voice.h"
 
 #define IDM_ROLE "SCAPE"
-#define IDM_VERSION "0.5.5 STRATA"
+#define IDM_VERSION "0.5.6 STRATA"
 #define NTRACK 8
 #define NSTEP 16
 
@@ -552,62 +552,73 @@ static void scene_fracture(void)        /* C# Locrian, 138 */
 }
 
 /* ------------------------------------------------------------------ the sounds --- */
-/* PRESET (on any page) gives the selected track a sound: its engine, its voice, its EDGE, GLIDE and CRUSH, its LFO.
- * Not its steps, level, send, rate or length. In families, scrolled family by family. */
+/* PRESET (on any page) gives the selected track a sound of its own kind: each track's sounds are its own family
+ * (a BASS track scrolls the basses, a PAD track the pads), six each. A sound is the engine, the voice, its EDGE, GLIDE
+ * and CRUSH, its LFO; not the steps, level, send, rate or length. */
 #define NOPRESET 255u
-enum { F_BASS, F_KEYS, F_PADS, F_LEADS, F_NOISE, F_DRONES, NFAM };
-static const char *const FAM_NAME[NFAM] = {"BASS", "KEYS", "PADS", "LEADS", "NOISE", "DRONES"};
+#define FAMSIZE 6u
 typedef struct {
     const char *name;
-    uint8_t fam, engine, snd[NSND];
+    uint8_t engine, snd[NSND];
     uint8_t wtype, wamt, wmove, drive, glide, crush;
     uint8_t lshape;
     int8_t lrate, ldepth;
     uint8_t ltarget;
 } preset_t;
 #define P_NOLFO LS_SINE, 2, 0, LT_FILTER
-static const preset_t PRESET[] = {
-    /*  name      family   engine  RATIO/WAVE/TABLE ... CUTOFF          EDGE: warp amt move drive  GLIDE CRUSH  LFO */
-    {"ROUND", F_BASS, E_FM, {16, 16, 4, 50, 0, 60, 70, 40}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},
-    {"SUBSAW", F_BASS, E_VA, {20, 50, 0, 20, 50, 30, 50, 36}, W_BEND, 0, 0, 0, 24, 0, P_NOLFO},
-    {"DARK", F_BASS, E_VA, {10, 70, 0, 26, 92, 34, 30, 30}, W_BEND, 0, 0, 0, 40, 0, LS_DRIFT, -1, 30, LT_FILTER},
-    {"ACID", F_BASS, E_VA, {80, 90, 0, 20, 110, 26, 10, 26}, W_BEND, 0, 0, 20, 40, 0, P_NOLFO},
-    {"SNARL", F_BASS, E_VA, {10, 90, 0, 18, 105, 22, 20, 22}, W_BEND, 0, 0, 110, 30, 0, LS_SH, 4, 30, LT_PITCH},
-    {"RUBBER", F_BASS, E_FM, {16, 48, 0, 34, 22, 52, 64, 68}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},
-    {"PLUCK", F_KEYS, E_FM, {16, 52, 0, 44, 28, 30, 8, 78}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},
-    {"HOLLOW", F_KEYS, E_FM, {32, 64, 0, 26, 30, 22, 0, 100}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},
-    {"GLASS", F_KEYS, E_FM, {88, 60, 0, 22, 14, 20, 0, 90}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},
-    {"FOURTH", F_KEYS, E_VA, {40, 50, 0, 30, 60, 30, 10, 44}, W_BEND, 0, 0, 0, 0, 0, LS_TRI, -2, 40, LT_FILTER},
-    {"NINTHS", F_KEYS, E_VA, {30, 40, 2, 40, 40, 40, 30, 60}, W_BEND, 0, 0, 0, 0, 0, LS_SINE, -1, 30, LT_FILTER},
-    {"CHOP", F_KEYS, E_VA, {8, 40, 0, 16, 30, 20, 0, 70}, W_BEND, 0, 0, 0, 0, 70, P_NOLFO},
-    {"FOLD", F_KEYS, E_WT, {64, 60, 0, 16, 30, 14, 0, 90}, W_FOLD, 60, 80, 90, 0, 30, LS_SH, 4, 40, LT_TIMBRE},
-    {"DIGI", F_KEYS, E_WT, {80, 40, 0, 14, 20, 12, 0, 110}, W_BEND, 80, 60, 40, 0, 0, P_NOLFO},
-    {"WIDE", F_PADS, E_VA, {8, 30, 70, 100, 30, 100, 100, 46}, W_BEND, 0, 0, 0, 0, 0, LS_SINE, -2, 44, LT_FILTER},
-    {"SOFT", F_PADS, E_VA, {10, 10, 90, 90, 20, 90, 90, 40}, W_BEND, 0, 0, 0, 0, 0, LS_SINE, -1, 40, LT_TIMBRE},
-    {"CLUSTR", F_PADS, E_VA, {0, 20, 100, 100, 70, 100, 100, 24}, W_BEND, 0, 0, 0, 0, 0, LS_DRIFT, -2, 50, LT_FILTER},
-    {"VOX", F_PADS, E_WT, {32, 40, 80, 90, 30, 100, 90, 60}, W_BEND, 0, 0, 0, 0, 0, LS_TRI, -2, 50, LT_TIMBRE},
-    {"DIRT", F_PADS, E_WT, {112, 30, 60, 80, 40, 100, 100, 40}, W_MIRROR, 40, 0, 60, 0, 50, LS_DRIFT, -1, 50, LT_TIMBRE},
-    {"FMPAD", F_PADS, E_FM, {16, 24, 98, 104, 30, 104, 92, 58}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},
-    {"SQ101", F_LEADS, E_VA, {80, 64, 0, 30, 70, 40, 40, 50}, W_BEND, 0, 0, 0, 30, 0, LS_TRI, 1, 36, LT_FILTER},
-    {"REED", F_LEADS, E_FM, {16, 46, 14, 52, 62, 62, 72, 68}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},
-    {"METAL", F_LEADS, E_FM, {56, 70, 0, 30, 30, 24, 0, 96}, W_BEND, 0, 0, 0, 0, 30, LS_SH, 3, 34, LT_TIMBRE},
-    {"SHARD", F_LEADS, E_WT, {16, 20, 0, 20, 60, 18, 0, 100}, W_SYNC, 70, 90, 80, 20, 0, LS_SH, 5, 50, LT_TIMBRE},
-    {"SYNC", F_LEADS, E_WT, {48, 0, 0, 30, 40, 30, 50, 80}, W_BEND, 0, 100, 30, 0, 0, P_NOLFO},
-    {"DRIFT", F_LEADS, E_FM, {32, 30, 20, 60, 20, 60, 60, 60}, W_BEND, 0, 0, 0, 0, 0, LS_DRIFT, -1, 24, LT_PITCH},
-    {"SHADOW", F_LEADS, E_FM, {32, 24, 18, 62, 0, 40, 30, 66}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},
-    {"BREATH", F_NOISE, E_FM, {24, 20, 72, 84, 122, 72, 52, 80}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},
-    {"TICK", F_NOISE, E_FM, {40, 30, 0, 18, 127, 16, 0, 110}, W_BEND, 0, 0, 0, 0, 96, LS_SH, 5, 50, LT_PITCH},
-    {"CLICK", F_NOISE, E_FM, {72, 40, 0, 14, 110, 14, 0, 118}, W_BEND, 0, 0, 0, 0, 70, P_NOLFO},
-    {"GRIT", F_NOISE, E_FM, {40, 30, 0, 12, 127, 12, 0, 120}, W_BEND, 0, 0, 0, 0, 120, LS_SH, 5, 63, LT_PITCH},
-    {"DUST", F_NOISE, E_FM, {64, 20, 0, 10, 127, 10, 0, 127}, W_BEND, 0, 0, 0, 0, 110, LS_SH, 6, 60, LT_PITCH},
-    {"HISS", F_NOISE, E_WT, {112, 90, 40, 60, 10, 60, 60, 90}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},
-    {"LOW", F_DRONES, E_FM, {8, 40, 110, 110, 60, 110, 110, 40}, W_BEND, 0, 0, 0, 0, 0, LS_DRIFT, -3, 30, LT_TIMBRE},
-    {"HALF", F_DRONES, E_FM, {8, 26, 96, 104, 12, 110, 110, 46}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},
-    {"HUM", F_DRONES, E_VA, {0, 10, 110, 110, 20, 110, 110, 30}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},
-    {"GLOW", F_DRONES, E_WT, {0, 60, 110, 110, 20, 110, 110, 60}, W_MIRROR, 30, 0, 0, 0, 0, LS_SINE, -3, 40, LT_TIMBRE},
+static const preset_t PRESET[NTRACK * FAMSIZE] = {   /* a track's six, in track order (T1 BASS .. T8 PAD) */
+    /*  name   engine  RATIO/WAVE/TABLE INDEX/ENV/POS ATT REL FB/RESO DECAY SUS CUT   EDGE: warp amt move drive
+     *                                                                               GLIDE CRUSH   LFO */
+    {"ROUND", E_FM, {16, 16, 4, 50, 0, 60, 70, 40}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},             /* BASS */
+    {"SUBSAW", E_VA, {20, 50, 0, 20, 50, 30, 50, 36}, W_BEND, 0, 0, 0, 24, 0, P_NOLFO},
+    {"DARK", E_VA, {10, 70, 0, 26, 92, 34, 30, 30}, W_BEND, 0, 0, 0, 40, 0, LS_DRIFT, -1, 30, LT_FILTER},
+    {"ACID", E_VA, {80, 90, 0, 20, 110, 26, 10, 26}, W_BEND, 0, 0, 20, 40, 0, P_NOLFO},
+    {"SNARL", E_VA, {10, 90, 0, 18, 105, 22, 20, 22}, W_BEND, 0, 0, 110, 30, 0, LS_SH, 4, 30, LT_PITCH},
+    {"RUBBER", E_FM, {16, 48, 0, 34, 22, 52, 64, 68}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},
+    {"LOW", E_FM, {8, 40, 110, 110, 60, 110, 110, 40}, W_BEND, 0, 0, 0, 0, 0, LS_DRIFT, -3, 30, LT_TIMBRE},   /* DRONE */
+    {"HALF", E_FM, {8, 26, 96, 104, 12, 110, 110, 46}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},
+    {"HUM", E_VA, {0, 10, 110, 110, 20, 110, 110, 30}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},
+    {"GLOW", E_WT, {0, 60, 110, 110, 20, 110, 110, 60}, W_MIRROR, 30, 0, 0, 0, 0, LS_SINE, -3, 40, LT_TIMBRE},
+    {"TIDE", E_VA, {30, 20, 110, 110, 60, 110, 110, 34}, W_BEND, 0, 0, 0, 0, 0, LS_SINE, -4, 50, LT_FILTER},
+    {"RUST", E_WT, {64, 20, 110, 110, 30, 110, 110, 40}, W_FOLD, 40, 0, 50, 0, 40, LS_DRIFT, -3, 40, LT_TIMBRE},
+    {"SHADOW", E_FM, {32, 24, 18, 62, 0, 40, 30, 66}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},           /* GHOST */
+    {"ECHO", E_FM, {32, 30, 0, 40, 40, 30, 0, 70}, W_BEND, 0, 0, 0, 0, 50, P_NOLFO},
+    {"MIST", E_WT, {32, 50, 30, 70, 20, 60, 40, 60}, W_BEND, 0, 30, 0, 0, 0, LS_TRI, -1, 30, LT_TIMBRE},
+    {"WISP", E_FM, {64, 18, 30, 80, 0, 50, 40, 80}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},
+    {"BLUR", E_VA, {10, 20, 20, 60, 20, 40, 40, 50}, W_BEND, 0, 0, 0, 0, 0, LS_DRIFT, -1, 20, LT_PITCH},
+    {"HOLLOW", E_FM, {32, 64, 0, 26, 30, 22, 0, 100}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},
+    {"NINTHS", E_VA, {30, 40, 2, 40, 40, 40, 30, 60}, W_BEND, 0, 0, 0, 0, 0, LS_SINE, -1, 30, LT_FILTER},   /* CHORD */
+    {"FOURTH", E_VA, {40, 50, 0, 30, 60, 30, 10, 44}, W_BEND, 0, 0, 0, 0, 0, LS_TRI, -2, 40, LT_FILTER},
+    {"STAB", E_FM, {16, 56, 0, 30, 20, 26, 10, 80}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},
+    {"POLY", E_VA, {20, 60, 0, 36, 50, 34, 20, 56}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},
+    {"CHOP", E_VA, {8, 40, 0, 16, 30, 20, 0, 70}, W_BEND, 0, 0, 0, 0, 70, P_NOLFO},
+    {"FOLD", E_WT, {64, 60, 0, 16, 30, 14, 0, 90}, W_FOLD, 60, 80, 90, 0, 30, LS_SH, 4, 40, LT_TIMBRE},
+    {"PLUCK", E_FM, {16, 52, 0, 44, 28, 30, 8, 78}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},             /* ARP */
+    {"GLASS", E_FM, {88, 60, 0, 22, 14, 20, 0, 90}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},
+    {"BLIP", E_FM, {32, 40, 0, 14, 10, 12, 0, 100}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},
+    {"SAWPL", E_VA, {10, 80, 0, 20, 40, 20, 0, 40}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},
+    {"TINE", E_FM, {56, 30, 0, 30, 0, 24, 0, 90}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},
+    {"DIGI", E_WT, {80, 40, 0, 14, 20, 12, 0, 110}, W_BEND, 80, 60, 40, 0, 0, P_NOLFO},
+    {"SQ101", E_VA, {80, 64, 0, 30, 70, 40, 40, 50}, W_BEND, 0, 0, 0, 30, 0, LS_TRI, 1, 36, LT_FILTER},   /* LEAD */
+    {"REED", E_FM, {16, 46, 14, 52, 62, 62, 72, 68}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},
+    {"METAL", E_FM, {56, 70, 0, 30, 30, 24, 0, 96}, W_BEND, 0, 0, 0, 0, 30, LS_SH, 3, 34, LT_TIMBRE},
+    {"SHARD", E_WT, {16, 20, 0, 20, 60, 18, 0, 100}, W_SYNC, 70, 90, 80, 20, 0, LS_SH, 5, 50, LT_TIMBRE},
+    {"SYNC", E_WT, {48, 0, 0, 30, 40, 30, 50, 80}, W_BEND, 0, 100, 30, 0, 0, P_NOLFO},
+    {"DRIFT", E_FM, {32, 30, 20, 60, 20, 60, 60, 60}, W_BEND, 0, 0, 0, 0, 0, LS_DRIFT, -1, 24, LT_PITCH},
+    {"BREATH", E_FM, {24, 20, 72, 84, 122, 72, 52, 80}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},          /* TEXTR */
+    {"TICK", E_FM, {40, 30, 0, 18, 127, 16, 0, 110}, W_BEND, 0, 0, 0, 0, 96, LS_SH, 5, 50, LT_PITCH},
+    {"CLICK", E_FM, {72, 40, 0, 14, 110, 14, 0, 118}, W_BEND, 0, 0, 0, 0, 70, P_NOLFO},
+    {"GRIT", E_FM, {40, 30, 0, 12, 127, 12, 0, 120}, W_BEND, 0, 0, 0, 0, 120, LS_SH, 5, 63, LT_PITCH},
+    {"DUST", E_FM, {64, 20, 0, 10, 127, 10, 0, 127}, W_BEND, 0, 0, 0, 0, 110, LS_SH, 6, 60, LT_PITCH},
+    {"HISS", E_WT, {112, 90, 40, 60, 10, 60, 60, 90}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},
+    {"WIDE", E_VA, {8, 30, 70, 100, 30, 100, 100, 46}, W_BEND, 0, 0, 0, 0, 0, LS_SINE, -2, 44, LT_FILTER},   /* PAD */
+    {"SOFT", E_VA, {10, 10, 90, 90, 20, 90, 90, 40}, W_BEND, 0, 0, 0, 0, 0, LS_SINE, -1, 40, LT_TIMBRE},
+    {"CLUSTR", E_VA, {0, 20, 100, 100, 70, 100, 100, 24}, W_BEND, 0, 0, 0, 0, 0, LS_DRIFT, -2, 50, LT_FILTER},
+    {"VOX", E_WT, {32, 40, 80, 90, 30, 100, 90, 60}, W_BEND, 0, 0, 0, 0, 0, LS_TRI, -2, 50, LT_TIMBRE},
+    {"DIRT", E_WT, {112, 30, 60, 80, 40, 100, 100, 40}, W_MIRROR, 40, 0, 60, 0, 50, LS_DRIFT, -1, 50, LT_TIMBRE},
+    {"FMPAD", E_FM, {16, 24, 98, 104, 30, 104, 92, 58}, W_BEND, 0, 0, 0, 0, 0, P_NOLFO},
 };
-#define NPRESET (sizeof PRESET / sizeof PRESET[0])
-static const uint8_t ROLE_FAM[NTRACK] = {F_BASS, F_DRONES, F_LEADS, F_KEYS, F_KEYS, F_LEADS, F_NOISE, F_PADS};
+#define NPRESET (NTRACK * FAMSIZE)
 
 static void trk_preset(uint32_t t, uint32_t p)   /* a sound onto a track */
 {
@@ -623,27 +634,16 @@ static void trk_preset(uint32_t t, uint32_t p)   /* a sound onto a track */
     k->preset = (uint8_t)(p % NPRESET);
 }
 
-static uint32_t preset_first(uint32_t fam)   /* a family's first sound */
-{
-    uint32_t i;
-    for (i = 0; i < NPRESET; i++)
-        if (PRESET[i].fam == fam)
-            return i;
-    return 0;
-}
 
 /* INIT: nothing written; each track a sound from its family, its register, its rate */
 static void scene_init(void)
 {
-    static const char *const SND[NTRACK] = {"SUBSAW", "LOW", "SHADOW", "NINTHS", "PLUCK", "SQ101", "BREATH", "WIDE"};
     static const uint8_t RATE[NTRACK] = {0, 4, 0, 1, 1, 0, 0, 3}, OCT[NTRACK] = {2, 2, 5, 4, 4, 5, 5, 4};
     static const uint8_t LEVEL[NTRACK] = {110, 50, 60, 76, 76, 96, 58, 50}, SEND[NTRACK] = {0, 40, 90, 50, 60, 50, 80, 70};
-    uint32_t t, p;
+    uint32_t t;
     set.bpm = 110, set.key = 9, set.scale = 1, set.dly = 3;
     for (t = 0; t < NTRACK; t++) {
-        for (p = 0; p < NPRESET; p++)
-            if (!strcmp_s(PRESET[p].name, SND[t]))
-                trk_preset(t, p);
+        trk_preset(t, t * FAMSIZE + (t == T_BASS ? 1u : 0u));   /* each its family's first (the bass: SUBSAW) */
         trk_seq(t, RATE[t], 16, OCT[t], LEVEL[t], SEND[t]);
     }
     set.sel = T_CHORD;
@@ -1503,6 +1503,7 @@ static struct {
     int32_t knob_last;
     char msg[2][20];
     uint32_t fx_at;                      /* the FX button's press (SHATTER: a hold is momentary) */
+    uint32_t ov_until;                   /* PRESET: the sound shown, until */
     uint32_t demo_at;                    /* GLO DEMOS: when LOAD was first pressed (a second press within 3 s loads) */
     uint8_t ctx, page[3], redraw, cur, chord_key, fx_mom, glo_from, demo, demo_arm;   /* cur: the STEPS page's step; chord_key: the last chord key + 1 */
 } ui;
@@ -2008,14 +2009,17 @@ static void idm_input(void)
         trk_name(t, set.sel);
         app_say(t, "");
     }
-    if ((e = plat_enc(EN_PRESET)) != 0) {   /* PRESET: a sound for the track, family by family */
+    if ((e = plat_enc(EN_PRESET)) != 0) {   /* PRESET: one of the track's own six sounds, shown a moment */
         track_t *tk = &set.trk[set.sel];
-        int32_t p = tk->preset == NOPRESET ? (int32_t)preset_first(ROLE_FAM[set.sel]) - (e > 0 ? 1 : 0) : (int32_t)tk->preset;
-        p = ((p + e) % (int32_t)NPRESET + (int32_t)NPRESET) % (int32_t)NPRESET;
-        trk_preset(set.sel, (uint32_t)p);
+        uint32_t base = set.sel * FAMSIZE;
+        int32_t i = tk->preset >= base && tk->preset < base + FAMSIZE ? (int32_t)(tk->preset - base) : (e > 0 ? -1 : 0);
+        i = ((i + e) % (int32_t)FAMSIZE + (int32_t)FAMSIZE) % (int32_t)FAMSIZE;
+        trk_preset(set.sel, base + (uint32_t)i);
         set_dirty = 1;
         ui.redraw = 1;
-        app_say(FAM_NAME[PRESET[p].fam], PRESET[p].name);
+        ui.ov_until = plat_ms() + 1100u;
+        if (ann_on())
+            ann_say(PRESET[base + (uint32_t)i].name, 0, ANN_NOW);
     }
     for (k = EN_K1; k <= EN_K4; k++)
         if ((e = plat_enc((int)k)) != 0)
@@ -2057,6 +2061,7 @@ static uint16_t mix565(uint16_t a, uint16_t b, float t)   /* RGB565, t 0 (a) .. 
     return (uint16_t)(ar << 11 | ag << 5 | ab);
 }
 
+static void idm_form(uint32_t t, int32_t cx, int32_t cy, int32_t r, float e);
 static void idm_header(const char *left, const char *right_hint, uint32_t pi, uint32_t pn)
 {
     char t[8];
@@ -2463,9 +2468,7 @@ static void idm_edit_sound(int shape)
     idm_timbre(26, 150);
     if (k->preset != NOPRESET) {         /* the sound PRESET gave it */
         char pn[20];
-        sc_cpy(pn, FAM_NAME[PRESET[k->preset].fam]);
-        sc_cat(pn, " ");
-        sc_cat(pn, PRESET[k->preset].name);
+        sc_cpy(pn, PRESET[k->preset].name);
         ui_text_r(234, 24, 1, pn, K_DIM);
     }
     if (shape) {                         /* the envelope under it: attack, decay to the sustain, release */
@@ -2483,9 +2486,10 @@ static void idm_edit_sound(int shape)
         cv_line(xs, yb - (int32_t)(su * (float)(yb - yt)), xr, yb, ROLE_COL_OF(set.sel));
         cv_rect(8, yb + 1, 224, 1, K_FAINT);
     } else {
-        cv_rect(8, 172, 224, 1, K_FAINT);
-        for (i = 1; i < SCOPE_N; i++)
+        cv_rect(8, 172, 176, 1, K_FAINT);
+        for (i = 1; i < 176u; i++)
             cv_line(7 + (int32_t)i, 172 - scope[i - 1] / 5, 8 + (int32_t)i, 172 - scope[i] / 5, ROLE_COL_OF(set.sel));
+        idm_form(set.sel, 212, 170, 16, trk_glow[set.sel]);   /* the track's form */
     }
     for (i = 0; i < 4u; i++) {
         names[i] = SND_NAME[k->engine][o + i];
@@ -2869,6 +2873,124 @@ static void idm_splash(uint32_t t)
     ui_text_c(120, 86, 1, IDM_VERSION, K_DIM);
 }
 
+/* ---- the forms: each track's family a shape of its own (PULSE's families have theirs; these are strata, and
+ * abstract): lit from the top in the track's colour, deep below; each stirs when the track sounds ----
+ *   BASS   bedrock: slabs, widening down          DRONE  a horizon: one long line, barely moving
+ *   GHOST  a ridge and its echoes, fading          CHORD  laminae: a bundle of layers folding together
+ *   ARP    terraces: ledges climbing               LEAD   a ridge line, sharp
+ *   TEXTR  sediment: grains settling, denser low   PAD    fog: broad soft bands */
+static void idm_form(uint32_t t, int32_t cx, int32_t cy, int32_t r, float e)
+{
+    uint16_t c = ROLE_COL_OF(t), light = mix565(c, K_INK, 0.35f), deep = mix565(c, K_BG, 0.6f);
+    float ph = (float)(plat_ms() % 6000u) / 6000.0f, fr = (float)r;
+    int32_t i, x;
+    switch (t) {
+    case T_BASS:
+        for (i = 0; i < 4; i++) {
+            int32_t w = (int32_t)(fr * (1.1f + 0.28f * (float)i)), h = r / 4 + (i == 3 ? 3 : 0);
+            int32_t y = cy - r / 3 + i * (r / 3) - (i == 0 ? (int32_t)(e * fr * 0.25f) : 0);
+            cv_rect(cx - w + (i & 1 ? r / 8 : 0), y, 2 * w, h - 1, mix565(light, deep, (float)i / 3.0f));
+        }
+        break;
+    case T_DRONE:
+        for (i = 0; i < 3; i++) {
+            int32_t ox = 0, oy = 0;
+            for (x = -r * 3 / 2; x <= r * 3 / 2; x += 2) {
+                float a = (0.06f + e * 0.12f) * fr;
+                int32_t y = cy + i * (r / 3) + (int32_t)(a * dsp_sin((float)x / (fr * 2.2f) + ph + (float)i * 0.08f));
+                if (x > -r * 3 / 2)
+                    cv_line(cx + ox, oy, cx + x, y, mix565(light, deep, (float)i / 2.5f));
+                if (i == 0)
+                    cv_line(cx + x, y + 1, cx + x, y + 2, light);
+                ox = x;
+                oy = y;
+            }
+        }
+        break;
+    case T_GHOST:
+        for (i = 3; i >= 0; i--) {       /* the ridge, its echoes up and to the right, fainter */
+            static const int8_t RX[6] = {-10, -5, -2, 1, 5, 10}, RY[6] = {6, 0, -5, -1, -6, 6};
+            int32_t k, dx = i * r / 5, dy = -i * r / 7;
+            uint16_t cc = mix565(light, K_BG, 0.2f + 0.2f * (float)i);
+            for (k = 0; k < 5; k++) {
+                int32_t x0 = cx + RX[k] * r / 10 + dx, y0 = cy + RY[k] * r / 10 + dy;
+                int32_t x1 = cx + RX[k + 1] * r / 10 + dx, y1 = cy + RY[k + 1] * r / 10 + dy;
+                if (i == 0 || (k + i) % 2 == 0)
+                    cv_line(x0, y0 - (i == 0 ? (int32_t)(e * fr * 0.15f) : 0), x1, y1, cc);
+            }
+        }
+        break;
+    case T_CHORD:
+        for (i = 0; i < 4; i++) {        /* layers folding together: a bend that tightens as it sounds */
+            int32_t ox = 0, oy = 0;
+            for (x = -r * 5 / 4; x <= r * 5 / 4; x += 2) {
+                float u = (float)x / fr, bend = (0.35f + e * 0.25f) * fr * fm_exp2f(-u * u * 1.6f);
+                int32_t y = cy - r / 3 + i * (r / 5) - (int32_t)bend;
+                if (x > -r * 5 / 4)
+                    cv_line(cx + ox, oy, cx + x, y, mix565(light, deep, (float)i / 3.0f));
+                cv_line(cx + x, y + 1, cx + x, y + 1, mix565(light, deep, (float)i / 3.0f));
+                ox = x;
+                oy = y;
+            }
+        }
+        break;
+    case T_ARP:
+        for (i = 0; i < 5; i++) {        /* ledges climbing, the current one lit */
+            int32_t x0 = cx - r + i * (r * 2 / 5), y0 = cy + r / 2 - i * (r / 4), w = r * 2 / 5 - 2;
+            int lit = (int32_t)(ph * 5.0f) == i && e > 0.1f;
+            cv_rect(x0, y0, w, 3, lit ? K_INK : mix565(light, deep, (float)(4 - i) / 5.0f));
+            cv_rect(x0, y0 + 3, 1, r / 4, deep);
+        }
+        break;
+    case T_LEAD: {                       /* a ridge, sharp, rising as it sounds */
+        static const int8_t PX[8] = {-12, -8, -5, -3, 0, 3, 7, 12}, PY[8] = {6, 1, 3, -4, -9, -2, -5, 6};
+        for (i = 0; i < 7; i++) {
+            int32_t lift = (int32_t)(e * fr * 0.18f);
+            int32_t x0 = cx + PX[i] * r / 12, y0 = cy + PY[i] * r / 12 - (PY[i] < 0 ? lift : 0);
+            int32_t x1 = cx + PX[i + 1] * r / 12, y1 = cy + PY[i + 1] * r / 12 - (PY[i + 1] < 0 ? lift : 0);
+            cv_line(x0, y0, x1, y1, light);
+            cv_line(x0, y0 + 1, x1, y1 + 1, light);
+            cv_line(x0, y0 + 4, x1, y1 + 4, deep);
+        }
+        break;
+    }
+    case T_TEXTR:                        /* grains, denser low, some falling as it sounds */
+        for (i = 0; i < 70; i++) {
+            uint32_t h = st_hash((uint32_t)i * 2654435761u + 17u);
+            float fy = (float)(h & 255u) / 255.0f, fx2 = (float)(h >> 8 & 255u) / 255.0f;
+            int32_t y, xx;
+            fy = 1.0f - fy * fy;         /* (denser low) */
+            y = cy - r + (int32_t)(fy * 2.0f * fr) + (h % 5u == 0u ? (int32_t)(e * 6.0f) : 0);
+            xx = cx - r * 5 / 4 + (int32_t)(fx2 * 2.5f * fr);
+            cv_rect(xx, y, (h >> 16) % 3u == 0u ? 2 : 1, (h >> 16) % 3u == 0u ? 2 : 1, mix565(light, deep, fy));
+        }
+        break;
+    default:                             /* PAD: broad soft bands, every other row (a haze) */
+        for (i = 0; i < 5; i++) {
+            int32_t y0 = cy - r / 2 + i * (r / 4) + (int32_t)(fr * 0.06f * dsp_sin(ph + (float)i * 0.2f)), yy;
+            int32_t w = (int32_t)(fr * (1.3f - 0.12f * (float)((i - 2) * (i - 2))) * (1.0f + e * 0.1f));
+            for (yy = 0; yy < r / 5; yy += 2)
+                cv_rect(cx - w, y0 + yy, 2 * w, 1, mix565(light, deep, (float)i / 4.0f));
+        }
+        break;
+    }
+}
+
+/* PRESET turned: the sound shown a moment over the page: its form, its track, its name, which of the six */
+static void idm_overlay(void)
+{
+    const track_t *k = &set.trk[set.sel];
+    uint32_t i, base = set.sel * FAMSIZE, at = k->preset >= base && k->preset < base + FAMSIZE ? k->preset - base : 0;
+    char t[20];
+    cv_rect(0, 20, 240, 220, K_BG);
+    idm_form(set.sel, 120, 96, 56, trk_glow[set.sel]);
+    trk_name(t, set.sel);
+    ui_text_c(120, 166, 1, t, ROLE_COL_OF(set.sel));
+    ui_text_c(120, 180, 3, k->preset != NOPRESET ? PRESET[k->preset].name : "OWN", K_INK);
+    for (i = 0; i < FAMSIZE; i++)
+        ui_disc(120 - 25 + 10 * (int32_t)i, 216, 2, i == at ? K_INK : K_DIM);
+}
+
 static void idm_screen(void)
 {
     char t[24], kn[12];
@@ -2914,6 +3036,8 @@ static void idm_screen(void)
         else
             idm_edit_sound(ui.page[1] == EP_SHAPE);
     }
+    if (plat_ms() < ui.ov_until)
+        idm_overlay();
 }
 
 static void idm_draw(void)
@@ -2950,7 +3074,7 @@ void app_frame(void)
     for (i = 0; i < NTRACK; i++)
         alive |= trk_glow[i] > 0.02f;
     if (now - ui.boot < SPLASH_MS + 100u || playing || alive || (ui.msg_until && now >= ui.msg_until)
-        || (ui.ctx == CTX_GLO && ui.page[2] == GP_CPU) || (ui.ctx == CTX_EDIT && ui.page[1] != EP_STEPS && ui.page[1] != EP_STEPX && ui.page[1] != EP_TRACK))
+        || (ui.ctx == CTX_GLO && ui.page[2] == GP_CPU) || now < ui.ov_until + 60u || (ui.ctx == CTX_EDIT && ui.page[1] != EP_STEPS && ui.page[1] != EP_STEPX && ui.page[1] != EP_TRACK))
         ui.redraw = 1;
     if (ui.msg_until && now >= ui.msg_until)
         ui.msg_until = 0;
