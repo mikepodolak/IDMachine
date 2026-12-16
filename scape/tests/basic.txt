@@ -179,9 +179,18 @@ spin K2 1
 expect rate 2
 spin K3 1
 expect oct 5
+# PLAYS: MONO POLY ARP, then an ECHO of another track
+expect plays 1
+spin K4 1
+expect plays 2
+spin K4 1
+expect plays 3
+spin K4 -1
+spin K4 -1
+expect plays 1
 wait 100
 shot track.png
-# PRESET: one of the track's own six sounds (T4 CHORD: the chords), shown a moment; its steps stay
+# PRESET: a sound for the track (any family; the first turn lands in its own: CHORD), shown a moment; its steps stay
 spin PRESET 1
 expect preset 18
 expect engine 1
@@ -192,7 +201,15 @@ expect engine 1
 wait 100
 shot preset_overlay.png
 spin PRESET 3
-expect preset 18
+expect preset 24
+expect fam 4
+# SEL held: a family at a time (the step stays: SEL used for PRESET clears nothing)
+press SEL
+spin PRESET 2
+release SEL
+wait 20
+expect preset 36
+expect fam 6
 wait 200
 shot preset.png
 # GLO: DEMOS (K1 one, key 1 LOAD, twice) and CPU
