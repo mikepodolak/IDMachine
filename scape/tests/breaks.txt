@@ -1,0 +1,47 @@
+# SCAPE NOTE (EDIT 9: PITCH SWOOP SPRAY WIDTH, each note's own) and BREAKS (HOME 6: GAPS LENGTH KEEP FREEZE); the
+# demo SPLINTER sets them all.
+wait 2400
+tap EDIT
+spin SELECT 8
+wait 30
+expect ctx 1
+expect page 8
+expect pamt 0
+spin K1 1
+spin K1 1
+expect pamt 2
+spin K3 30
+expect spray 60
+shot note.png
+tap HOME
+spin SELECT 5
+wait 30
+expect ctx 0
+expect page 5
+spin K1 40
+expect gaps 80
+spin K4 40
+expect freeze 80
+tap FX
+tap PLAY
+wait 9000
+shot breaks.png
+tap PLAY
+# SPLINTER: its own
+tap GLO
+spin K1 3
+key w0 down 100
+wait 30
+key w0 up
+wait 30
+key w0 down 100
+wait 30
+key w0 up
+wait 30
+expect scene 4
+expect gaps 55
+expect freeze 50
+tap GLO
+tap PLAY
+wait 6000
+tap PLAY

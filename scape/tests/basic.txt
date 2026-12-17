@@ -1,4 +1,4 @@
-# IDMachine SCAPE 0.6: the strata (HOME 1), the key (HOME 2), the brain (HOME 3), the mixer (HOME 4), the FX (HOME 5), CHANCE (HOME 6: gen.txt), ARRANGE (HOME 7: arrange.txt), SONG (HOME 8: song.txt); a track's steps, step+, sound,
+# IDMachine SCAPE 0.6: the strata (HOME 1), the key (HOME 2), the brain (HOME 3), the mixer (HOME 4), the FX (HOME 5), BREAKS (HOME 6: breaks.txt), CHANCE (HOME 7: gen.txt), ARRANGE (HOME 8: arrange.txt), SONG (HOME 9: song.txt); a track's steps, step+, sound,
 # shape, edge, motion, voice and track pages (EDIT 1..8); the chord keys; writing steps by degree; the scenes (PRESET); the
 # settings kept across a reboot.
 #   ./build.sh scape --host && IDM_NO_DEMO=1 scape/build/host/idmachine-scape_host scape/tests/basic.txt OUTDIR
@@ -90,7 +90,7 @@ wait 600
 release FX
 wait 20
 expect shon 0
-spin SELECT 4
+spin SELECT 5
 expect page 0
 # EDIT 1: the steps of T4 CHORD: K1 the step, K2 the colour, K3 the voicing, K4 the length
 tap EDIT

@@ -1,4 +1,4 @@
-# SCAPE CHANCE and GEN, as PULSE's. CHANCE (HOME 6): a white key rolls the track's (its group's, all) sound, notes or
+# SCAPE CHANCE and GEN, as PULSE's. CHANCE (HOME 7): a white key rolls the track's (its group's, all) sound, notes or
 # steps, DEPTH how far; SEL takes the last roll back; DRIFT lets sounds wander. GEN (ARP; EDIT's last page): a Turing
 # machine per track, K: LOCK LENGTH DEST RANGE; SEL a new seed; SEL + a pattern key prints what it played there.
 # MOTIF: the phrase developed (RETURN: the theme back every so many times); CELLS: the tracks a life-like grid.
@@ -23,9 +23,9 @@ wait 40
 tap REC
 expect st0 5
 # CHANCE: NOTES, as deep as it goes; a roll; SEL: back
-spin SELECT 5
+spin SELECT 6
 wait 30
-expect page 5
+expect page 6
 expect cwhat 1
 expect cwho 0
 spin K1 40
@@ -60,7 +60,7 @@ wait 30
 tap ARP
 wait 30
 expect ctx 1
-expect page 8
+expect page 9
 expect gdest 0
 spin K3 1
 expect gdest 1
