@@ -1,0 +1,84 @@
+# SCAPE CHANCE and GEN, as PULSE's. CHANCE (HOME 6): a white key rolls the track's (its group's, all) sound, notes or
+# steps, DEPTH how far; SEL takes the last roll back; DRIFT lets sounds wander. GEN (ARP; EDIT's last page): a Turing
+# machine per track, K: LOCK LENGTH DEST RANGE; SEL a new seed; SEL + a pattern key prints what it played there.
+wait 2400
+tap GLO
+spin K1 -1
+key w0 down 100
+wait 30
+key w0 up
+wait 30
+key w0 down 100
+wait 30
+key w0 up
+wait 30
+expect scene 0
+tap GLO
+tap REC
+key w5 down 100
+wait 40
+key w5 up
+wait 40
+tap REC
+expect st0 5
+# CHANCE: NOTES, as deep as it goes; a roll; SEL: back
+spin SELECT 5
+wait 30
+expect page 5
+expect cwhat 1
+expect cwho 0
+spin K1 40
+spin K1 40
+expect rollok 0
+key w0 down 100
+wait 30
+key w0 up
+wait 30
+expect rollok 1
+shot chance.png
+tap SEL
+wait 30
+expect rollok 0
+expect st0 5
+# WHO: GROUP, then ALL; WHAT: STEPS; DRIFT up
+spin K3 1
+expect cwho 1
+spin K3 1
+expect cwho 2
+spin K2 1
+expect cwhat 2
+spin K4 40
+key w3 down 100
+wait 30
+key w3 up
+wait 30
+expect rollok 1
+tap SEL
+wait 30
+# GEN: ARP opens it; DEST STEPS
+tap ARP
+wait 30
+expect ctx 1
+expect page 8
+expect gdest 0
+spin K3 1
+expect gdest 1
+expect gplay 1
+tap PLAY
+wait 3000
+shot gen.png
+spin K3 1
+spin K3 1
+expect gdest 3
+wait 2000
+tap SEL
+wait 30
+# SEL + a pattern key: printed to A2, GEN off
+press SEL
+key w1 down 100
+wait 30
+key w1 up
+release SEL
+wait 30
+expect gdest 0
+tap PLAY

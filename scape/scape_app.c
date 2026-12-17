@@ -28,6 +28,11 @@
  *                    that pattern into the chain (SEL held: inserts it); SEL + K4: a copy of the entry in (right),
  *                    the entry out (left); SEL + K3: the entry's CHORD for the brain; SEL turns song mode on (PLAY
  *                    runs the chain, from the cursor while this page shows)
+ *         6 CHANCE   K: DEPTH WHAT WHO DRIFT   a white key rolls the track's (its group's, all) SOUND, NOTES or STEPS
+ *                    (or all three); SEL takes the last roll back; DRIFT: sounds wander a little each bar
+ *   EDIT  9 GEN      K: LOCK LENGTH DEST RANGE  a Turing machine on the track's STEPS, ORDER, NOTES or VEL (ARP opens
+ *                    it); SEL a new seed; SEL + a pattern key: what it played printed there, GEN off
+ *   ARP: EDIT's GEN (as PULSE's ARP)
  *   SEQ: EDIT's STEPS, the selected track's steps (as PULSE's SEQ)
  *   HOME held + a white key: that pattern (A1 .. D4) next, at the bar's end; with SEL held too: the pattern copied there
  *   EDIT  1 STEPS    K: STEP COLOUR VOICING LENGTH white keys write the degree and move on, the top key a rest,
@@ -53,7 +58,7 @@
 #include "voice.h"
 
 #define IDM_ROLE "SCAPE"
-#define IDM_VERSION "0.7.2 SONG"
+#define IDM_VERSION "0.8.0 GEN"
 #define NTRACK 8
 #define NSTEP 16
 
@@ -889,14 +894,94 @@ static uint32_t rnd_u(void)
     return rnd_seed;
 }
 static float rnd_f(void) { return (float)(rnd_u() >> 8) * (1.0f / 16777216.0f); }   /* 0..1 */
+static int32_t rnd_span(int32_t span) { return span > 0 ? (int32_t)(rnd_u() % (uint32_t)(2 * span + 1)) - span : 0; }
+
+/* ---- GEN (as PULSE's): a Turing machine for each track. Its register (LENGTH bits) turns a bit at each step; the
+ * bit coming round is flipped by chance: never at LOCK 127 (a loop), half the time at 0 (new each time), now and then
+ * between (it slips). Its value (0..255) drives what GEN is set to: STEPS (which steps play, written or not: RANGE
+ * how many), ORDER (which step plays here: RANGE how far it reaches), NOTES (degrees up or down the scale: RANGE how
+ * wide, to an octave each way), VEL (quieter: RANGE how much). The steps as written are kept: GEN off, as before.
+ * CHANCE's settings (a HOME page: a key rolls new sounds, notes or steps) are kept with it, an object of their own.
+ * DRIFT: each bar, now and then, one of a playing track's sound values wanders a little (not saved: a SAVE keeps
+ * the sound as set). ---- */
+enum { GD_OFF, GD_STEPS, GD_ORDER, GD_NOTES, GD_VEL, NGD };
+static const char *const GD_NAME[NGD] = {"OFF", "STEPS", "ORDER", "NOTES", "VEL"};
+enum { CW_SOUND, CW_NOTES, CW_STEPS, CW_ALL, NCW };
+static const char *const CW_NAME[NCW] = {"SOUND", "NOTES", "STEPS", "ALL"};
+enum { CO_TRACK, CO_GROUP, CO_ALL, NCO };   /* CHANCE WHO: the track, its four (T1-T4 or T5-T8, as the mixer), all */
+static const char *const CO_NAME[NCO] = {"TRACK", "GROUP", "ALL"};
+typedef struct {
+    uint8_t dest, lock, len, range;
+} gen_t;
+typedef struct {
+    uint32_t magic;
+    gen_t g[NTRACK];
+    uint8_t depth, what, who, drift;     /* CHANCE: how far a roll goes; what (CW_*); who (CO_*); DRIFT */
+} gc_t;
+#define GC_MAGIC 0x47434301u
+static gc_t gc;
+static uint32_t gc_saved;
+static uint16_t gen_reg[NTRACK];
+static uint8_t gen_v[NTRACK][NSTEP];     /* GEN's value at each step, as it last passed */
+static volatile uint16_t gen_play[NTRACK];   /* GEN on STEPS: the steps it played, last time round */
+static volatile int8_t gen_doff[NTRACK]; /* GEN on NOTES: this step's degrees */
+static volatile float gen_vel[NTRACK];   /* GEN on VEL: this step's */
+static int8_t drift_off[NTRACK][NSND];   /* DRIFT: where each sound value has wandered */
+
+static void gc_defaults(void)
+{
+    uint32_t t;
+    memset(&gc, 0, sizeof gc);
+    gc.magic = GC_MAGIC;
+    for (t = 0; t < NTRACK; t++)
+        gc.g[t].lock = 100, gc.g[t].len = 8, gc.g[t].range = 64;
+    gc.depth = 48, gc.what = CW_NOTES, gc.who = CO_TRACK;
+}
+static int gc_ok(void)
+{
+    uint32_t t;
+    if (gc.magic != GC_MAGIC || gc.depth > 127u || gc.what >= NCW || gc.who >= NCO || gc.drift > 127u)
+        return 0;
+    for (t = 0; t < NTRACK; t++)
+        if (gc.g[t].dest >= NGD || gc.g[t].lock > 127u || gc.g[t].len < 2u || gc.g[t].len > 16u || gc.g[t].range > 127u)
+            return 0;
+    return 1;
+}
+static uint32_t gen_tick(uint32_t t, uint32_t k)   /* audio interrupt: the register on a step; its value */
+{
+    const gen_t *g = &gc.g[t];
+    uint32_t len = g->len, mask = (1u << len) - 1u, r = gen_reg[t] & mask, v;
+    r = ((r << 1) | (r >> (len - 1u) & 1u)) & mask;
+    if ((rnd_u() & 0xFFFFu) < (uint32_t)(127 - g->lock) * 258u)   /* (0 .. half the time) */
+        r ^= 1u;
+    if (!r)                              /* (never all zeros: it would stay there) */
+        r = 1u << (rnd_u() % len);
+    gen_reg[t] = (uint16_t)((gen_reg[t] & ~mask) | r);
+    v = r * 255u / mask;
+    gen_v[t][k % NSTEP] = (uint8_t)v;
+    return v;
+}
+static int32_t gen_notes(int32_t rng, uint32_t v)   /* GEN on NOTES: degrees, RANGE wide (127: an octave each way) */
+{
+    int32_t n = rng * 14 / 127;
+    return (int32_t)v * (n + 1) / 256 - n / 2;
+}
+static uint32_t gen_order(int32_t rng, uint32_t base, uint32_t v, uint32_t n)   /* GEN on ORDER: the step played */
+{
+    int32_t off = ((int32_t)v - 128) * rng * (int32_t)n / (127 * 256);
+    return (uint32_t)(((int32_t)base + off) % (int32_t)n + (int32_t)n) % n;
+}
 
 /* a note on: at (the sample it starts: this block or after), len (samples to its release; HELD: a key holds it) */
 static voice_t *voice_on(uint32_t t, int32_t note, float vel, uint32_t at, uint32_t len, uint32_t key, float cents)
 {
     const track_t *k = &set.trk[t];
-    const uint8_t *P = k->snd;
+    uint8_t D[NSND];                     /* (its sound, DRIFT's wander added) */
+    const uint8_t *P = D;
     uint32_t i, pick = 0;
     voice_t *v;
+    for (i = 0; i < NSND; i++)
+        D[i] = (uint8_t)clamp((int32_t)k->snd[i] + drift_off[t][i], 0, 127);
     float pan, quiet = 1e9f;
     for (i = 0; i < NVOICE; i++) {       /* a free one; else the quietest letting go; else the quietest */
         float score;
@@ -1300,7 +1385,7 @@ static void play_step(uint32_t t, uint32_t pos, float vel)
             rat++;                       /* (a sudden burst) */
         mut[t][pos] = (int8_t)clamp(o, -4, 4);
     }
-    deg = (int32_t)s->deg + 7 * (int32_t)s->oct + mut[t][pos];
+    deg = (int32_t)s->deg + 7 * (int32_t)s->oct + mut[t][pos] + gen_doff[t];
     if (k->ltarget == LT_NOTES)          /* the LFO's NOTES: scale steps from it */
         deg += (int32_t)(trk_lfo[t].out * 7.0f + (trk_lfo[t].out >= 0.0f ? 0.5f : -0.5f));
     if (set.lead == LD_TRACK + t) {      /* the leader: its step is the chord (unless the keys hold one) */
@@ -1392,6 +1477,12 @@ static void chain_delete(uint32_t at)    /* the entry at at taken out, the rest 
 
 static void idm_bar_turn(void)           /* audio interrupt, a bar's first 16th: the song moves on, or the queued one */
 {
+    uint32_t t;
+    for (t = 0; t < NTRACK && gc.drift; t++)   /* DRIFT: a playing track's sound wanders, now and then */
+        if (!set.trk[t].mute && rnd_f() < (float)gc.drift / 127.0f * 0.45f) {
+            uint32_t i = 1u + rnd_u() % (NSND - 1u);   /* (not its table or ratio) */
+            drift_off[t][i] = (int8_t)clamp((int32_t)drift_off[t][i] + rnd_span(5), -40, 40);
+        }
     if (set.song_on && set.song_len) {
         if (!song_started) {
             song_started = 1;
@@ -1426,9 +1517,30 @@ static void idm_tick(void)               /* audio interrupt: one 16th */
         if (p16 % r)
             continue;
         pos = (p16 / r) % k->len;
-        if (!k->st[pos].on || k->mute)
+        if (k->mute)
             continue;
-        play_step(t, pos, (float)k->st[pos].vel / 127.0f * (pos == 0u ? 1.0f : 0.92f));
+        gen_doff[t] = 0;
+        gen_vel[t] = 1.0f;
+        if (gc.g[t].dest) {              /* GEN: its register on, and what it drives */
+            const gen_t *g = &gc.g[t];
+            uint32_t v = gen_tick(t, pos);
+            if (g->dest == GD_STEPS) {   /* STEPS: the value under RANGE (doubled) plays, written or not */
+                int play = g->range && v < (uint32_t)g->range * 2u + 1u;
+                gen_play[t] = (uint16_t)(play ? gen_play[t] | 1u << pos : gen_play[t] & ~(1u << pos));
+                if (play)
+                    play_step(t, pos, (float)k->st[pos].vel / 127.0f * (pos == 0u ? 1.0f : 0.92f));
+                continue;
+            }
+            if (g->dest == GD_ORDER)
+                pos = gen_order(g->range, pos, v, k->len);
+            else if (g->dest == GD_NOTES)
+                gen_doff[t] = (int8_t)gen_notes(g->range, v);
+            else
+                gen_vel[t] = 1.0f - (float)g->range / 127.0f * (float)v / 255.0f;
+        }
+        if (!k->st[pos].on)
+            continue;
+        play_step(t, pos, (float)k->st[pos].vel / 127.0f * (pos == 0u ? 1.0f : 0.92f) * gen_vel[t]);
     }
     for (t = 0; t < NTRACK; t++)         /* each arp's next note */
         if (arp_left[t]) {
@@ -1723,6 +1835,12 @@ void app_init(void)
         for (t = 0; t < NTRACK; t++)     /* (the playing one: the tracks' own, as saved with the settings) */
             lane_from(&pat[set.pat][t], &set.trk[t]);
     }
+    if (plat_store_load(OBJ_GEN, &gc, sizeof gc) != (int)sizeof gc || !gc_ok())
+        gc_defaults();
+    else
+        gc_saved = idm_sum(&gc, sizeof gc);
+    for (t = 0; t < NTRACK; t++)
+        gen_reg[t] = (uint16_t)(0x9E37u * (t + 1u) | 1u);
     for (t = 0; t < NTRACK; t++)
         trk_pitch[t] = trk_cutmul[t] = trk_timbre[t] = 1.0f;
     wt_init();
@@ -1758,12 +1876,12 @@ static void idm_stop(void)
 /* ------------------------------------------------------------------------ UI --- */
 #define SPLASH_MS 1800u
 enum { CTX_HOME, CTX_EDIT, CTX_GLO };
-enum { HP_STRATA, HP_KEY, HP_BRAIN, HP_MIXER, HP_FX, HP_SONG, NHOME };
+enum { HP_STRATA, HP_KEY, HP_BRAIN, HP_MIXER, HP_FX, HP_CHANCE, HP_SONG, NHOME };
 enum { GP_DEMOS, GP_CPU, NGLO };
 static const char *const GLO_PAGE[NGLO] = {"DEMOS", "CPU"};
-enum { EP_STEPS, EP_STEPX, EP_SOUND, EP_SHAPE, EP_EDGE, EP_MOTION, EP_VOICE, EP_TRACK, NEDIT };
-static const char *const HOME_PAGE[NHOME] = {"STRATA", "KEY", "BRAIN", "MIXER", "FX", "SONG"};
-static const char *const EDIT_PAGE[NEDIT] = {"STEPS", "STEP+", "SOUND", "SHAPE", "EDGE", "MOTION", "VOICE", "TRACK"};
+enum { EP_STEPS, EP_STEPX, EP_SOUND, EP_SHAPE, EP_EDGE, EP_MOTION, EP_VOICE, EP_TRACK, EP_GEN, NEDIT };
+static const char *const HOME_PAGE[NHOME] = {"STRATA", "KEY", "BRAIN", "MIXER", "FX", "CHANCE", "SONG"};
+static const char *const EDIT_PAGE[NEDIT] = {"STEPS", "STEP+", "SOUND", "SHAPE", "EDGE", "MOTION", "VOICE", "TRACK", "GEN"};
 static struct {
     uint32_t keys, btn, boot, knob_at, msg_until;
     int32_t knob_last;
@@ -1885,6 +2003,107 @@ static void rec_release(uint32_t k)      /* its length: as long as it was held *
 static track_t undo_buf[NTRACK] PLAT_POOL, undo_shadow[NTRACK] PLAT_POOL;
 static uint32_t undo_hash, undo_at;
 static uint8_t undo_ok, undo_editing, undo_done;
+/* ---- CHANCE (as PULSE's): a key rolls the track's (its group's, all) sound, notes or steps, DEPTH how far; SEL
+ * takes the last roll back ---- */
+static track_t roll_undo[NTRACK];
+static uint8_t roll_ok;
+static void roll_track(uint32_t t, float d, uint32_t what)
+{
+    track_t *k = &set.trk[t];
+    uint32_t i, n = 0;
+    if (what == CW_SOUND || what == CW_ALL) {   /* SOUND: its eight, its drive, a wavetable's warp */
+        for (i = 0; i < NSND; i++)
+            k->snd[i] = (uint8_t)clamp((int32_t)k->snd[i] + rnd_span((int32_t)(64.0f * d)), 0, 127);
+        k->drive = (uint8_t)clamp((int32_t)k->drive + rnd_span((int32_t)(32.0f * d)), 0, 127);
+        if (k->engine == E_WT) {
+            k->wamt = (uint8_t)clamp((int32_t)k->wamt + rnd_span((int32_t)(64.0f * d)), 0, 127);
+            k->wmove = (uint8_t)clamp((int32_t)k->wmove + rnd_span((int32_t)(48.0f * d)), 0, 127);
+        }
+    }
+    for (i = 0; i < k->len; i++)
+        n += k->st[i].on;
+    if ((what == CW_STEPS || what == CW_ALL) && n) {   /* STEPS: a new rhythm, about as many (none stays none);
+                                          * a step that comes on takes the notes of one that was */
+        step_t was[NSTEP];
+        uint32_t on[NSTEP], m = 0, len = k->len, rot = rnd_u() % len, j;
+        int32_t span = (int32_t)((float)len * 0.5f * d + 0.5f);
+        memcpy(was, k->st, sizeof was);
+        for (i = 0; i < len; i++)
+            if (was[i].on)
+                on[m++] = i;
+        n = (uint32_t)clamp((int32_t)n + rnd_span(span), 1, (int32_t)len);
+        for (i = 0; i < len; i++) {
+            uint32_t at = (i + rot) % len;
+            int hit = (i * n) % len < n;     /* (spread evenly, turned) */
+            if (d > 0.5f && (rnd_u() & 255u) < (uint32_t)(d * 60.0f))   /* deep: scattered too */
+                hit = !hit;
+            if (hit && !was[at].on) {
+                j = on[rnd_u() % m];
+                k->st[at] = was[j];
+            }
+            k->st[at].on = (uint8_t)hit;
+        }
+    }
+    if (what == CW_NOTES || what == CW_ALL)   /* NOTES: each step's degree moves (a chord track: its colour, deep) */
+        for (i = 0; i < k->len; i++) {
+            step_t *st = &k->st[i];
+            if (!st->on)
+                continue;
+            st->deg = (uint8_t)clamp((int32_t)st->deg + rnd_span(1 + (int32_t)(6.0f * d)), 0, 13);
+            if (trk_poly(t) && rnd_f() < d * 0.5f)
+                st->colour = (uint8_t)(1u + rnd_u() % (NCOLOUR - 1u));
+        }
+}
+static void idm_roll(void)
+{
+    float d = (float)gc.depth / 127.0f;
+    uint32_t t;
+    for (t = 0; t < NTRACK; t++)
+        roll_undo[t] = set.trk[t];
+    roll_ok = 1;
+    rnd_seed ^= plat_ms() * 2654435761u + 1u;
+    for (t = 0; t < NTRACK; t++)
+        if (gc.who == CO_ALL || t == set.sel || (gc.who == CO_GROUP && t / 4u == set.sel / 4u))
+            roll_track(t, d, gc.what);
+    set_dirty = 1;
+}
+
+/* GEN, printed (as PULSE's): the playing pattern copied to slot to, each track GEN drives written as GEN played it
+ * last time round, and GEN off there (LOCK, LENGTH, RANGE kept). A variation for the song; on its own slot, GEN made
+ * permanent. Returns how many tracks GEN drove */
+static uint32_t gen_print(uint32_t to)
+{
+    uint32_t t, k, n = 0;
+    for (t = 0; t < NTRACK; t++) {
+        lane_t l, o;
+        gen_t *g = &gc.g[t];
+        lane_from(&l, &set.trk[t]);
+        if (g->dest) {
+            o = l;
+            for (k = 0; k < l.len; k++) {
+                uint32_t v = gen_v[t][k];
+                step_t *st = &l.st[k];
+                if (g->dest == GD_STEPS)
+                    st->on = (uint8_t)(gen_play[t] >> k & 1u);
+                else if (g->dest == GD_ORDER)
+                    *st = o.st[gen_order(g->range, k, v, l.len)];
+                else if (g->dest == GD_NOTES)
+                    st->deg = (uint8_t)clamp((int32_t)st->deg + gen_notes(g->range, v), 0, 13);
+                else
+                    st->vel = (uint8_t)clamp((int32_t)((float)st->vel * (1.0f - (float)g->range / 127.0f * (float)v / 255.0f)), 1, 127);
+            }
+            g->dest = GD_OFF;
+            n++;
+        }
+        if (to == set.pat)
+            lane_to(&set.trk[t], &l);
+        else
+            pat[to][t] = l;
+    }
+    set_dirty = 1;
+    return n;
+}
+
 static uint32_t idm_sum(const void *p, uint32_t n);
 static int idm_save_all(void)            /* SAVE: the settings (the playing pattern in the tracks), then each pattern
                                           * that changed since it was last saved */
@@ -1894,6 +2113,11 @@ static int idm_save_all(void)            /* SAVE: the settings (the playing patt
     for (t = 0; t < NTRACK; t++)
         lane_from(&pat[set.pat][t], &set.trk[t]);
     r = plat_store_save(OBJ_SETTINGS, &set, sizeof set);
+    if (!r && (h = idm_sum(&gc, sizeof gc)) != gc_saved) {   /* GEN, CHANCE */
+        r = plat_store_save(OBJ_GEN, &gc, sizeof gc);
+        if (!r)
+            gc_saved = h;
+    }
     for (p = 0; p < NPAT && !r; p++)
         if ((h = idm_sum(pat[p], sizeof pat[p])) != pat_saved[p]) {
             r = plat_store_save(OBJ_PAT_0 + p, pat[p], sizeof pat[p]);
@@ -2069,6 +2293,18 @@ static void idm_knob(uint32_t i, int32_t e)   /* K1..K4: whatever the page shows
                 } else if (i == 2u)
                     set.chain_rep[c] = bump(set.chain_rep[c], e, 1, 16);
             }
+        } else if (ui.page[CTX_HOME] == HP_CHANCE) {   /* DEPTH WHAT WHO DRIFT (as PULSE's) */
+            if (i == 0u)
+                gc.depth = bump(gc.depth, e * 2, 0, 127);
+            else if (i == 1u)
+                gc.what = bump(gc.what, one, 0, NCW - 1);
+            else if (i == 2u)
+                gc.who = bump(gc.who, one, 0, NCO - 1);
+            else {
+                gc.drift = bump(gc.drift, e * 2, 0, 127);
+                if (!gc.drift)           /* (off: the sounds home) */
+                    memset(drift_off, 0, sizeof drift_off);
+            }
         } else if (ui.page[CTX_HOME] == HP_BRAIN) {   /* LEADS FOLLOWS CHORD ALL */
             if (i == 0u)
                 set.lead = (uint8_t)(((int32_t)set.lead + one + NLEAD) % NLEAD);
@@ -2168,6 +2404,25 @@ static void idm_knob(uint32_t i, int32_t e)   /* K1..K4: whatever the page shows
         case EP_SHAPE:
             k->snd[4u + i] = bump(k->snd[4u + i], e * 3, 0, 127);
             break;
+        case EP_GEN: {                   /* GEN: LOCK LENGTH DEST RANGE (as PULSE's) */
+            gen_t *g = &gc.g[set.sel];
+            if (i == 0u)
+                g->lock = bump(g->lock, e * 2, 0, 127);
+            else if (i == 1u)
+                g->len = bump(g->len, one, 2, 16);
+            else if (i == 2u) {
+                uint32_t was = g->dest;
+                g->dest = bump(g->dest, one, 0, NGD - 1);
+                if (g->dest == GD_STEPS && was != GD_STEPS) {   /* (STEPS: starting from what was playing) */
+                    uint32_t j, m = 0;
+                    for (j = 0; j < NSTEP; j++)
+                        m |= (uint32_t)k->st[j].on << j;
+                    gen_play[set.sel] = (uint16_t)m;
+                }
+            } else
+                g->range = bump(g->range, e * 2, 0, 127);
+            break;
+        }
         default:
             if (i == 0u) {
                 k->len = bump(k->len, e, 1, NSTEP);
@@ -2308,6 +2563,17 @@ static void idm_input(void)
                     app_say("LOADED", SCENE_NAME[ui.demo]);
                 }
             }
+        } else if (ui.ctx == CTX_HOME && ui.page[CTX_HOME] == HP_CHANCE) {   /* CHANCE: a white key rolls */
+            idm_roll();
+            app_say("ROLLED", CW_NAME[gc.what]);
+            ui.redraw = 1;
+        } else if (ui.ctx == CTX_EDIT && ui.page[CTX_EDIT] == EP_GEN && (btn & 1u << B_SEL)) {   /* GEN: SEL + a
+                                          * pattern key, printed there (as PULSE's) */
+            char nm[3];
+            pat_name(nm, (uint32_t)w);
+            ui.sel_used = 1;
+            app_say(gen_print((uint32_t)w) ? "GEN PRINTED TO" : "NO GEN: COPIED TO", nm);
+            ui.redraw = 1;
         } else if (ui.ctx == CTX_HOME && ui.page[CTX_HOME] == HP_MIXER) {   /* the mixer: white keys mute tracks */
             if (w < NTRACK) {
                 set.trk[w].mute ^= 1u;
@@ -2357,10 +2623,13 @@ static void idm_input(void)
             }
             ui.knob_last = -1;
             ui.redraw = 1;
-        } else if (k == B_EDIT || k == B_HOME || k == B_SEQ) {   /* SEQ: the track's STEPS (as PULSE's SEQ) */
+        } else if (k == B_EDIT || k == B_HOME || k == B_SEQ || k == B_ARP) {   /* SEQ: the track's STEPS, ARP: its
+                                          * GEN (as PULSE's) */
             ui.ctx = k == B_HOME ? CTX_HOME : CTX_EDIT;
             if (k == B_SEQ)
                 ui.page[CTX_EDIT] = EP_STEPS;
+            else if (k == B_ARP)
+                ui.page[CTX_EDIT] = EP_GEN;
             ui.knob_last = -1;
             ui.redraw = 1;
             if (ann_on())
@@ -2442,6 +2711,23 @@ static void idm_input(void)
         app_say("SHATTER", "OFF");
     }
     if (!(btn & 1u << B_SEL) && (ui.btn & 1u << B_SEL) && !ui.sel_used && ui.ctx == CTX_HOME
+        && ui.page[CTX_HOME] == HP_CHANCE) {   /* CHANCE: SEL, the last roll taken back */
+        if (roll_ok) {
+            uint32_t t;
+            for (t = 0; t < NTRACK; t++)
+                set.trk[t] = roll_undo[t];
+            roll_ok = 0;
+            set_dirty = 1;
+            app_say("UNDONE", "");
+        } else
+            app_say("NOTHING TO UNDO", "");
+    }
+    if (!(btn & 1u << B_SEL) && (ui.btn & 1u << B_SEL) && !ui.sel_used && ui.ctx == CTX_EDIT
+        && ui.page[CTX_EDIT] == EP_GEN) {   /* GEN: SEL, a new register */
+        gen_reg[set.sel] = (uint16_t)(rnd_u() | 1u);
+        app_say("GEN", "NEW SEED");
+    }
+    if (!(btn & 1u << B_SEL) && (ui.btn & 1u << B_SEL) && !ui.sel_used && ui.ctx == CTX_HOME
         && ui.page[CTX_HOME] == HP_SONG) {   /* SONG: SEL, song mode on, off */
         set.song_on = (uint8_t)(set.song_len ? !set.song_on : 0u);
         song_started = 0;
@@ -2469,7 +2755,7 @@ static void idm_input(void)
             lk = keys | 1u << WK[set.pat];   /* HOME held, SONG: the pattern playing (as PULSE) */
         }
         plat_leds(btn | (set.sh_on ? 1u << B_FX : 0u) | (rec_on && (!playing || (plat_ms() / 250u) & 1u) ? 1u << B_REC : 0u) | (playing ? 1u << B_PLAY : 0u) | (set_dirty ? 1u << B_SAVE : 0u)
-                      | (ui.ctx == CTX_EDIT ? (ui.page[CTX_EDIT] == EP_STEPS ? 1u << B_SEQ : 1u << B_EDIT) : ui.ctx == CTX_GLO ? 1u << B_GLO : 1u << B_HOME),
+                      | (ui.ctx == CTX_EDIT ? (ui.page[CTX_EDIT] == EP_STEPS ? 1u << B_SEQ : ui.page[CTX_EDIT] == EP_GEN ? 1u << B_ARP : 1u << B_EDIT) : ui.ctx == CTX_GLO ? 1u << B_GLO : 1u << B_HOME),
                   lk);
     }
 }
@@ -2496,7 +2782,7 @@ static void idm_header(const char *left, const char *right_hint, uint32_t pi, ui
     (void)right_hint;
     ui_text(6, 6, 1, left, K_INK);
     for (i = 0; i < pn; i++)             /* the page dots */
-        cv_rect(176 + 5 * (int32_t)i, 8, 3, 3, i == pi ? K_INK : K_DIM);
+        cv_rect(206 - 4 * (int32_t)pn + 4 * (int32_t)i, 8, 2, 3, i == pi ? K_INK : K_DIM);
     ui_num(t, (int32_t)(idm_bpm() + 0.5f), 3);
     ui_text_r(234, 6, 1, t, playing ? K_AMBER : K_MID);
     if (ext_bpm > 0.0f)
@@ -2847,7 +3133,94 @@ static void idm_home_brain(void)
     idm_gauges(names, vals, v, lc);
 }
 
-/* ---- HOME 6: SONG (as PULSE's): the sixteen patterns, and the chain that plays them in order ---- */
+/* ---- HOME 6: CHANCE (as PULSE's): what a key will roll, as a sentence ---- */
+static void idm_home_chance(void)
+{
+    static const char *const NAMES[4] = {"DEPTH", "WHAT", "WHO", "DRIFT"};
+    char a[8], d[8], who[24];
+    const char *vals[4];
+    uint32_t i;
+    ui_num(a, gc.depth * 100u / 127u, 1);
+    sc_cat(a, "%");
+    ui_num(d, gc.drift * 100u / 127u, 1);
+    sc_cat(d, "%");
+    vals[0] = a, vals[1] = CW_NAME[gc.what], vals[2] = CO_NAME[gc.who], vals[3] = d;
+    for (i = 0; i < 4u; i++) {
+        int32_t x = 8 + 58 * (int32_t)i;
+        ui_text(x, 28, 1, NAMES[i], idm_knob_lit(i) ? K_INK : K_MID);
+        ui_text(x, 40, 1, vals[i], idm_knob_lit(i) ? K_AMBER : K_INK);
+    }
+    cv_rect(8, 54, 224, 1, K_FAINT);
+    ui_text(8, 68, 2, "A KEY ROLLS", K_INK);
+    ui_text(8, 92, 2, gc.what == CW_ALL ? "EVERYTHING" : gc.what == CW_SOUND ? "THE SOUND" : gc.what == CW_NOTES ? "THE NOTES" : "THE STEPS",
+            K_AMBER);
+    if (gc.who == CO_ALL)
+        ui_text(8, 116, 2, "OF ALL 8", K_INK);
+    else if (gc.who == CO_GROUP) {
+        uint32_t g = set.sel / 4u;
+        sc_cpy(who, "OF T1-T4");
+        who[4] = (char)('1' + 4u * g), who[7] = (char)('4' + 4u * g);
+        ui_text(8, 116, 2, who, K_INK);
+    } else {
+        trk_name(who, set.sel);
+        ui_text(8, 116, 2, "OF", K_INK);
+        ui_text(44, 116, 2, who, ROLE_COL_OF(set.sel));
+    }
+    ui_text(8, 140, 2, "BY", K_INK);
+    ui_text(44, 140, 2, a, K_AMBER);
+    ui_text(8, 172, 1, gc.drift ? "DRIFT: SOUNDS WANDER EACH BAR" : "DRIFT OFF: SOUNDS STAY PUT", gc.drift ? K_INK : K_DIM);
+    ui_text(8, 196, 1, "SEL UNDOES THE LAST ROLL", roll_ok ? K_INK : K_DIM);
+}
+
+/* ---- EDIT 9: GEN (as PULSE's): the register (the bit coming round marked), the value at each step as it last
+ * passed (lit where it played), what it drives ---- */
+static void idm_edit_gen(void)
+{
+    const gen_t *g = &gc.g[set.sel];
+    const track_t *k = &set.trk[set.sel];
+    uint32_t rl = g->len, r = gen_reg[set.sel], i, n = k->len;
+    uint16_t col = ROLE_COL_OF(set.sel), on = g->dest ? col : K_DIM;
+    const char *how = g->lock >= 120u ? "LOOPS" : g->lock <= 8u ? "NEW EACH TIME" : "SLIPS";
+    char a[4][10], t[16];
+    const char *names[4] = {"LOCK", "LENGTH", "DEST", "RANGE"}, *vals[4] = {a[0], a[1], a[2], a[3]};
+    float v[4];
+    int32_t cw = 224 / (int32_t)rl, lp = playing && s16 > pat_at ? (int32_t)(((s16 - 1u - pat_at) / RATE16[k->rate]) % n) : -1;
+    trk_name(t, set.sel);
+    ui_text(8, 26, 1, t, col);
+    ui_text_r(232, 26, 1, how, on);
+    for (i = 0; i < rl; i++) {           /* the register: oldest left, the bit coming round underlined */
+        int32_t x = 8 + (int32_t)i * cw;
+        uint32_t bit = r >> (rl - 1u - i) & 1u;
+        cv_rect(x + 1, 40, cw - 2, 14, bit ? on : K_FAINT);
+        if (i == 0u)
+            cv_rect(x + 1, 56, cw - 2, 2, K_AMBER);
+    }
+    for (i = 0; i < n; i++) {            /* the value at each step, last time round */
+        int32_t x = 8 + (int32_t)i * 14, h = 4 + (int32_t)gen_v[set.sel][i] * 60 / 255;
+        int lit = g->dest == GD_STEPS ? (int)(gen_play[set.sel] >> i & 1u) : g->dest != GD_OFF && k->st[i].on;
+        cv_rect(x, 132 - h, 12, h, lit ? col : K_FAINT);
+        if ((int32_t)i == lp)
+            cv_rect(x, 134, 12, 2, K_INK);
+    }
+    if (g->dest) {
+        sc_cpy(t, "> ");
+        sc_cat(t, GD_NAME[g->dest]);
+        ui_text_c(120, 150, 2, t, K_INK);
+    } else
+        ui_text_c(120, 154, 1, "DEST: TURN K3", K_DIM);
+    ui_text_c(120, 180, 1, "SEL NEW SEED   SEL+KEY PRINT", K_FAINT);
+    ui_num(a[0], g->lock, 3);
+    ui_num(a[1], g->len, 2);
+    sc_cpy(a[2], GD_NAME[g->dest]);
+    ui_num(a[3], g->range, 3);
+    v[0] = (float)g->lock / 127.0f;
+    v[1] = (float)(g->len - 2u) / 14.0f;
+    v[2] = (float)g->dest / (float)(NGD - 1);
+    v[3] = (float)g->range / 127.0f;
+    idm_gauges(names, vals, v, col);
+}
+
+/* ---- HOME 7: SONG (as PULSE's): the sixteen patterns, and the chain that plays them in order ---- */
 static void song_chord(char *b, uint32_t c)   /* an entry's chord: "iv", "V" ("": none) */
 {
     static const char *const RN[8] = {"", "i", "ii", "iii", "iv", "v", "vi", "vii"};
@@ -3797,6 +4170,8 @@ static void idm_screen(void)
             idm_home_brain();
         else if (ui.page[0] == HP_SONG)
             idm_home_song();
+        else if (ui.page[0] == HP_CHANCE)
+            idm_home_chance();
         else if (ui.page[0] == HP_FX)
             idm_home_fx();
         else
@@ -3810,6 +4185,8 @@ static void idm_screen(void)
             idm_edit_steps();
         else if (ui.page[1] == EP_TRACK)
             idm_edit_track();
+        else if (ui.page[1] == EP_GEN)
+            idm_edit_gen();
         else if (ui.page[1] == EP_STEPX)
             idm_edit_stepx();
         else if (ui.page[1] == EP_MOTION)
@@ -3926,6 +4303,16 @@ int app_expect(const char *what, int *got)
         *got = k->plays;
     else if (!strcmp(what, "fam"))
         *got = k->fam;
+    else if (!strcmp(what, "gdest"))
+        *got = gc.g[set.sel].dest;
+    else if (!strcmp(what, "gplay"))
+        *got = gen_play[set.sel];
+    else if (!strcmp(what, "cwhat"))
+        *got = gc.what;
+    else if (!strcmp(what, "cwho"))
+        *got = gc.who;
+    else if (!strcmp(what, "rollok"))
+        *got = roll_ok;
     else if (!strcmp(what, "pat"))
         *got = set.pat;
     else if (!strcmp(what, "patnext"))
