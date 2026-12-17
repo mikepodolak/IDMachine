@@ -24,12 +24,16 @@
  *         3 BRAIN    K: LEADS FOLLOWS CHORD ALL    the chord every track follows: the keys', or a track's steps
  *         4 MIXER    K: four tracks' levels        white keys mute T1..T8
  *         5 FX       K: DELAY FEEDBK SHATTER FILTER
- *         6 SONG     the 16 patterns and the chain (as PULSE); K: CURSOR PATTERN REPEATS LENGTH; a key writes
+ *         8 SONG     the 16 patterns and the chain (as PULSE); K: CURSOR PATTERN REPEATS LENGTH; a key writes
  *                    that pattern into the chain (SEL held: inserts it); SEL + K4: a copy of the entry in (right),
  *                    the entry out (left); SEL + K3: the entry's CHORD for the brain; SEL turns song mode on (PLAY
  *                    runs the chain, from the cursor while this page shows)
  *         6 CHANCE   K: DEPTH WHAT WHO DRIFT   a white key rolls the track's (its group's, all) SOUND, NOTES or STEPS
  *                    (or all three); SEL takes the last roll back; DRIFT: sounds wander a little each bar
+ *         7 ARRANGE  K: SHAPE LENGTH HARMONY PATTERNS   the arrangement from one energy curve (BUILD ARC WAVES DRIFT)
+ *                    over 8..64 bars: the tracks come in as it rises (the sparsest first) and go as it falls; a
+ *                    progression for the brain that develops; patterns that change; SEL a new plan; SEL + a key: it
+ *                    printed into the song (its patterns from that key on)
  *   EDIT  9 GEN      K: LOCK LENGTH DEST RANGE  a Turing machine on the track's STEPS, ORDER, NOTES or VEL (ARP opens
  *                    it); or MOTIF (its phrase developed; LENGTH: RETURN, the theme back every so many times) or CELLS
  *                    (the tracks on CELLS a life-like grid; LENGTH: RESTART, RANGE: RULE); SEL a new seed; SEL + a
@@ -60,7 +64,7 @@
 #include "voice.h"
 
 #define IDM_ROLE "SCAPE"
-#define IDM_VERSION "0.8.1 GEN"
+#define IDM_VERSION "0.9.0 ARRANGE"
 #define NTRACK 8
 #define NSTEP 16
 
@@ -906,6 +910,8 @@ static int32_t rnd_span(int32_t span) { return span > 0 ? (int32_t)(rnd_u() % (u
  * CHANCE's settings (a HOME page: a key rolls new sounds, notes or steps) are kept with it, an object of their own.
  * DRIFT: each bar, now and then, one of a playing track's sound values wanders a little (not saved: a SAVE keeps
  * the sound as set). ---- */
+enum { AS_OFF, AS_BUILD, AS_ARC, AS_WAVES, AS_DRIFT, NAS };   /* ARRANGE's curves */
+static const char *const AS_NAME[NAS] = {"OFF", "BUILD", "ARC", "WAVES", "DRIFT"};
 enum { GD_OFF, GD_STEPS, GD_ORDER, GD_NOTES, GD_VEL, GD_MOTIF, GD_CELLS, NGD };
 static const char *const GD_NAME[NGD] = {"OFF", "STEPS", "ORDER", "NOTES", "VEL", "MOTIF", "CELLS"};
 enum { CW_SOUND, CW_NOTES, CW_STEPS, CW_ALL, NCW };
@@ -919,8 +925,10 @@ typedef struct {
     uint32_t magic;
     gen_t g[NTRACK];
     uint8_t depth, what, who, drift;     /* CHANCE: how far a roll goes; what (CW_*); who (CO_*); DRIFT */
+    uint8_t a_shape, a_len, a_harm, a_pats;   /* ARRANGE: its curve (AS_*; 0 off), its bars (8 << a_len), how much
+                                          * the chords move, how often the pattern changes */
 } gc_t;
-#define GC_MAGIC 0x47434301u
+#define GC_MAGIC 0x47434302u
 static gc_t gc;
 static uint32_t gc_saved;
 static uint16_t gen_reg[NTRACK];
@@ -938,11 +946,13 @@ static void gc_defaults(void)
     for (t = 0; t < NTRACK; t++)
         gc.g[t].lock = 100, gc.g[t].len = 8, gc.g[t].range = 64;
     gc.depth = 48, gc.what = CW_NOTES, gc.who = CO_TRACK;
+    gc.a_len = 1;
 }
 static int gc_ok(void)
 {
     uint32_t t;
-    if (gc.magic != GC_MAGIC || gc.depth > 127u || gc.what >= NCW || gc.who >= NCO || gc.drift > 127u)
+    if (gc.magic != GC_MAGIC || gc.depth > 127u || gc.what >= NCW || gc.who >= NCO || gc.drift > 127u
+        || gc.a_shape >= NAS || gc.a_len > 3u || gc.a_harm > 127u || gc.a_pats > 127u)
         return 0;
     for (t = 0; t < NTRACK; t++)
         if (gc.g[t].dest >= NGD || gc.g[t].lock > 127u || gc.g[t].len < 2u || gc.g[t].len > 16u || gc.g[t].range > 127u)
@@ -1662,16 +1672,214 @@ static void chain_delete(uint32_t at)    /* the entry at at taken out, the rest 
         set.song_on = 0;
 }
 
-static void idm_bar_turn(void)           /* audio interrupt, a bar's first 16th: the song moves on, or the queued one */
+/* ---- ARRANGE: the whole arrangement from one ENERGY curve, eight phrases long (LENGTH 8, 16, 32 or 64 bars). The
+ * tracks come in as it rises, the sparsest first (fewest steps: the ground), the busiest last, and go out as it
+ * falls; the chords for the brain come from a progression of four, that develops each time round (HARMONY: how
+ * much); now and then (PATTERNS: how often) the next pattern, the one most like this one the likeliest. SEL: a new
+ * plan; SEL + a key: it all printed into the song (its patterns from that key on, each with its tracks out cleared,
+ * the chain from them, the chords) and ARRANGE off ---- */
+#define NPHRASE 8
+static float arr_ev[NPHRASE];           /* this time round: each phrase's energy */
+static uint8_t arr_pp[NPHRASE];         /* each phrase's pattern */
+static int8_t arr_prog[4] = {-1, -1, -1, -1};   /* the progression (-1: none yet) */
+static volatile uint32_t arr_bar;       /* bars since PLAY */
+static volatile uint8_t arr_out[NTRACK];   /* a track ARRANGE has taken out */
+static const int8_t PROGS[8][4] = {{0, 5, 2, 6}, {0, 3, 4, 0}, {0, 6, 5, 6}, {0, 3, 6, 2},
+                                   {0, 2, 5, 4}, {0, 5, 3, 4}, {0, 4, 5, 3}, {0, 1, 0, 6}};
+static uint32_t arr_bars(void) { return 8u << gc.a_len; }
+static uint32_t arr_phrase_bars(void) { return arr_bars() / NPHRASE; }
+static int pat_has(uint32_t p)          /* a pattern with something in it */
 {
-    uint32_t t;
-    if (playing && s16)
-        cells_step();
-    for (t = 0; t < NTRACK && gc.drift; t++)   /* DRIFT: a playing track's sound wanders, now and then */
-        if (!set.trk[t].mute && rnd_f() < (float)gc.drift / 127.0f * 0.45f) {
-            uint32_t i = 1u + rnd_u() % (NSND - 1u);   /* (not its table or ratio) */
-            drift_off[t][i] = (int8_t)clamp((int32_t)drift_off[t][i] + rnd_span(5), -40, 40);
+    uint32_t t, i;
+    for (t = 0; t < NTRACK; t++)
+        for (i = 0; i < NSTEP; i++)
+            if (p == set.pat ? set.trk[t].st[i].on : pat[p][t].st[i].on)
+                return 1;
+    return 0;
+}
+static const step_t *pat_step(uint32_t p, uint32_t t, uint32_t i)
+{
+    return p == set.pat ? &set.trk[t].st[i] : &pat[p][t].st[i];
+}
+static uint32_t arr_mask(uint32_t p, float e)   /* the tracks in, pattern p at energy e: the sparsest first */
+{
+    uint32_t t, u, n = 0, cnt[NTRACK], m = 0, i;
+    for (t = 0; t < NTRACK; t++) {
+        cnt[t] = 0;
+        for (i = 0; i < NSTEP; i++)
+            cnt[t] += pat_step(p, t, i)->on;
+        n += cnt[t] && !set.trk[t].mute;
+    }
+    for (t = 0; t < NTRACK; t++) {
+        uint32_t rank = 0;
+        if (!cnt[t] || set.trk[t].mute)
+            continue;
+        for (u = 0; u < NTRACK; u++)
+            if (u != t && cnt[u] && !set.trk[u].mute && (cnt[u] < cnt[t] || (cnt[u] == cnt[t] && u < t)))
+                rank++;
+        if (e + 0.001f >= (float)rank / (float)n)
+            m |= 1u << t;
+    }
+    return m;
+}
+static uint32_t arr_pick_pattern(uint32_t from)   /* PATTERNS: another, the most alike the likeliest */
+{
+    uint32_t p, w[NPAT], tot = 0, t, i, r;
+    for (p = 0; p < NPAT; p++) {
+        w[p] = 0;
+        if (p == from || !pat_has(p))
+            continue;
+        w[p] = 1;
+        for (t = 0; t < NTRACK; t++)
+            for (i = 0; i < NSTEP; i++)
+                w[p] += pat_step(p, t, i)->on && pat_step(from, t, i)->on;
+        tot += w[p];
+    }
+    if (!tot)
+        return from;
+    r = rnd_u() % tot;
+    for (p = 0; p < NPAT; p++) {
+        if (r < w[p])
+            return p;
+        r -= w[p];
+    }
+    return from;
+}
+static void arr_plan(void)               /* a time round: the energies, the patterns, the progression developed */
+{
+    uint32_t ph, a = set.pat, b;
+    float h = (float)gc.a_harm / 127.0f, e = arr_ev[NPHRASE - 1] > 0.0f ? arr_ev[NPHRASE - 1] : 0.3f;
+    for (ph = 0; ph < NPHRASE; ph++) {
+        switch (gc.a_shape) {
+        case AS_BUILD:                   /* up, then all of it for the last three */
+            e = fm_minf(1.0f, (float)(ph + 1u) / 6.0f);
+            break;
+        case AS_ARC:
+            e = fm_sinf(3.14159265f * ((float)ph + 0.5f) / (float)NPHRASE);
+            break;
+        case AS_WAVES:                   /* up and down twice */
+            e = 0.5f - 0.5f * fm_cosf(6.2831853f * (float)ph / 4.0f);
+            break;
+        default:                         /* DRIFT: a walk */
+            e += (rnd_f() - 0.5f) * 0.6f;
+            break;
         }
+        arr_ev[ph] = fm_maxf(0.12f, fm_minf(1.0f, e));
+    }
+    if (gc.a_pats && !set.song_on && rnd_f() * 127.0f < (float)gc.a_pats)
+        a = arr_pick_pattern(set.pat);
+    b = gc.a_pats && !set.song_on && rnd_f() * 127.0f < (float)gc.a_pats ? arr_pick_pattern(a) : a;
+    for (ph = 0; ph < NPHRASE; ph++)
+        arr_pp[ph] = (uint8_t)(ph < NPHRASE / 2u ? a : b);
+    if (gc.a_harm) {                     /* the progression: a new one, or developed (HARMONY: how often, how far) */
+        if (arr_prog[0] < 0) {
+            uint32_t q = rnd_u() % 8u, i;
+            for (i = 0; i < 4u; i++)
+                arr_prog[i] = PROGS[q][i];
+        } else if (rnd_f() < h) {
+            uint32_t i = 1u + rnd_u() % 3u, j = 1u + rnd_u() % 3u;
+            int8_t c;
+            switch (rnd_u() % (h > 0.6f ? 4u : 3u)) {
+            case 0:                      /* two swapped */
+                c = arr_prog[i], arr_prog[i] = arr_prog[j], arr_prog[j] = c;
+                break;
+            case 1:                      /* one a third away */
+                arr_prog[i] = (int8_t)((arr_prog[i] + (rnd_u() & 1u ? 2 : 5)) % 7);
+                break;
+            case 2:                      /* a new one, from the book */
+                for (j = 0; j < 4u; j++)
+                    arr_prog[j] = PROGS[rnd_u() % 8u][j];
+                arr_prog[0] = 0;
+                break;
+            default:                     /* all of it moved, along the scale */
+                c = (int8_t)(1 + rnd_u() % 6u);
+                for (j = 0; j < 4u; j++)
+                    arr_prog[j] = (int8_t)((arr_prog[j] + c) % 7);
+                break;
+            }
+        }
+    }
+}
+static int32_t arr_chord(uint32_t ph)    /* the chord of phrase ph (-1: none); fewer when HARMONY's low */
+{
+    if (!gc.a_harm || arr_prog[0] < 0)
+        return -1;
+    return arr_prog[gc.a_harm < 45u ? (ph & 1u) : ph & 3u];
+}
+static void arr_turn(void)               /* audio interrupt, a bar: a phrase's start, the plan made good */
+{
+    uint32_t b = arr_bar % arr_bars(), pb = arr_phrase_bars(), ph = b / pb, t, m;
+    if (!gc.a_shape || !playing)
+        return;
+    arr_bar++;
+    if (b % pb)
+        return;
+    if (!ph)
+        arr_plan();
+    if (!set.song_on && arr_pp[ph] != set.pat && pat_next < 0)
+        idm_load_pattern(arr_pp[ph], s16);
+    m = arr_mask(set.pat, arr_ev[ph]);
+    for (t = 0; t < NTRACK; t++)
+        arr_out[t] = (uint8_t)!(m >> t & 1u);
+    if (arr_chord(ph) >= 0 && set.lead && !(set.song_on && set.chain_chord[song_pos]))
+        brain_set(arr_chord(ph), br_col);
+}
+static uint32_t arr_print(uint32_t from) /* SEL + a key: the plan into the song, its patterns from slot from on */
+{
+    uint32_t ph, q, t, i, used = 0, slot[NPHRASE], key[NPHRASE], nslot = 0, src = 0;
+    uint16_t made_key[NPAT];
+    uint8_t made_slot[NPAT];
+    for (ph = 0; ph < NPHRASE; ph++)
+        src |= 1u << arr_pp[ph];
+    for (ph = 0; ph < NPHRASE; ph++) {   /* each phrase: its pattern with the tracks out cleared, one slot each kind */
+        uint32_t p = arr_pp[ph], m = arr_mask(p, arr_ev[ph]);
+        key[ph] = p << 8 | m;
+        slot[ph] = p;
+        for (q = 0; q < nslot && made_key[q] != key[ph]; q++)
+            ;
+        if (q < nslot) {                 /* (this kind made already) */
+            slot[ph] = made_slot[q];
+            continue;
+        }
+        while (from + used < NPAT && (src >> (from + used) & 1u))   /* (never over a pattern it reads) */
+            used++;
+        if (from + used >= NPAT)
+            continue;                    /* (no room: the pattern whole) */
+        slot[ph] = from + used++;
+        made_key[nslot] = (uint16_t)key[ph];
+        made_slot[nslot++] = (uint8_t)slot[ph];
+        for (t = 0; t < NTRACK; t++) {
+            lane_t l;
+            if (p == set.pat)
+                lane_from(&l, &set.trk[t]);
+            else
+                l = pat[p][t];
+            if (!(m >> t & 1u))
+                for (i = 0; i < NSTEP; i++)
+                    l.st[i].on = 0;
+            if (slot[ph] == set.pat)
+                lane_to(&set.trk[t], &l);
+            else
+                pat[slot[ph]][t] = l;
+        }
+    }
+    set.song_len = 0;
+    for (ph = 0; ph < NPHRASE; ph++) {   /* the chain: a phrase an entry, its chord */
+        int32_t c = arr_chord(ph);
+        set.chain_pat[ph] = (uint8_t)slot[ph];
+        set.chain_rep[ph] = (uint8_t)arr_phrase_bars();
+        set.chain_chord[ph] = (uint8_t)(c >= 0 ? c + 1 : 0);
+        set.song_len++;
+    }
+    set.song_on = 1;
+    gc.a_shape = AS_OFF;
+    memset((void *)arr_out, 0, sizeof arr_out);
+    set_dirty = 1;
+    return nslot;
+}
+
+static void idm_song_turn(void)
+{
     if (set.song_on && set.song_len) {
         if (!song_started) {
             song_started = 1;
@@ -1692,6 +1900,21 @@ static void idm_bar_turn(void)           /* audio interrupt, a bar's first 16th:
     }
 }
 
+static void idm_bar_turn(void)           /* audio interrupt, a bar's first 16th: the song moves on, or the queued one;
+                                          * CELLS a generation; DRIFT; ARRANGE */
+{
+    uint32_t t;
+    if (playing && s16)
+        cells_step();
+    for (t = 0; t < NTRACK && gc.drift; t++)   /* DRIFT: a playing track's sound wanders, now and then */
+        if (!set.trk[t].mute && rnd_f() < (float)gc.drift / 127.0f * 0.45f) {
+            uint32_t i = 1u + rnd_u() % (NSND - 1u);   /* (not its table or ratio) */
+            drift_off[t][i] = (int8_t)clamp((int32_t)drift_off[t][i] + rnd_span(5), -40, 40);
+        }
+    idm_song_turn();
+    arr_turn();
+}
+
 static void idm_tick(void)               /* audio interrupt: one 16th */
 {
     uint32_t t, j;
@@ -1706,7 +1929,7 @@ static void idm_tick(void)               /* audio interrupt: one 16th */
         if (p16 % r)
             continue;
         pos = (p16 / r) % k->len;
-        if (k->mute)
+        if (k->mute || arr_out[t])
             continue;
         gen_doff[t] = 0;
         gen_vel[t] = 1.0f;
@@ -2062,6 +2285,8 @@ static void idm_play_from_top(void)
         trk_centre[t] = 0.0f;
     memset(mut, 0, sizeof mut);
     memset(mo, 0, sizeof mo);            /* (MOTIF: the theme first; CELLS: from the steps) */
+    arr_bar = 0;                         /* (ARRANGE: from the top of its curve) */
+    memset((void *)arr_out, 0, sizeof arr_out);
     for (t = 0; t < NTRACK; t++)
         cells[t] = 0;
     rnd_seed = 0x2F6B9A3Du;              /* (the same mutations from the top each time) */
@@ -2081,11 +2306,11 @@ static void idm_stop(void)
 /* ------------------------------------------------------------------------ UI --- */
 #define SPLASH_MS 1800u
 enum { CTX_HOME, CTX_EDIT, CTX_GLO };
-enum { HP_STRATA, HP_KEY, HP_BRAIN, HP_MIXER, HP_FX, HP_CHANCE, HP_SONG, NHOME };
+enum { HP_STRATA, HP_KEY, HP_BRAIN, HP_MIXER, HP_FX, HP_CHANCE, HP_ARRANGE, HP_SONG, NHOME };
 enum { GP_DEMOS, GP_CPU, NGLO };
 static const char *const GLO_PAGE[NGLO] = {"DEMOS", "CPU"};
 enum { EP_STEPS, EP_STEPX, EP_SOUND, EP_SHAPE, EP_EDGE, EP_MOTION, EP_VOICE, EP_TRACK, EP_GEN, NEDIT };
-static const char *const HOME_PAGE[NHOME] = {"STRATA", "KEY", "BRAIN", "MIXER", "FX", "CHANCE", "SONG"};
+static const char *const HOME_PAGE[NHOME] = {"STRATA", "KEY", "BRAIN", "MIXER", "FX", "CHANCE", "ARRANGE", "SONG"};
 static const char *const EDIT_PAGE[NEDIT] = {"STEPS", "STEP+", "SOUND", "SHAPE", "EDGE", "MOTION", "VOICE", "TRACK", "GEN"};
 static struct {
     uint32_t keys, btn, boot, knob_at, msg_until;
@@ -2514,6 +2739,25 @@ static void idm_knob(uint32_t i, int32_t e)   /* K1..K4: whatever the page shows
                 } else if (i == 2u)
                     set.chain_rep[c] = bump(set.chain_rep[c], e, 1, 16);
             }
+        } else if (ui.page[CTX_HOME] == HP_ARRANGE) {   /* SHAPE LENGTH HARMONY PATTERNS */
+            if (i == 0u) {
+                uint32_t was = gc.a_shape;
+                gc.a_shape = bump(gc.a_shape, one, 0, NAS - 1);
+                if (!gc.a_shape)
+                    memset((void *)arr_out, 0, sizeof arr_out);
+                else if (gc.a_shape != was) {   /* (a new curve: planned now, from its top at the next bar) */
+                    arr_plan();
+                    arr_bar = 0;
+                }
+            } else if (i == 1u) {
+                gc.a_len = bump(gc.a_len, one, 0, 3);
+                arr_bar = 0;
+            } else if (i == 2u) {
+                gc.a_harm = bump(gc.a_harm, e * 2, 0, 127);
+                if (gc.a_shape)
+                    arr_plan();
+            } else
+                gc.a_pats = bump(gc.a_pats, e * 2, 0, 127);
         } else if (ui.page[CTX_HOME] == HP_CHANCE) {   /* DEPTH WHAT WHO DRIFT (as PULSE's) */
             if (i == 0u)
                 gc.depth = bump(gc.depth, e * 2, 0, 127);
@@ -2788,6 +3032,18 @@ static void idm_input(void)
                     app_say("LOADED", SCENE_NAME[ui.demo]);
                 }
             }
+        } else if (ui.ctx == CTX_HOME && ui.page[CTX_HOME] == HP_ARRANGE && (btn & 1u << B_SEL)) {   /* ARRANGE: SEL
+                                          * + a key, printed into the song, its patterns from that key's on */
+            char nm[3];
+            pat_name(nm, (uint32_t)w);
+            ui.sel_used = 1;
+            if (!gc.a_shape)
+                app_say("ARRANGE", "IS OFF");
+            else {
+                arr_print((uint32_t)w);
+                app_say("PRINTED FROM", nm);
+            }
+            ui.redraw = 1;
         } else if (ui.ctx == CTX_HOME && ui.page[CTX_HOME] == HP_CHANCE) {   /* CHANCE: a white key rolls */
             idm_roll();
             app_say("ROLLED", CW_NAME[gc.what]);
@@ -2946,6 +3202,13 @@ static void idm_input(void)
             app_say("UNDONE", "");
         } else
             app_say("NOTHING TO UNDO", "");
+    }
+    if (!(btn & 1u << B_SEL) && (ui.btn & 1u << B_SEL) && !ui.sel_used && ui.ctx == CTX_HOME
+        && ui.page[CTX_HOME] == HP_ARRANGE && gc.a_shape) {   /* ARRANGE: SEL, a new plan */
+        arr_prog[0] = -1;
+        rnd_seed ^= plat_ms() * 2654435761u + 1u;
+        arr_plan();
+        app_say("ARRANGE", "NEW PLAN");
     }
     if (!(btn & 1u << B_SEL) && (ui.btn & 1u << B_SEL) && !ui.sel_used && ui.ctx == CTX_EDIT
         && ui.page[CTX_EDIT] == EP_GEN) {   /* GEN: SEL, a new register */
@@ -3165,7 +3428,7 @@ static void idm_home_strata(void)
                 continue;
             x0 = ST_NOW + (int32_t)(((float)a - now) * (float)ST_PX);
             x1 = x0 + (int32_t)(s->gate * r) * ST_PX;
-            c = k->mute ? K_DIM : (float)a + (float)(s->gate * r) <= now ? past
+            c = k->mute || arr_out[i] ? K_DIM : (float)a + (float)(s->gate * r) <= now ? past
                 : ((float)a <= now ? (trk_glow[i] > 0.4f ? K_INK : col) : col);
             if ((float)a <= now && (float)a + (float)(s->gate * r) > now && !k->mute) {
                 st_mark(i, y0, (uint32_t)a, s, x0, ST_NOW, past);    /* split at the now line */
@@ -3198,7 +3461,7 @@ static void idm_home_strata(void)
             }
         }
         cv_rect(ST_X1, y0, 240 - ST_X1, ST_H, K_BG);
-        ui_text(ST_X1 + 6, y0 + 9, 1, FAM_NAME[set.trk[i].fam], sel ? K_INK : k->mute ? K_FAINT : K_DIM);
+        ui_text(ST_X1 + 6, y0 + 9, 1, FAM_NAME[set.trk[i].fam], sel ? K_INK : k->mute || arr_out[i] ? K_FAINT : K_DIM);
         if (sel)
             cv_rect(ST_X1 + 2, y0 + 9, 2, 7, ROLE_COL_OF(i));
     }
@@ -3530,7 +3793,7 @@ static void idm_edit_gen(void)
     idm_gauges(names, vals, v, col);
 }
 
-/* ---- HOME 7: SONG (as PULSE's): the sixteen patterns, and the chain that plays them in order ---- */
+/* ---- HOME 8: SONG (as PULSE's): the sixteen patterns, and the chain that plays them in order ---- */
 static void song_chord(char *b, uint32_t c)   /* an entry's chord: "iv", "V" ("": none) */
 {
     static const char *const RN[8] = {"", "i", "ii", "iii", "iv", "v", "vi", "vii"};
@@ -3616,6 +3879,57 @@ static void idm_home_song(void)
            : selh ? (float)set.chain_chord[ui.song_cur] / 7.0f : (float)(set.chain_rep[ui.song_cur] - 1u) / 15.0f;
     v[3] = (float)set.song_len / (float)NCHAIN;
     idm_gauges(names, vals, v, K_CYAN);
+}
+
+/* ---- HOME 7: ARRANGE: the energy curve, phrase by phrase; under it, each track in or out (the arrangement, as a
+ * timeline); the chords and the patterns ---- */
+static void idm_home_arrange(void)
+{
+    static const char *const LEN_NAME[4] = {"8", "16", "32", "64"};
+    char a[8], b[8], c[8], d[8], t[8];
+    const char *names[4] = {"SHAPE", "LENGTH", "HARMONY", "PATTERNS"}, *vals[4] = {a, b, c, d};
+    float v[4];
+    uint32_t ph, tr, pb = arr_phrase_bars(), bar = playing && gc.a_shape ? (arr_bar + arr_bars() - 1u) % arr_bars() : 0u,
+             now = bar / pb;
+    if (!gc.a_shape) {
+        ui_text_c(120, 70, 2, "ARRANGE OFF", K_DIM);
+        ui_text_c(120, 100, 1, "K1: A SHAPE, AND THE TRACKS COME AND GO", K_MID);
+        ui_text_c(120, 116, 1, "WITH IT, THE SPARSEST FIRST", K_MID);
+    } else {
+        for (ph = 0; ph < NPHRASE; ph++) {   /* the curve */
+            int32_t x = 8 + 28 * (int32_t)ph, h = 4 + (int32_t)(arr_ev[ph] * 48.0f);
+            int cur = playing && ph == now;
+            uint32_t m = arr_mask(arr_pp[ph], arr_ev[ph]);
+            int32_t ch = arr_chord(ph);
+            cv_rect(x, 86 - h, 26, h, cur ? mix565(K_AMBER, K_BG, 0.3f) : K_FAINT);
+            if (cur)                     /* how far through the phrase */
+                cv_rect(x, 88, 2 + 24 * (int32_t)(bar % pb + 1u) / (int32_t)pb, 2, K_AMBER);
+            for (tr = 0; tr < NTRACK; tr++)   /* the tracks in */
+                cv_rect(x, 96 + 8 * (int32_t)tr, 26, 6,
+                        m >> tr & 1u ? (cur ? ROLE_COL_OF(tr) : mix565(ROLE_COL_OF(tr), K_BG, 0.35f)) : K_FAINT);
+            if (ch >= 0) {
+                song_chord(t, (uint32_t)ch + 1u);
+                ui_textm(x + 13 - ui_text_w(t, 1) / 2, 166, 1, t, cur ? K_AMBER : K_MID);
+            }
+            if (ph == 0u || arr_pp[ph] != arr_pp[ph - 1u]) {   /* the pattern, where it changes */
+                pat_name(t, arr_pp[ph]);
+                ui_text(x + 2, 180, 1, t, K_DIM);
+            }
+        }
+        if (!set.lead && gc.a_harm)
+            ui_text_r(232, 26, 1, "BRAIN OFF: NO CHORDS", K_DIM);
+        else
+            ui_text(8, 26, 1, set.song_on && gc.a_pats ? "SONG ON: ITS PATTERNS" : "SEL NEW PLAN  SEL+KEY PRINT", K_FAINT);
+    }
+    sc_cpy(a, AS_NAME[gc.a_shape]);
+    sc_cpy(b, LEN_NAME[gc.a_len]);
+    ui_num(c, gc.a_harm, 3);
+    ui_num(d, gc.a_pats, 3);
+    v[0] = (float)gc.a_shape / (float)(NAS - 1);
+    v[1] = (float)gc.a_len / 3.0f;
+    v[2] = (float)gc.a_harm / 127.0f;
+    v[3] = (float)gc.a_pats / 127.0f;
+    idm_gauges(names, vals, v, K_AMBER);
 }
 
 /* ---- HOME 4: the mixer: eight columns of dots, the bank of four K1..K4 turn bracketed ---- */
@@ -4482,6 +4796,8 @@ static void idm_screen(void)
             idm_home_song();
         else if (ui.page[0] == HP_CHANCE)
             idm_home_chance();
+        else if (ui.page[0] == HP_ARRANGE)
+            idm_home_arrange();
         else if (ui.page[0] == HP_FX)
             idm_home_fx();
         else
@@ -4613,6 +4929,15 @@ int app_expect(const char *what, int *got)
         *got = k->plays;
     else if (!strcmp(what, "fam"))
         *got = k->fam;
+    else if (!strcmp(what, "ashape"))
+        *got = gc.a_shape;
+    else if (!strcmp(what, "arrn")) {    /* the tracks ARRANGE has in */
+        uint32_t t;
+        *got = 0;
+        for (t = 0; t < NTRACK; t++)
+            *got += !arr_out[t];
+    } else if (!strcmp(what, "brdeg2"))
+        *got = br_deg;
     else if (!strcmp(what, "gdest"))
         *got = gc.g[set.sel].dest;
     else if (!strcmp(what, "gplay"))
