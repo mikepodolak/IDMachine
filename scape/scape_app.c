@@ -31,7 +31,9 @@
  *         6 CHANCE   K: DEPTH WHAT WHO DRIFT   a white key rolls the track's (its group's, all) SOUND, NOTES or STEPS
  *                    (or all three); SEL takes the last roll back; DRIFT: sounds wander a little each bar
  *   EDIT  9 GEN      K: LOCK LENGTH DEST RANGE  a Turing machine on the track's STEPS, ORDER, NOTES or VEL (ARP opens
- *                    it); SEL a new seed; SEL + a pattern key: what it played printed there, GEN off
+ *                    it); or MOTIF (its phrase developed; LENGTH: RETURN, the theme back every so many times) or CELLS
+ *                    (the tracks on CELLS a life-like grid; LENGTH: RESTART, RANGE: RULE); SEL a new seed; SEL + a
+ *                    pattern key: what it played printed there, GEN off
  *   ARP: EDIT's GEN (as PULSE's ARP)
  *   SEQ: EDIT's STEPS, the selected track's steps (as PULSE's SEQ)
  *   HOME held + a white key: that pattern (A1 .. D4) next, at the bar's end; with SEL held too: the pattern copied there
@@ -58,7 +60,7 @@
 #include "voice.h"
 
 #define IDM_ROLE "SCAPE"
-#define IDM_VERSION "0.8.0 GEN"
+#define IDM_VERSION "0.8.1 GEN"
 #define NTRACK 8
 #define NSTEP 16
 
@@ -904,8 +906,8 @@ static int32_t rnd_span(int32_t span) { return span > 0 ? (int32_t)(rnd_u() % (u
  * CHANCE's settings (a HOME page: a key rolls new sounds, notes or steps) are kept with it, an object of their own.
  * DRIFT: each bar, now and then, one of a playing track's sound values wanders a little (not saved: a SAVE keeps
  * the sound as set). ---- */
-enum { GD_OFF, GD_STEPS, GD_ORDER, GD_NOTES, GD_VEL, NGD };
-static const char *const GD_NAME[NGD] = {"OFF", "STEPS", "ORDER", "NOTES", "VEL"};
+enum { GD_OFF, GD_STEPS, GD_ORDER, GD_NOTES, GD_VEL, GD_MOTIF, GD_CELLS, NGD };
+static const char *const GD_NAME[NGD] = {"OFF", "STEPS", "ORDER", "NOTES", "VEL", "MOTIF", "CELLS"};
 enum { CW_SOUND, CW_NOTES, CW_STEPS, CW_ALL, NCW };
 static const char *const CW_NAME[NCW] = {"SOUND", "NOTES", "STEPS", "ALL"};
 enum { CO_TRACK, CO_GROUP, CO_ALL, NCO };   /* CHANCE WHO: the track, its four (T1-T4 or T5-T8, as the mixer), all */
@@ -970,6 +972,191 @@ static uint32_t gen_order(int32_t rng, uint32_t base, uint32_t v, uint32_t n)   
 {
     int32_t off = ((int32_t)v - 128) * rng * (int32_t)n / (127 * 256);
     return (uint32_t)(((int32_t)base + off) % (int32_t)n + (int32_t)n) % n;
+}
+
+/* ---- GEN MOTIF: the track's phrase, as written, developed as a composer would. Each time round, by chance (LOCK
+ * 127: never; 0: every time), a new variation: moved up or down the scale, turned upside down (around its first
+ * note), played backwards, shifted along, its first half alone, passing notes between its leaps; RANGE how far
+ * (low: a step up or down; high: several at once). Every LENGTH times round, the theme again, as written ---- */
+typedef struct {
+    uint8_t cyc, rev, inv, frag, orn, rot;
+    int8_t tr;
+} motif_t;
+static motif_t mo[NTRACK];
+static void motif_next(uint32_t t)       /* audio interrupt: the track's phrase coming round again */
+{
+    const gen_t *g = &gc.g[t];
+    motif_t *m = &mo[t];
+    uint32_t len = set.trk[t].len, cyc = (uint32_t)m->cyc + 1u;
+    float r = (float)g->range / 127.0f;
+    if (cyc % g->len == 0u) {            /* home: the theme */
+        memset(m, 0, sizeof *m);
+        m->cyc = (uint8_t)cyc;
+        return;
+    }
+    m->cyc = (uint8_t)cyc;
+    if (rnd_f() * 127.0f >= (float)(127u - g->lock))
+        return;                          /* (this time round, as it was) */
+    memset(m, 0, sizeof *m);
+    m->cyc = (uint8_t)cyc;
+    if (rnd_f() < 0.35f + r * 0.4f)
+        m->tr = (int8_t)rnd_span(1 + (int32_t)(r * 4.0f));
+    if (len > 3u && rnd_f() < r * 0.6f)
+        m->rot = (uint8_t)(2u * (1u + rnd_u() % (len / 2u - 1u)) % len);   /* (by 2s: the groove kept) */
+    if (r > 0.3f && rnd_f() < r * 0.5f)
+        m->rev = 1;
+    if (r > 0.3f && rnd_f() < r * 0.5f)
+        m->inv = 1;
+    if (r > 0.6f && len > 3u && rnd_f() < r * 0.4f)
+        m->frag = 1;
+    if (r > 0.45f && rnd_f() < r * 0.5f)
+        m->orn = 1;
+    if (!m->tr && !m->rot && !m->rev && !m->inv && !m->frag && !m->orn)
+        m->tr = (int8_t)(rnd_u() & 1u ? 1 : -1);   /* (something, always) */
+}
+
+/* ---- GEN CELLS: every track on CELLS one row of a grid, its sixteen steps across, the rows in track order; each
+ * bar, every cell lives or dies by its eight neighbours (the steps beside it, on its track and the tracks next to it
+ * on CELLS) and the RULE (RANGE): the tracks answer each other. A cell alive plays its step; one born where nothing's
+ * written takes the nearest written note. LOCK: how seldom a cell flips by chance; LENGTH: the bars before it starts
+ * again from the steps as written (and an empty row: at once) ---- */
+typedef struct {
+    uint16_t born, live;
+    const char *name;
+} cell_rule_t;
+#define CB(n) (1u << (n))
+static const cell_rule_t CELL_RULE[] = {
+    {CB(3), CB(2) | CB(3), "LIFE"},
+    {CB(3) | CB(6), CB(2) | CB(3), "HIGHLIFE"},
+    {CB(2), 0, "SEEDS"},
+    {CB(3), CB(1) | CB(2) | CB(3) | CB(4) | CB(5), "MAZE"},
+    {CB(3) | CB(6) | CB(7) | CB(8), CB(3) | CB(4) | CB(6) | CB(7) | CB(8), "DAY+NIGHT"},
+    {CB(1), CB(1), "GNARL"},
+    {CB(3) | CB(5) | CB(7), CB(1) | CB(3) | CB(5) | CB(8), "AMOEBA"},
+};
+#define NCELL_RULE (sizeof CELL_RULE / sizeof CELL_RULE[0])
+static volatile uint16_t cells[NTRACK];  /* each CELLS row: the steps alive */
+static volatile uint8_t cell_gen[NTRACK];
+static const cell_rule_t *cell_rule(uint32_t t) { return &CELL_RULE[gc.g[t].range * NCELL_RULE / 128u]; }
+static void cells_seed(uint32_t t)       /* the row, from the steps as written */
+{
+    const track_t *k = &set.trk[t];
+    uint32_t i, m = 0;
+    for (i = 0; i < k->len; i++)
+        m |= (uint32_t)k->st[i].on << i;
+    if (!m)                              /* (nothing written: a few to start from) */
+        m = 0x1111u & ((1u << k->len) - 1u);
+    cells[t] = (uint16_t)(m ? m : 1u);
+    cell_gen[t] = 0;
+}
+static void cells_step(void)             /* audio interrupt, a bar: a generation */
+{
+    uint32_t rows[NTRACK], nr = 0, r, i, t;
+    uint16_t nx[NTRACK];
+    for (t = 0; t < NTRACK; t++)
+        if (gc.g[t].dest == GD_CELLS) {
+            if (!cells[t])
+                cells_seed(t);
+            rows[nr++] = t;
+        }
+    for (r = 0; r < nr; r++) {
+        const cell_rule_t *ru = cell_rule(rows[r]);
+        uint32_t len = set.trk[rows[r]].len, m = 0;
+        for (i = 0; i < len; i++) {
+            uint32_t n = 0, q, alive = cells[rows[r]] >> i & 1u;
+            int32_t dr, dc;
+            for (dr = -1; dr <= 1; dr++) {
+                int32_t rr = (int32_t)r + dr;
+                if (rr < 0 || rr >= (int32_t)nr)
+                    continue;
+                for (dc = -1; dc <= 1; dc++) {
+                    if (!dr && !dc)
+                        continue;
+                    q = ((uint32_t)((int32_t)i + dc + (int32_t)len)) % len;
+                    n += cells[rows[rr]] >> q & 1u;
+                }
+            }
+            if (alive ? ru->live >> n & 1u : ru->born >> n & 1u)
+                m |= 1u << i;
+        }
+        nx[r] = (uint16_t)m;
+    }
+    for (r = 0; r < nr; r++) {
+        const gen_t *g = &gc.g[rows[r]];
+        uint32_t len = set.trk[rows[r]].len;
+        t = rows[r];
+        cells[t] = nx[r];
+        if (rnd_f() * 127.0f < (float)(127u - g->lock) * 0.5f)   /* LOCK: a cell flipped by chance */
+            cells[t] ^= (uint16_t)(1u << (rnd_u() % len));
+        if (++cell_gen[t] >= g->len || !cells[t])   /* LENGTH: from the steps again (and empty: at once) */
+            cells_seed(t);
+    }
+}
+
+/* MOTIF, CELLS: the step that plays at pos (src), its degrees moved (doff), its loudness (vm); 0: none */
+static int gen_map(uint32_t t, uint32_t pos, uint32_t *src, int32_t *doff, float *vm)
+{
+    const track_t *k = &set.trk[t];
+    uint32_t len = k->len, i;
+    *doff = 0;
+    *vm = 1.0f;
+    if (gc.g[t].dest == GD_CELLS) {
+        if (!cells[t])
+            cells_seed(t);
+        if (!(cells[t] >> pos & 1u))
+            return 0;
+        *src = pos;
+        if (!k->st[pos].on) {            /* born: the nearest written note */
+            *vm = 0.85f;
+            for (i = 1; i <= len / 2u; i++) {
+                if (k->st[(pos + i) % len].on) {
+                    *src = (pos + i) % len;
+                    break;
+                }
+                if (k->st[(pos + len - i) % len].on) {
+                    *src = (pos + len - i) % len;
+                    break;
+                }
+            }
+        }
+        return 1;
+    } else {
+        const motif_t *m = &mo[t];
+        uint32_t half = (len + 1u) / 2u, sp = pos, span = m->frag ? half : len;
+        int32_t d0 = 0, base, a, b;
+        for (i = 0; i < len; i++)        /* (the theme's first note: inversions turn on it) */
+            if (k->st[i].on) {
+                d0 = (int32_t)k->st[i].deg + 7 * k->st[i].oct;
+                break;
+            }
+        if (m->frag)
+            sp %= half;
+        if (m->rev)
+            sp = span - 1u - sp;
+        sp = (sp + m->rot) % len;
+#define MOTIF_T(d) ((m->inv ? 2 * d0 - (d) : (d)) + m->tr)
+        if (k->st[sp].on) {
+            base = (int32_t)k->st[sp].deg + 7 * k->st[sp].oct;
+            *src = sp;
+            *doff = MOTIF_T(base) - base;
+            return 1;
+        }
+        if (m->orn) {                    /* a passing note, between a leap's two */
+            const step_t *p = &k->st[(sp + len - 1u) % len], *n = &k->st[(sp + 1u) % len];
+            if (p->on && n->on) {
+                a = (int32_t)p->deg + 7 * p->oct;
+                b = (int32_t)n->deg + 7 * n->oct;
+                if (b - a >= 2 || a - b >= 2) {
+                    *src = (sp + len - 1u) % len;
+                    *doff = MOTIF_T((a + b) / 2) - a;
+                    *vm = 0.6f;
+                    return 1;
+                }
+            }
+        }
+#undef MOTIF_T
+        return 0;
+    }
 }
 
 /* a note on: at (the sample it starts: this block or after), len (samples to its release; HELD: a key holds it) */
@@ -1478,6 +1665,8 @@ static void chain_delete(uint32_t at)    /* the entry at at taken out, the rest 
 static void idm_bar_turn(void)           /* audio interrupt, a bar's first 16th: the song moves on, or the queued one */
 {
     uint32_t t;
+    if (playing && s16)
+        cells_step();
     for (t = 0; t < NTRACK && gc.drift; t++)   /* DRIFT: a playing track's sound wanders, now and then */
         if (!set.trk[t].mute && rnd_f() < (float)gc.drift / 127.0f * 0.45f) {
             uint32_t i = 1u + rnd_u() % (NSND - 1u);   /* (not its table or ratio) */
@@ -1523,7 +1712,20 @@ static void idm_tick(void)               /* audio interrupt: one 16th */
         gen_vel[t] = 1.0f;
         if (gc.g[t].dest) {              /* GEN: its register on, and what it drives */
             const gen_t *g = &gc.g[t];
-            uint32_t v = gen_tick(t, pos);
+            uint32_t v;
+            if (g->dest >= GD_MOTIF) {   /* MOTIF, CELLS */
+                uint32_t src;
+                int32_t doff;
+                float vm;
+                if (g->dest == GD_MOTIF && pos == 0u)
+                    motif_next(t);
+                if (gen_map(t, pos, &src, &doff, &vm)) {
+                    gen_doff[t] = (int8_t)clamp(doff, -20, 20);
+                    play_step(t, src, (float)k->st[src].vel / 127.0f * (pos == 0u ? 1.0f : 0.92f) * vm);
+                }
+                continue;
+            }
+            v = gen_tick(t, pos);
             if (g->dest == GD_STEPS) {   /* STEPS: the value under RANGE (doubled) plays, written or not */
                 int play = g->range && v < (uint32_t)g->range * 2u + 1u;
                 gen_play[t] = (uint16_t)(play ? gen_play[t] | 1u << pos : gen_play[t] & ~(1u << pos));
@@ -1859,6 +2061,9 @@ static void idm_play_from_top(void)
     for (t = 0; t < NTRACK; t++)
         trk_centre[t] = 0.0f;
     memset(mut, 0, sizeof mut);
+    memset(mo, 0, sizeof mo);            /* (MOTIF: the theme first; CELLS: from the steps) */
+    for (t = 0; t < NTRACK; t++)
+        cells[t] = 0;
     rnd_seed = 0x2F6B9A3Du;              /* (the same mutations from the top each time) */
 }
 
@@ -2081,9 +2286,25 @@ static uint32_t gen_print(uint32_t to)
         if (g->dest) {
             o = l;
             for (k = 0; k < l.len; k++) {
-                uint32_t v = gen_v[t][k];
+                uint32_t v = gen_v[t][k], src;
                 step_t *st = &l.st[k];
-                if (g->dest == GD_STEPS)
+                int32_t doff;
+                float vm;
+                if (g->dest >= GD_MOTIF) {   /* MOTIF, CELLS: as they'd play it now */
+                    if (gen_map(t, k, &src, &doff, &vm)) {
+                        int32_t d = (int32_t)o.st[src].deg + 7 * o.st[src].oct + doff, oc = d >= 0 ? d / 7 : (d - 6) / 7;
+                        *st = o.st[src];
+                        st->on = 1;
+                        if (oc < -3)
+                            oc = -3;
+                        else if (oc > 3)
+                            oc = 3;
+                        st->deg = (uint8_t)clamp(d - 7 * oc, 0, 13);
+                        st->oct = (int8_t)oc;
+                        st->vel = (uint8_t)clamp((int32_t)((float)st->vel * vm), 1, 127);
+                    } else
+                        st->on = 0;
+                } else if (g->dest == GD_STEPS)
                     st->on = (uint8_t)(gen_play[t] >> k & 1u);
                 else if (g->dest == GD_ORDER)
                     *st = o.st[gen_order(g->range, k, v, l.len)];
@@ -2413,6 +2634,10 @@ static void idm_knob(uint32_t i, int32_t e)   /* K1..K4: whatever the page shows
             else if (i == 2u) {
                 uint32_t was = g->dest;
                 g->dest = bump(g->dest, one, 0, NGD - 1);
+                if (g->dest == GD_MOTIF && was != GD_MOTIF)
+                    memset(&mo[set.sel], 0, sizeof mo[0]);
+                if (g->dest == GD_CELLS && was != GD_CELLS)
+                    cells_seed(set.sel);
                 if (g->dest == GD_STEPS && was != GD_STEPS) {   /* (STEPS: starting from what was playing) */
                     uint32_t j, m = 0;
                     for (j = 0; j < NSTEP; j++)
@@ -3181,38 +3406,123 @@ static void idm_edit_gen(void)
     uint32_t rl = g->len, r = gen_reg[set.sel], i, n = k->len;
     uint16_t col = ROLE_COL_OF(set.sel), on = g->dest ? col : K_DIM;
     const char *how = g->lock >= 120u ? "LOOPS" : g->lock <= 8u ? "NEW EACH TIME" : "SLIPS";
-    char a[4][10], t[16];
+    char a[4][12], t[32];
     const char *names[4] = {"LOCK", "LENGTH", "DEST", "RANGE"}, *vals[4] = {a[0], a[1], a[2], a[3]};
     float v[4];
     int32_t cw = 224 / (int32_t)rl, lp = playing && s16 > pat_at ? (int32_t)(((s16 - 1u - pat_at) / RATE16[k->rate]) % n) : -1;
     trk_name(t, set.sel);
     ui_text(8, 26, 1, t, col);
-    ui_text_r(232, 26, 1, how, on);
-    for (i = 0; i < rl; i++) {           /* the register: oldest left, the bit coming round underlined */
-        int32_t x = 8 + (int32_t)i * cw;
-        uint32_t bit = r >> (rl - 1u - i) & 1u;
-        cv_rect(x + 1, 40, cw - 2, 14, bit ? on : K_FAINT);
-        if (i == 0u)
-            cv_rect(x + 1, 56, cw - 2, 2, K_AMBER);
+    if (g->dest == GD_MOTIF) {           /* MOTIF: the theme (dim) and the variation playing (lit), as notes */
+        const motif_t *m = &mo[set.sel];
+        uint32_t home = m->cyc % g->len;
+        names[1] = "RETURN";
+        t[0] = 0;
+        if (!m->tr && !m->rot && !m->rev && !m->inv && !m->frag && !m->orn)
+            sc_cpy(t, "THEME");
+        else {
+            if (m->tr) {
+                char nn[4];
+                sc_cat(t, m->tr > 0 ? "UP " : "DOWN ");
+                ui_num(nn, (uint32_t)(m->tr > 0 ? m->tr : -m->tr), 1);
+                sc_cat(t, nn);
+                sc_cat(t, " ");
+            }
+            if (m->inv)
+                sc_cat(t, "INV ");
+            if (m->rev)
+                sc_cat(t, "REV ");
+            if (m->rot)
+                sc_cat(t, "SHIFT ");
+            if (m->frag)
+                sc_cat(t, "HALF ");
+            if (m->orn)
+                sc_cat(t, "PASS");
+        }
+        ui_text_r(232, 26, 1, t, K_AMBER);
+        for (i = 0; i < n; i++) {        /* a column a step: the theme's note, the variation's */
+            int32_t x = 8 + (int32_t)i * 14, d, dv;
+            uint32_t src;
+            int32_t doff;
+            float vm;
+            if (k->st[i].on) {
+                d = clamp((int32_t)k->st[i].deg + 7 * k->st[i].oct, -7, 20);
+                cv_rect(x, 128 - (d + 7) * 3, 12, 2, K_DIM);
+            }
+            if (gen_map(set.sel, i, &src, &doff, &vm)) {
+                dv = clamp((int32_t)k->st[src].deg + 7 * k->st[src].oct + doff, -7, 20);
+                cv_rect(x + 2, 127 - (dv + 7) * 3, 8, 4, vm < 1.0f ? mix565(col, K_BG, 0.45f) : col);
+            }
+            if ((int32_t)i == lp)
+                cv_rect(x, 134, 12, 2, K_INK);
+        }
+        ui_num(a[1], g->len, 2);
+        ui_num(t, home + 1u, 1);
+        sc_cat(t, " OF ");
+        ui_num(t + sc_len(t), g->len, 1);
+        ui_text_c(120, 150, 1, t, K_MID);
+        ui_text_c(120, 166, 1, "THE THEME COMES BACK EVERY RETURN TIMES", K_FAINT);
+    } else if (g->dest == GD_CELLS) {    /* CELLS: the grid, a row a track on CELLS, the playhead down it */
+        uint32_t tr, nr = 0, row = 0;
+        int32_t rh;
+        names[1] = "RESTART";
+        names[3] = "RULE";
+        for (tr = 0; tr < NTRACK; tr++)
+            nr += gc.g[tr].dest == GD_CELLS;
+        rh = nr ? clamp(96 / (int32_t)nr, 6, 24) : 24;
+        ui_text_r(232, 26, 1, cell_rule(set.sel)->name, K_AMBER);
+        for (tr = 0; tr < NTRACK; tr++) {
+            int32_t y = 40 + (int32_t)row * rh;
+            if (gc.g[tr].dest != GD_CELLS)
+                continue;
+            for (i = 0; i < set.trk[tr].len; i++) {
+                int alive = cells[tr] >> i & 1u, wr = set.trk[tr].st[i].on;
+                cv_rect(8 + (int32_t)i * 14, y, 12, rh - 2,
+                        alive ? (wr ? ROLE_COL_OF(tr) : mix565(ROLE_COL_OF(tr), K_INK, 0.5f)) : K_FAINT);
+            }
+            if (tr == set.sel)
+                cv_rect(4, y, 2, rh - 2, K_INK);
+            row++;
+        }
+        if (lp >= 0)
+            cv_rect(8 + lp * 14, 40 + (int32_t)nr * rh, 12, 2, K_INK);
+        ui_num(t, cell_gen[set.sel] + 1u, 1);
+        sc_cat(t, " OF ");
+        ui_num(t + sc_len(t), g->len, 1);
+        ui_text_c(120, 150, 1, t, K_MID);
+        ui_text_c(120, 166, 1, "LIGHT: BORN WHERE NOTHING'S WRITTEN", K_FAINT);
+        ui_num(a[1], g->len, 2);
+    } else {
+        ui_text_r(232, 26, 1, how, on);
+        for (i = 0; i < rl; i++) {       /* the register: oldest left, the bit coming round underlined */
+            int32_t x = 8 + (int32_t)i * cw;
+            uint32_t bit = r >> (rl - 1u - i) & 1u;
+            cv_rect(x + 1, 40, cw - 2, 14, bit ? on : K_FAINT);
+            if (i == 0u)
+                cv_rect(x + 1, 56, cw - 2, 2, K_AMBER);
+        }
+        for (i = 0; i < n; i++) {        /* the value at each step, last time round */
+            int32_t x = 8 + (int32_t)i * 14, h = 4 + (int32_t)gen_v[set.sel][i] * 60 / 255;
+            int lit = g->dest == GD_STEPS ? (int)(gen_play[set.sel] >> i & 1u) : g->dest != GD_OFF && k->st[i].on;
+            cv_rect(x, 132 - h, 12, h, lit ? col : K_FAINT);
+            if ((int32_t)i == lp)
+                cv_rect(x, 134, 12, 2, K_INK);
+        }
+        if (g->dest) {
+            sc_cpy(t, "> ");
+            sc_cat(t, GD_NAME[g->dest]);
+            ui_text_c(120, 150, 2, t, K_INK);
+        } else
+            ui_text_c(120, 154, 1, "DEST: TURN K3", K_DIM);
+        ui_num(a[1], g->len, 2);
     }
-    for (i = 0; i < n; i++) {            /* the value at each step, last time round */
-        int32_t x = 8 + (int32_t)i * 14, h = 4 + (int32_t)gen_v[set.sel][i] * 60 / 255;
-        int lit = g->dest == GD_STEPS ? (int)(gen_play[set.sel] >> i & 1u) : g->dest != GD_OFF && k->st[i].on;
-        cv_rect(x, 132 - h, 12, h, lit ? col : K_FAINT);
-        if ((int32_t)i == lp)
-            cv_rect(x, 134, 12, 2, K_INK);
-    }
-    if (g->dest) {
-        sc_cpy(t, "> ");
-        sc_cat(t, GD_NAME[g->dest]);
-        ui_text_c(120, 150, 2, t, K_INK);
-    } else
-        ui_text_c(120, 154, 1, "DEST: TURN K3", K_DIM);
-    ui_text_c(120, 180, 1, "SEL NEW SEED   SEL+KEY PRINT", K_FAINT);
+    ui_text_c(120, 182, 1, "SEL NEW SEED   SEL+KEY PRINT", K_FAINT);
     ui_num(a[0], g->lock, 3);
-    ui_num(a[1], g->len, 2);
     sc_cpy(a[2], GD_NAME[g->dest]);
-    ui_num(a[3], g->range, 3);
+    if (g->dest == GD_CELLS) {
+        sc_cpy(a[3], cell_rule(set.sel)->name);
+        a[3][5] = 0;                     /* (five letters fit the gauge) */
+    } else
+        ui_num(a[3], g->range, 3);
     v[0] = (float)g->lock / 127.0f;
     v[1] = (float)(g->len - 2u) / 14.0f;
     v[2] = (float)g->dest / (float)(NGD - 1);
