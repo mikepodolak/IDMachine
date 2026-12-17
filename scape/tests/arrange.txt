@@ -1,0 +1,29 @@
+# SCAPE ARRANGE (HOME 7): one energy curve over 8 phrases (LENGTH 16 bars: 2-bar phrases). BUILD: the sparsest
+# tracks first, all of them from the sixth phrase; HARMONY: a progression for the brain; SEL + a key: printed into
+# the song (its patterns from that key on), ARRANGE off.
+wait 2400
+spin SELECT 6
+wait 30
+expect page 6
+expect ashape 0
+spin K1 1
+expect ashape 1
+spin K3 40
+tap PLAY
+wait 600
+expect arrn 2
+shot arrange.png
+wait 21000
+expect arrn 7
+shot arrange2.png
+press SEL
+key w8 down 100
+wait 30
+key w8 up
+release SEL
+wait 30
+expect ashape 0
+expect songon 1
+expect songlen 8
+expect arrn 8
+tap PLAY
