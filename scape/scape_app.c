@@ -24,17 +24,21 @@
  *         3 BRAIN    K: LEADS FOLLOWS CHORD ALL    the chord every track follows: the keys', or a track's steps
  *         4 MIXER    K: four tracks' levels        white keys mute T1..T8
  *         5 FX       K: DELAY FEEDBK SHATTER FILTER
- *         8 SONG     the 16 patterns and the chain (as PULSE); K: CURSOR PATTERN REPEATS LENGTH; a key writes
+ *         9 SONG     the 16 patterns and the chain (as PULSE); K: CURSOR PATTERN REPEATS LENGTH; a key writes
  *                    that pattern into the chain (SEL held: inserts it); SEL + K4: a copy of the entry in (right),
  *                    the entry out (left); SEL + K3: the entry's CHORD for the brain; SEL turns song mode on (PLAY
  *                    runs the chain, from the cursor while this page shows)
- *         6 CHANCE   K: DEPTH WHAT WHO DRIFT   a white key rolls the track's (its group's, all) SOUND, NOTES or STEPS
+ *         6 BREAKS   K: GAPS LENGTH KEEP FREEZE   now and then a bar ends in silence (an 8th .. the bar; the echoes,
+ *                    the bass or one track left); FREEZE: SHATTER now and then holds a grain, a quarter to a bar
+ *   EDIT  9 NOTE     K: PITCH SWOOP SPRAY WIDTH   each note swooping home from above or below; SPRAY: its brightness,
+ *                    colour and length its own; WIDTH: somewhere else in the stereo
+ *         7 CHANCE   K: DEPTH WHAT WHO DRIFT   a white key rolls the track's (its group's, all) SOUND, NOTES or STEPS
  *                    (or all three); SEL takes the last roll back; DRIFT: sounds wander a little each bar
- *         7 ARRANGE  K: SHAPE LENGTH HARMONY PATTERNS   the arrangement from one energy curve (BUILD ARC WAVES DRIFT)
+ *         8 ARRANGE  K: SHAPE LENGTH HARMONY PATTERNS   the arrangement from one energy curve (BUILD ARC WAVES DRIFT)
  *                    over 8..64 bars: the tracks come in as it rises (the sparsest first) and go as it falls; a
  *                    progression for the brain that develops; patterns that change; SEL a new plan; SEL + a key: it
  *                    printed into the song (its patterns from that key on)
- *   EDIT  9 GEN      K: LOCK LENGTH DEST RANGE  a Turing machine on the track's STEPS, ORDER, NOTES or VEL (ARP opens
+ *   EDIT 10 GEN      K: LOCK LENGTH DEST RANGE  a Turing machine on the track's STEPS, ORDER, NOTES or VEL (ARP opens
  *                    it); or MOTIF (its phrase developed; LENGTH: RETURN, the theme back every so many times) or CELLS
  *                    (the tracks on CELLS a life-like grid; LENGTH: RESTART, RANGE: RULE); SEL a new seed; SEL + a
  *                    pattern key: what it played printed there, GEN off
@@ -64,7 +68,7 @@
 #include "voice.h"
 
 #define IDM_ROLE "SCAPE"
-#define IDM_VERSION "0.9.0 ARRANGE"
+#define IDM_VERSION "0.10.0 SPLINTER"
 #define NTRACK 8
 #define NSTEP 16
 
@@ -407,8 +411,8 @@ static uint32_t chord_notes(uint32_t t, const step_t *s, int32_t deg, int32_t *o
  *   FRACTURE  EVEL's braindance (Hexalyne, Qebo), Richard Devine's harder side: C# Locrian at 138, shards: wavetable
  *             bursts synced and folded and driven, clusters, a bass that snarls and slides, crushed noise in fours, and
  *             SHATTER breaking the whole of it up */
-#define NSCENE 4                         /* (with INIT: nothing written) */
-static const char *const SCENE_NAME[NSCENE] = {"INIT", "COLD", "BROKEN", "FRACTURE"};
+#define NSCENE 5                         /* (with INIT: nothing written) */
+static const char *const SCENE_NAME[NSCENE] = {"INIT", "COLD", "BROKEN", "FRACTURE", "SPLINTER"};
 
 static void trk_sound(uint32_t t, uint32_t engine, uint8_t a, uint8_t b, uint8_t c, uint8_t d, uint8_t e, uint8_t f,
                       uint8_t g, uint8_t h)
@@ -810,6 +814,69 @@ static void trk_preset(uint32_t t, uint32_t p)   /* a sound onto a track */
 
 
 /* INIT: nothing written; each track a sound from its family, its register, its rate */
+static void scene_splinter(void)        /* F minor, 126: lean, for PULSE to fill (no drone, no pad); a bass that moves */
+{
+    set.bpm = 126, set.key = 5, set.scale = 1, set.dly = 2, set.dfb = 40, set.shatter = 50;
+    trk_sound(T_BASS, E_VA, 20, 85, 0, 20, 80, 26, 20, 30);        /* a rubbery saw, resonant, snapping */
+    trk_seq(T_BASS, 0, 16, 1, 118, 0);
+    trk_voice(T_BASS, 30, 0, 10);
+    ST(T_BASS, 0, 0, 0, 2);
+    ST(T_BASS, 3, 7, 0, 1);
+    SLIDE(T_BASS, 3);
+    ST(T_BASS, 4, 5, 0, 1);
+    ST(T_BASS, 6, 3, 0, 1);
+    SLIDE(T_BASS, 6);
+    ST(T_BASS, 8, 0, 0, 1);
+    ST(T_BASS, 10, 4, 0, 1);
+    ST(T_BASS, 11, 6, 0, 1);
+    SLIDE(T_BASS, 11);
+    ST(T_BASS, 13, 2, 0, 1);
+    ST(T_BASS, 14, 9, 0, 1);
+    VEL(T_BASS, 14, 80);
+    trk_motion(T_BASS, LS_DRIFT, -1, 40, LT_FILTER);
+
+    trk_sound(T_CHORD, E_VA, 40, 70, 0, 26, 50, 22, 0, 40);         /* fourths, stabbed, falling in like comets */
+    trk_seq(T_CHORD, 1, 13, 4, 70, 30);
+    ST(T_CHORD, 0, 0, C_QUART, 1);
+    ST(T_CHORD, 5, 3, C_QUART, 1);
+    LATE(T_CHORD, 5, 2);
+    ST(T_CHORD, 9, 5, C_QUART, 1);
+
+    trk_sound(T_ARP, E_FM, 40, 70, 0, 16, 20, 10, 0, 85);           /* a tine, zapping down into place */
+    trk_seq(T_ARP, 0, 7, 5, 56, 45);
+    ST(T_ARP, 0, 4, 0, 1);
+    CHANCE(T_ARP, 0, 80);
+    ST(T_ARP, 2, 7, 0, 1);
+    RAT(T_ARP, 2, 3);
+    ST(T_ARP, 5, 9, 0, 1);
+    CHANCE(T_ARP, 5, 60);
+
+    trk_sound(T_TEXTR, E_FM, 40, 30, 0, 18, 127, 12, 0, 110);      /* crushed noise, sprayed everywhere */
+    trk_seq(T_TEXTR, 0, 11, 6, 50, 20);
+    trk_voice(T_TEXTR, 0, 96, 40);
+    ST(T_TEXTR, 0, 12, 0, 1);
+    ST(T_TEXTR, 2, 9, 0, 1);
+    RAT(T_TEXTR, 2, 4);
+    CHANCE(T_TEXTR, 2, 50);
+    ST(T_TEXTR, 5, 13, 0, 1);
+    ST(T_TEXTR, 7, 10, 0, 1);
+    RAT(T_TEXTR, 7, 3);
+    ST(T_TEXTR, 9, 11, 0, 1);
+    CHANCE(T_TEXTR, 9, 60);
+
+    trk_sound(T_LEAD, E_FM, 56, 64, 0, 40, 30, 30, 10, 90);        /* metal, rising into its notes; MOTIF works it */
+    trk_seq(T_LEAD, 1, 16, 5, 66, 55);
+    ST(T_LEAD, 0, 7, 0, 2);
+    ST(T_LEAD, 3, 8, 0, 1);
+    ST(T_LEAD, 6, 11, 0, 3);
+    ST(T_LEAD, 12, 9, 0, 2);
+    CHANCE(T_LEAD, 12, 70);
+
+    trk_sound(T_GHOST, E_FM, 32, 30, 0, 40, 40, 30, 0, 70);        /* the lead's echo, far back */
+    trk_seq(T_GHOST, 0, 16, 5, 40, 90);
+    set.sel = T_BASS;
+}
+
 static void scene_init(void)
 {
     static const uint8_t RATE[NTRACK] = {0, 4, 0, 1, 1, 0, 0, 3}, OCT[NTRACK] = {2, 2, 5, 4, 4, 5, 5, 4};
@@ -823,6 +890,7 @@ static void scene_init(void)
     set.sel = T_CHORD;
 }
 
+static void scene_gc(uint32_t n);
 static void idm_scene(uint32_t n)
 {
     uint32_t t;
@@ -835,9 +903,12 @@ static void idm_scene(uint32_t n)
         scene_broken();
     else if (n == 3u)
         scene_fracture();
+    else if (n == 4u)
+        scene_splinter();
     else
         scene_init();
     set.scene = (uint8_t)n;
+    scene_gc(n);
     pat_reset_all();
     for (t = 0; t < NTRACK; t++) {      /* the brush: the track's first chord's colour */
         uint32_t i;
@@ -910,6 +981,8 @@ static int32_t rnd_span(int32_t span) { return span > 0 ? (int32_t)(rnd_u() % (u
  * CHANCE's settings (a HOME page: a key rolls new sounds, notes or steps) are kept with it, an object of their own.
  * DRIFT: each bar, now and then, one of a playing track's sound values wanders a little (not saved: a SAVE keeps
  * the sound as set). ---- */
+enum { GK_TAILS, GK_BASS, GK_ONE, NGK };   /* BREAKS KEEP: in a gap, only the echoes; the bass; one track */
+static const char *const GK_NAME[NGK] = {"TAILS", "BASS", "ONE"};
 enum { AS_OFF, AS_BUILD, AS_ARC, AS_WAVES, AS_DRIFT, NAS };   /* ARRANGE's curves */
 static const char *const AS_NAME[NAS] = {"OFF", "BUILD", "ARC", "WAVES", "DRIFT"};
 enum { GD_OFF, GD_STEPS, GD_ORDER, GD_NOTES, GD_VEL, GD_MOTIF, GD_CELLS, NGD };
@@ -927,8 +1000,12 @@ typedef struct {
     uint8_t depth, what, who, drift;     /* CHANCE: how far a roll goes; what (CW_*); who (CO_*); DRIFT */
     uint8_t a_shape, a_len, a_harm, a_pats;   /* ARRANGE: its curve (AS_*; 0 off), its bars (8 << a_len), how much
                                           * the chords move, how often the pattern changes */
+    int8_t p_amt[NTRACK];                /* NOTE: each note's pitch swoop, semitones (-48..48: from above, below) */
+    uint8_t p_time[NTRACK], spray[NTRACK], width[NTRACK];   /* how long it takes; SPRAY; WIDTH */
+    uint8_t gaps, gap_len, gap_keep, freeze;   /* BREAKS: how often a bar ends in a gap; its longest (2 << gap_len
+                                          * 16ths); what stays (GK_*); FREEZE: how often SHATTER holds a grain */
 } gc_t;
-#define GC_MAGIC 0x47434302u
+#define GC_MAGIC 0x47434303u
 static gc_t gc;
 static uint32_t gc_saved;
 static uint16_t gen_reg[NTRACK];
@@ -938,6 +1015,13 @@ static volatile int8_t gen_doff[NTRACK]; /* GEN on NOTES: this step's degrees */
 static volatile float gen_vel[NTRACK];   /* GEN on VEL: this step's */
 static int8_t drift_off[NTRACK][NSND];   /* DRIFT: where each sound value has wandered */
 
+static void gc_note_defaults(void)      /* NOTE, BREAKS as at the start (a scene sets its own) */
+{
+    uint32_t t;
+    for (t = 0; t < NTRACK; t++)
+        gc.p_amt[t] = 0, gc.p_time[t] = 40, gc.spray[t] = 0, gc.width[t] = 0;
+    gc.gaps = 0, gc.gap_len = 2, gc.gap_keep = GK_TAILS, gc.freeze = 0;
+}
 static void gc_defaults(void)
 {
     uint32_t t;
@@ -947,13 +1031,36 @@ static void gc_defaults(void)
         gc.g[t].lock = 100, gc.g[t].len = 8, gc.g[t].range = 64;
     gc.depth = 48, gc.what = CW_NOTES, gc.who = CO_TRACK;
     gc.a_len = 1;
+    gc_note_defaults();
+}
+static void scene_gc(uint32_t n)        /* a scene's NOTE, BREAKS, GEN (and ARRANGE off): loading replaces it all */
+{
+    uint32_t t;
+    gc_note_defaults();
+    for (t = 0; t < NTRACK; t++)
+        gc.g[t].dest = GD_OFF;
+    gc.a_shape = AS_OFF;
+    if (n != 4u)
+        return;
+    gc.p_amt[T_BASS] = -3, gc.p_time[T_BASS] = 12, gc.spray[T_BASS] = 35;   /* SPLINTER: the bass scooping up */
+    gc.g[T_BASS].dest = GD_MOTIF, gc.g[T_BASS].lock = 70, gc.g[T_BASS].len = 4, gc.g[T_BASS].range = 55;
+    gc.p_amt[T_CHORD] = 12, gc.p_time[T_CHORD] = 45, gc.spray[T_CHORD] = 70, gc.width[T_CHORD] = 90;
+    gc.p_amt[T_ARP] = 19, gc.p_time[T_ARP] = 6, gc.spray[T_ARP] = 100, gc.width[T_ARP] = 120;
+    gc.p_amt[T_TEXTR] = -7, gc.p_time[T_TEXTR] = 10, gc.spray[T_TEXTR] = 120, gc.width[T_TEXTR] = 127;
+    gc.p_amt[T_LEAD] = -12, gc.p_time[T_LEAD] = 30, gc.spray[T_LEAD] = 40, gc.width[T_LEAD] = 30;
+    gc.g[T_LEAD].dest = GD_MOTIF, gc.g[T_LEAD].lock = 40, gc.g[T_LEAD].len = 4, gc.g[T_LEAD].range = 80;
+    gc.gaps = 55, gc.gap_len = 2, gc.gap_keep = GK_BASS, gc.freeze = 50;
 }
 static int gc_ok(void)
 {
     uint32_t t;
     if (gc.magic != GC_MAGIC || gc.depth > 127u || gc.what >= NCW || gc.who >= NCO || gc.drift > 127u
-        || gc.a_shape >= NAS || gc.a_len > 3u || gc.a_harm > 127u || gc.a_pats > 127u)
+        || gc.a_shape >= NAS || gc.a_len > 3u || gc.a_harm > 127u || gc.a_pats > 127u || gc.gaps > 127u
+        || gc.gap_len > 3u || gc.gap_keep >= NGK || gc.freeze > 127u)
         return 0;
+    for (t = 0; t < NTRACK; t++)
+        if (gc.p_amt[t] < -48 || gc.p_amt[t] > 48 || gc.p_time[t] > 127u || gc.spray[t] > 127u || gc.width[t] > 127u)
+            return 0;
     for (t = 0; t < NTRACK; t++)
         if (gc.g[t].dest >= NGD || gc.g[t].lock > 127u || gc.g[t].len < 2u || gc.g[t].len > 16u || gc.g[t].range > 127u)
             return 0;
@@ -1177,6 +1284,7 @@ static voice_t *voice_on(uint32_t t, int32_t note, float vel, uint32_t at, uint3
     const uint8_t *P = D;
     uint32_t i, pick = 0;
     voice_t *v;
+    float sp = 0.0f, r1 = 0.0f, r2 = 0.0f, r3 = 0.0f;
     for (i = 0; i < NSND; i++)
         D[i] = (uint8_t)clamp((int32_t)k->snd[i] + drift_off[t][i], 0, 127);
     float pan, quiet = 1e9f;
@@ -1207,10 +1315,19 @@ static voice_t *voice_on(uint32_t t, int32_t note, float vel, uint32_t at, uint3
     }
     v->f = v->ft = dsp_note_f((float)note + cents * 0.01f) / SR;
     v->kg = 1.0f;
+    if (gc.p_amt[t]) {                   /* NOTE PITCH: from above or below, gliding home (the comet, the zap) */
+        v->f = fm_minf(v->ft * fm_exp2f((float)gc.p_amt[t] / 12.0f), 0.4f);
+        v->kg = 1.0f - dsp_fall(secs(gc.p_time[t], 0.004f, 1.5f) * 0.4f);
+    }
+    if (gc.spray[t]) {                   /* SPRAY: this note's own (its colour, its length) */
+        sp = (float)gc.spray[t] / 127.0f;
+        r1 = rnd_f() - 0.5f, r2 = rnd_f() - 0.5f, r3 = rnd_f() - 0.5f;
+    }
     v->ratio = RATIO[P[SN_RATIO] >> 3];
     v->index = (float)P[SN_INDEX] * (float)P[SN_INDEX] / (127.0f * 127.0f) * 5.0f * (0.6f + 0.4f * vel);
     v->ienv = 1.0f;
-    v->ki = dsp_fall(secs(P[SN_DECAY], 0.03f, 5.0f) * 0.6f);
+    v->ki = dsp_fall(secs(P[SN_DECAY], 0.03f, 5.0f) * 0.6f * fm_exp2f(r3 * sp * 3.0f));
+    v->index *= fm_exp2f(r2 * sp * 2.0f);
     v->fb = (float)P[SN_FEEDBK] * (float)P[SN_FEEDBK] / (127.0f * 127.0f) * 1.8f;   /* (past ~1: noise) */
     /* VA: WAVE 0..63 saw to saw+square, 64..127 the pulse narrowing; ENVMOD the filter envelope's reach; RESO; the
      * CUTOFF (the key follows half) */
@@ -1225,16 +1342,19 @@ static voice_t *voice_on(uint32_t t, int32_t note, float vel, uint32_t at, uint3
     v->wamt = (float)k->wamt / 127.0f;
     v->wtype = k->wtype;
     v->drive = (float)k->drive * (float)k->drive / (127.0f * 127.0f) * 14.0f;
+    v->cut *= fm_exp2f(r1 * sp * 4.0f);   /* (SPRAY: its brightness, its envelope, where in the table) */
+    v->envamt *= fm_maxf(0.0f, 1.0f + r2 * sp * 1.6f);
+    v->wpos = fm_clampf(v->wpos + r3 * sp, 0.0f, 1.0f);
     if (k->engine == E_WT)               /* (the wavetable's filter: no envelope of its own; MOVE sweeps the table) */
         v->envamt = 0.0f;
     v->amp = 0.0f;
     v->stage = 0;
     v->ka = 1.0f - dsp_fall(secs(P[SN_ATTACK], 0.0008f, 3.0f) * 0.4f);
-    v->kd = dsp_fall(secs(P[SN_DECAY], 0.03f, 6.0f) * 0.3f);
+    v->kd = dsp_fall(secs(P[SN_DECAY], 0.03f, 6.0f) * 0.3f * fm_exp2f(r3 * sp * 3.0f));
     v->kr = dsp_fall(secs(P[SN_RELEASE], 0.01f, 6.0f) * 0.3f);
     v->sus = (float)P[SN_SUSTAIN] / 127.0f;
     if (k->engine == E_FM) {
-        float cut = 70.0f * fm_exp2f((float)P[SN_FILTER] / 127.0f * 7.9f) * (0.8f + 0.4f * vel);
+        float cut = fm_minf(70.0f * fm_exp2f((float)P[SN_FILTER] / 127.0f * 7.9f + r1 * sp * 3.0f) * (0.8f + 0.4f * vel), 16000.0f);
         svf_c_t fc = svf_coef(svf_g(cut), 1.1f);
         v->fa1 = fc.a1, v->fa2 = fc.a2, v->fa3 = fc.a3;
     }
@@ -1243,7 +1363,8 @@ static voice_t *voice_on(uint32_t t, int32_t note, float vel, uint32_t at, uint3
     v->holdc = 0;
     v->held = 0.0f;
     v->gain = vel * (float)k->level / 127.0f * 0.15f * (float)k->trim * (1.0f / 32.0f) * ROLE_GAIN[k->fam] * (k->engine == E_VA ? 0.8f : 1.0f);
-    pan = fm_clampf(ROLE_PAN[t] + cents * 0.02f, -1.0f, 1.0f);
+    pan = fm_clampf(ROLE_PAN[t] + cents * 0.02f + (gc.width[t] ? (rnd_f() - 0.5f) * 2.0f * (float)gc.width[t] / 127.0f : 0.0f),
+                    -1.0f, 1.0f);           /* (WIDTH: each note somewhere else) */
     v->pl = 1.0f - (pan > 0.0f ? pan : 0.0f) * 0.7f;
     v->pr = 1.0f + (pan < 0.0f ? pan : 0.0f) * 0.7f;
     v->trk = (uint8_t)t;
@@ -1900,10 +2021,52 @@ static void idm_song_turn(void)
     }
 }
 
+/* ---- BREAKS: GAPS: now and then (GAPS: how often) a bar ends in silence, an 8th to the whole bar (LENGTH the
+ * longest), all of it cut but the echoes (KEEP TAILS), the bass (BASS), or one track (ONE) ---- */
+static volatile uint8_t gap_from = 16;   /* this bar: the 16th the gap starts on (16: none) */
+static volatile int8_t gap_keep_t = -1;  /* the track it keeps (-1: none) */
+static void gap_plan(void)               /* audio interrupt, a bar's start */
+{
+    static const uint8_t LEN16[4] = {2, 4, 8, 16};
+    uint32_t t, n = 0, c[NTRACK];
+    gap_from = 16;
+    if (!gc.gaps || rnd_f() * 127.0f >= (float)gc.gaps * 0.6f)
+        return;
+    gap_from = (uint8_t)(16u - LEN16[rnd_u() % (gc.gap_len + 1u)]);
+    gap_keep_t = -1;
+    for (t = 0; t < NTRACK; t++)         /* the tracks playing (the ones it could keep) */
+        if (!set.trk[t].mute && !arr_out[t] && set.trk[t].len) {
+            uint32_t i, on = 0;
+            for (i = 0; i < set.trk[t].len; i++)
+                on |= set.trk[t].st[i].on;
+            if (on)
+                c[n++] = t;
+        }
+    if (gc.gap_keep == GK_ONE && n)
+        gap_keep_t = (int8_t)c[rnd_u() % n];
+    else if (gc.gap_keep == GK_BASS)
+        for (t = 0; t < n && gap_keep_t < 0; t++)
+            if (set.trk[c[t]].fam == F_BASS)
+                gap_keep_t = (int8_t)c[t];
+}
+static void gap_cut(void)                /* audio interrupt, the gap's start: what's sounding let go, quickly */
+{
+    uint32_t i;
+    for (i = 0; i < NVOICE; i++) {
+        voice_t *v = &vox[i];
+        if (!v->on || v->key || (int)v->trk == gap_keep_t)
+            continue;
+        v->off = smp;
+        v->kr = dsp_fall(0.006f);
+    }
+}
+
 static void idm_bar_turn(void)           /* audio interrupt, a bar's first 16th: the song moves on, or the queued one;
-                                          * CELLS a generation; DRIFT; ARRANGE */
+                                          * CELLS a generation; DRIFT; ARRANGE; GAPS */
 {
     uint32_t t;
+    if (playing)
+        gap_plan();
     if (playing && s16)
         cells_step();
     for (t = 0; t < NTRACK && gc.drift; t++)   /* DRIFT: a playing track's sound wanders, now and then */
@@ -1921,6 +2084,8 @@ static void idm_tick(void)               /* audio interrupt: one 16th */
     float spb = SR * 15.0f / idm_bpm();
     if (s16 % 16u == 0u)
         idm_bar_turn();
+    if (s16 % 16u == gap_from)           /* GAPS: here it goes quiet */
+        gap_cut();
     shatter_tick(spb);
     for (j = 0; j < NTRACK; j++) {       /* (a leading track first: the others follow its chord at once) */
         uint32_t lt = set.lead >= LD_TRACK ? (uint32_t)set.lead - LD_TRACK : 0u, t = j == 0u ? lt : j <= lt ? j - 1u : j;
@@ -1929,7 +2094,7 @@ static void idm_tick(void)               /* audio interrupt: one 16th */
         if (p16 % r)
             continue;
         pos = (p16 / r) % k->len;
-        if (k->mute || arr_out[t])
+        if (k->mute || arr_out[t] || (s16 % 16u >= gap_from && (int)t != gap_keep_t))
             continue;
         gen_doff[t] = 0;
         gen_vel[t] = 1.0f;
@@ -2018,13 +2183,26 @@ static struct {
     float pos, rate;
     uint8_t mode, on;
 } sh;
-enum { SHM_REPEAT, SHM_HALVE, SHM_DOWN, SHM_BACK };
+enum { SHM_REPEAT, SHM_HALVE, SHM_DOWN, SHM_BACK, SHM_FREEZE };   /* FREEZE: a grain held, two heads crossing */
 static volatile uint8_t sh_flash;        /* (the screens: shattering now) */
 
 static void shatter_tick(float spb)      /* at a 16th: perhaps a new one */
 {
     float pr = (float)set.shatter / 127.0f;
     uint32_t len;
+    if (set.sh_on && gc.freeze && !sh.on && rnd_f() * 127.0f < (float)gc.freeze * 0.08f) {   /* FREEZE: 20..80 ms of
+                                          * it, held for a quarter to a bar, then let go */
+        len = (uint32_t)(SR * (0.02f + 0.06f * rnd_f()));
+        sh.len = len;
+        sh.start = (sh_w + SH_N - len) % SH_N;
+        sh.left = (uint32_t)(spb * (float)(4u << (rnd_u() % 3u)));
+        sh.mode = SHM_FREEZE;
+        sh.rate = 1.0f;
+        sh.pos = 0.0f;
+        sh.on = 1;
+        sh_flash = 1;
+        return;
+    }
     if (!set.sh_on || !set.shatter || sh.on || rnd_f() > pr * pr * 0.35f + pr * 0.05f)
         return;
     len = (uint32_t)(spb * (rnd_u() % 3u == 0u ? 2.0f : rnd_u() & 1u ? 1.0f : 0.5f));
@@ -2047,12 +2225,23 @@ static void shatter_run(float *l, float *r, uint32_t n)
 {
     uint32_t i;
     for (i = 0; i < n; i++) {
-        sh_buf[0][sh_w] = (int16_t)fm_clampf(l[i] * 16000.0f, -32767.0f, 32767.0f);
-        sh_buf[1][sh_w] = (int16_t)fm_clampf(r[i] * 16000.0f, -32767.0f, 32767.0f);
-        sh_w = (sh_w + 1u) % SH_N;
+        if (!(sh.on && sh.mode == SHM_FREEZE)) {   /* (frozen: the grain kept, nothing written over it) */
+            sh_buf[0][sh_w] = (int16_t)fm_clampf(l[i] * 16000.0f, -32767.0f, 32767.0f);
+            sh_buf[1][sh_w] = (int16_t)fm_clampf(r[i] * 16000.0f, -32767.0f, 32767.0f);
+            sh_w = (sh_w + 1u) % SH_N;
+        }
         if (!sh.on)
             continue;
-        {
+        if (sh.mode == SHM_FREEZE) {     /* two heads half a grain apart, each faded in and out: it holds, smooth */
+            float L = (float)sh.len, p2 = sh.pos + L * 0.5f, w1, w2, wet = fm_clampf((float)sh.left / 256.0f, 0.0f, 1.0f);
+            uint32_t a1, a2;
+            if (p2 >= L)
+                p2 -= L;
+            w1 = 1.0f - fm_fabsf(2.0f * sh.pos / L - 1.0f), w2 = 1.0f - fm_fabsf(2.0f * p2 / L - 1.0f);
+            a1 = (sh.start + (uint32_t)sh.pos) % SH_N, a2 = (sh.start + (uint32_t)p2) % SH_N;
+            l[i] += ((float)sh_buf[0][a1] * w1 + (float)sh_buf[0][a2] * w2) * (1.0f / 16000.0f) * wet - l[i] * wet;
+            r[i] += ((float)sh_buf[1][a1] * w1 + (float)sh_buf[1][a2] * w2) * (1.0f / 16000.0f) * wet - r[i] * wet;
+        } else {
             uint32_t at = (sh.start + (uint32_t)sh.pos) % SH_N;
             float edge = fm_minf(sh.pos, (float)sh.len - sh.pos), g = fm_clampf(edge / 48.0f, 0.0f, 1.0f);
             float wet = fm_clampf((float)sh.left / 64.0f, 0.0f, 1.0f);   /* (out of it, quickly but not a click) */
@@ -2286,6 +2475,7 @@ static void idm_play_from_top(void)
     memset(mut, 0, sizeof mut);
     memset(mo, 0, sizeof mo);            /* (MOTIF: the theme first; CELLS: from the steps) */
     arr_bar = 0;                         /* (ARRANGE: from the top of its curve) */
+    gap_from = 16;
     memset((void *)arr_out, 0, sizeof arr_out);
     for (t = 0; t < NTRACK; t++)
         cells[t] = 0;
@@ -2306,12 +2496,12 @@ static void idm_stop(void)
 /* ------------------------------------------------------------------------ UI --- */
 #define SPLASH_MS 1800u
 enum { CTX_HOME, CTX_EDIT, CTX_GLO };
-enum { HP_STRATA, HP_KEY, HP_BRAIN, HP_MIXER, HP_FX, HP_CHANCE, HP_ARRANGE, HP_SONG, NHOME };
+enum { HP_STRATA, HP_KEY, HP_BRAIN, HP_MIXER, HP_FX, HP_BREAKS, HP_CHANCE, HP_ARRANGE, HP_SONG, NHOME };
 enum { GP_DEMOS, GP_CPU, NGLO };
 static const char *const GLO_PAGE[NGLO] = {"DEMOS", "CPU"};
-enum { EP_STEPS, EP_STEPX, EP_SOUND, EP_SHAPE, EP_EDGE, EP_MOTION, EP_VOICE, EP_TRACK, EP_GEN, NEDIT };
-static const char *const HOME_PAGE[NHOME] = {"STRATA", "KEY", "BRAIN", "MIXER", "FX", "CHANCE", "ARRANGE", "SONG"};
-static const char *const EDIT_PAGE[NEDIT] = {"STEPS", "STEP+", "SOUND", "SHAPE", "EDGE", "MOTION", "VOICE", "TRACK", "GEN"};
+enum { EP_STEPS, EP_STEPX, EP_SOUND, EP_SHAPE, EP_EDGE, EP_MOTION, EP_VOICE, EP_TRACK, EP_NOTE, EP_GEN, NEDIT };
+static const char *const HOME_PAGE[NHOME] = {"STRATA", "KEY", "BRAIN", "MIXER", "FX", "BREAKS", "CHANCE", "ARRANGE", "SONG"};
+static const char *const EDIT_PAGE[NEDIT] = {"STEPS", "STEP+", "SOUND", "SHAPE", "EDGE", "MOTION", "VOICE", "TRACK", "NOTE", "GEN"};
 static struct {
     uint32_t keys, btn, boot, knob_at, msg_until;
     int32_t knob_last;
@@ -2739,6 +2929,15 @@ static void idm_knob(uint32_t i, int32_t e)   /* K1..K4: whatever the page shows
                 } else if (i == 2u)
                     set.chain_rep[c] = bump(set.chain_rep[c], e, 1, 16);
             }
+        } else if (ui.page[CTX_HOME] == HP_BREAKS) {   /* GAPS LENGTH KEEP FREEZE */
+            if (i == 0u)
+                gc.gaps = bump(gc.gaps, e * 2, 0, 127);
+            else if (i == 1u)
+                gc.gap_len = bump(gc.gap_len, one, 0, 3);
+            else if (i == 2u)
+                gc.gap_keep = bump(gc.gap_keep, one, 0, NGK - 1);
+            else
+                gc.freeze = bump(gc.freeze, e * 2, 0, 127);
         } else if (ui.page[CTX_HOME] == HP_ARRANGE) {   /* SHAPE LENGTH HARMONY PATTERNS */
             if (i == 0u) {
                 uint32_t was = gc.a_shape;
@@ -2868,6 +3067,16 @@ static void idm_knob(uint32_t i, int32_t e)   /* K1..K4: whatever the page shows
             break;
         case EP_SHAPE:
             k->snd[4u + i] = bump(k->snd[4u + i], e * 3, 0, 127);
+            break;
+        case EP_NOTE:                    /* NOTE: PITCH SWOOP SPRAY WIDTH */
+            if (i == 0u)
+                gc.p_amt[set.sel] = (int8_t)clamp((int32_t)gc.p_amt[set.sel] + one, -48, 48);
+            else if (i == 1u)
+                gc.p_time[set.sel] = bump(gc.p_time[set.sel], e * 2, 0, 127);
+            else if (i == 2u)
+                gc.spray[set.sel] = bump(gc.spray[set.sel], e * 2, 0, 127);
+            else
+                gc.width[set.sel] = bump(gc.width[set.sel], e * 2, 0, 127);
             break;
         case EP_GEN: {                   /* GEN: LOCK LENGTH DEST RANGE (as PULSE's) */
             gen_t *g = &gc.g[set.sel];
@@ -3881,6 +4090,89 @@ static void idm_home_song(void)
     idm_gauges(names, vals, v, K_CYAN);
 }
 
+/* ---- EDIT 9: NOTE: each note's own: its pitch swooping home (a comet from above, a rise from below), SPRAY (its
+ * brightness, colour and length, a little different each time), WIDTH (somewhere else across the stereo) ---- */
+static void aa_line(float x0, float y0, float x1, float y1, uint16_t c, float a);
+static void idm_edit_note(void)
+{
+    uint32_t t = set.sel, i;
+    uint16_t col = ROLE_COL_OF(t);
+    float amt = (float)gc.p_amt[t], tm = (float)gc.p_time[t] / 127.0f, sp = (float)gc.spray[t] / 127.0f;
+    char a[8], b[8], c[8], d[8], nm[16];
+    const char *names[4] = {"PITCH", "SWOOP", "SPRAY", "WIDTH"}, *vals[4] = {a, b, c, d};
+    float v[4];
+    int32_t px = 8, py = 82;
+    trk_name(nm, t);
+    ui_text(8, 26, 1, nm, col);
+    ui_text_r(232, 26, 1, amt > 0.0f ? "FROM ABOVE" : amt < 0.0f ? "FROM BELOW" : "STRAIGHT", amt != 0.0f ? K_AMBER : K_DIM);
+    cv_rect(8, 82, 224, 1, K_FAINT);     /* the note's pitch over time: where it starts, home at the line */
+    for (i = 0; i <= 112u; i++) {
+        float x = (float)i / 112.0f, k = 1.0f / (0.02f + tm * tm * 1.5f), y = amt * fm_exp2f(-x * k * 1.44f);
+        int32_t X = 8 + (int32_t)i * 2, Y = 82 - (int32_t)((y < 0.0f ? -1.0f : 1.0f) * fm_sqrtf(fm_fabsf(y) / 48.0f) * 44.0f);   /* (a semitone still shows) */
+        if (i)
+            aa_line((float)px, (float)py, (float)X, (float)Y, col, 1.0f);
+        px = X, py = Y;
+    }
+    for (i = 0; i < 16u; i++) {          /* SPRAY: sixteen notes, as they might come (their brightness, their length) */
+        uint32_t hsh = wt_hash(i * 2654435761u + 7u);
+        float r1 = (float)(hsh & 255u) / 255.0f - 0.5f, r3 = (float)(hsh >> 8 & 255u) / 255.0f - 0.5f;
+        int32_t x = 8 + (int32_t)i * 14, h = 10 + (int32_t)(20.0f * (1.0f + r1 * sp * 1.6f)), w = 4 + (int32_t)(6.0f * (1.0f + r3 * sp * 1.4f));
+        cv_rect(x, 160 - h, w > 12 ? 12 : w, h, mix565(col, K_INK, fm_clampf(0.5f + r1 * sp, 0.0f, 1.0f) * 0.6f));
+    }
+    ui_text_c(120, 172, 1, sp > 0.0f ? "EACH NOTE ITS OWN" : "EVERY NOTE THE SAME", sp > 0.0f ? K_MID : K_DIM);
+    if (gc.p_amt[t] > 0) {
+        a[0] = '+';
+        ui_num(a + 1, (uint32_t)gc.p_amt[t], 1);
+    } else if (gc.p_amt[t] < 0) {
+        a[0] = '-';
+        ui_num(a + 1, (uint32_t)-gc.p_amt[t], 1);
+    } else
+        sc_cpy(a, "0");
+    ui_num(b, gc.p_time[t], 3);
+    ui_num(c, gc.spray[t], 3);
+    ui_num(d, gc.width[t], 3);
+    v[0] = ((float)gc.p_amt[t] + 48.0f) / 96.0f;
+    v[1] = tm;
+    v[2] = sp;
+    v[3] = (float)gc.width[t] / 127.0f;
+    idm_gauges(names, vals, v, col);
+}
+
+/* ---- HOME 6: BREAKS: GAPS (bars ending in silence) and FREEZE (SHATTER holding a grain) ---- */
+static void idm_home_breaks(void)
+{
+    static const char *const LEN_NAME[4] = {"8TH", "BEAT", "HALF", "BAR"};
+    char a[8], b[8], c[8], d[8];
+    const char *names[4] = {"GAPS", "LENGTH", "KEEP", "FREEZE"}, *vals[4] = {a, b, c, d};
+    float v[4];
+    uint32_t i, bar16 = playing ? (s16 + 15u) % 16u : 99u;
+    for (i = 0; i < 16u; i++) {          /* a bar: where a gap could fall (the longest), this bar's lit */
+        int32_t x = 8 + (int32_t)i * 14;
+        int could = i >= 16u - (2u << gc.gap_len) && gc.gaps, now = i >= gap_from && playing;
+        cv_rect(x, 40, 12, 30, now ? K_INK : could ? mix565(K_AMBER, K_BG, 0.55f) : K_FAINT);
+        if (i == bar16)
+            cv_rect(x, 72, 12, 2, K_AMBER);
+    }
+    ui_text(8, 84, 1, gc.gaps ? "A BAR NOW AND THEN ENDS IN SILENCE" : "GAPS OFF", gc.gaps ? K_INK : K_DIM);
+    ui_text(8, 98, 1, gc.gap_keep == GK_TAILS ? "ONLY THE ECHOES RING ON" : gc.gap_keep == GK_BASS ? "THE BASS PLAYS ON" : "ONE TRACK PLAYS ON",
+            gc.gaps ? K_MID : K_DIM);
+    cv_rect(8, 116, 224, 1, K_FAINT);
+    ui_text(8, 126, 1, "FREEZE", gc.freeze ? K_PINK : K_DIM);
+    ui_text(8, 140, 1, gc.freeze ? "SHATTER NOW AND THEN HOLDS A GRAIN" : "FREEZE OFF", gc.freeze ? K_INK : K_DIM);
+    ui_text(8, 154, 1, set.sh_on ? "SHATTER IS ON" : "SHATTER IS OFF: THE FX BUTTON", set.sh_on ? K_PINK : K_DIM);
+    if (sh.on && sh.mode == SHM_FREEZE)
+        cv_rect(8, 168, 224, 6, K_PINK);
+    ui_num(a, gc.gaps, 3);
+    sc_cpy(b, LEN_NAME[gc.gap_len]);
+    sc_cpy(c, GK_NAME[gc.gap_keep]);
+    ui_num(d, gc.freeze, 3);
+    v[0] = (float)gc.gaps / 127.0f;
+    v[1] = (float)gc.gap_len / 3.0f;
+    v[2] = (float)gc.gap_keep / (float)(NGK - 1);
+    v[3] = (float)gc.freeze / 127.0f;
+    idm_gauges(names, vals, v, K_PINK);
+}
+
 /* ---- HOME 7: ARRANGE: the energy curve, phrase by phrase; under it, each track in or out (the arrangement, as a
  * timeline); the chords and the patterns ---- */
 static void idm_home_arrange(void)
@@ -4482,17 +4774,18 @@ static void idm_home_cpu(void)
 static void idm_glo_demos(void)
 {
     static const char *const ABOUT[NSCENE] = {"NOTHING WRITTEN: A SOUND A TRACK", "E PHRYGIAN 116: AUTECHRE, GESCOM",
-                                              "A DORIAN 104: FUNCKARMA, PLAID", "C# LOCRIAN 138: EVEL'S BRAINDANCE"};
+                                              "A DORIAN 104: FUNCKARMA, PLAID", "C# LOCRIAN 138: EVEL'S BRAINDANCE",
+                                              "F MINOR 126: HEXALYNE, TONAL TUCK"};
     uint32_t i;
     for (i = 0; i < NSCENE; i++) {
-        int32_t y = 34 + 36 * (int32_t)i;
+        int32_t y = 30 + 31 * (int32_t)i;
         int cur = i == ui.demo;
         if (cur)
-            cv_rect(4, y - 4, 232, 32, K_FAINT);
+            cv_rect(4, y - 4, 232, 29, K_FAINT);
         ui_text(12, y, 2, SCENE_NAME[i], cur ? K_INK : K_MID);
         ui_text(12, y + 17, 1, ABOUT[i], cur ? K_MID : K_DIM);
         if (i == set.scene)
-            cv_rect(4, y - 4, 3, 32, K_PINK);
+            cv_rect(4, y - 4, 3, 29, K_PINK);
     }
     ui_text(8, 190, 1, ui.demo_arm ? "PRESS KEY 1 AGAIN TO LOAD" : "K1: CHOOSE   KEY 1: LOAD", ui.demo_arm ? K_AMBER : K_DIM);
     ui_text(8, 206, 1, "LOADING REPLACES EVERYTHING", K_DIM);
@@ -4798,6 +5091,8 @@ static void idm_screen(void)
             idm_home_chance();
         else if (ui.page[0] == HP_ARRANGE)
             idm_home_arrange();
+        else if (ui.page[0] == HP_BREAKS)
+            idm_home_breaks();
         else if (ui.page[0] == HP_FX)
             idm_home_fx();
         else
@@ -4813,6 +5108,8 @@ static void idm_screen(void)
             idm_edit_track();
         else if (ui.page[1] == EP_GEN)
             idm_edit_gen();
+        else if (ui.page[1] == EP_NOTE)
+            idm_edit_note();
         else if (ui.page[1] == EP_STEPX)
             idm_edit_stepx();
         else if (ui.page[1] == EP_MOTION)
@@ -4929,6 +5226,14 @@ int app_expect(const char *what, int *got)
         *got = k->plays;
     else if (!strcmp(what, "fam"))
         *got = k->fam;
+    else if (!strcmp(what, "gaps"))
+        *got = gc.gaps;
+    else if (!strcmp(what, "pamt"))
+        *got = gc.p_amt[set.sel];
+    else if (!strcmp(what, "spray"))
+        *got = gc.spray[set.sel];
+    else if (!strcmp(what, "freeze"))
+        *got = gc.freeze;
     else if (!strcmp(what, "ashape"))
         *got = gc.a_shape;
     else if (!strcmp(what, "arrn")) {    /* the tracks ARRANGE has in */
