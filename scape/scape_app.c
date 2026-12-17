@@ -28,6 +28,7 @@
  *                    that pattern into the chain (SEL held: inserts it); SEL + K4: a copy of the entry in (right),
  *                    the entry out (left); SEL + K3: the entry's CHORD for the brain; SEL turns song mode on (PLAY
  *                    runs the chain, from the cursor while this page shows)
+ *   SEQ: EDIT's STEPS, the selected track's steps (as PULSE's SEQ)
  *   HOME held + a white key: that pattern (A1 .. D4) next, at the bar's end; with SEL held too: the pattern copied there
  *   EDIT  1 STEPS    K: STEP COLOUR VOICING LENGTH white keys write the degree and move on, the top key a rest,
  *                                                  SEL clears the step
@@ -52,7 +53,7 @@
 #include "voice.h"
 
 #define IDM_ROLE "SCAPE"
-#define IDM_VERSION "0.7.1 SONG"
+#define IDM_VERSION "0.7.2 SONG"
 #define NTRACK 8
 #define NSTEP 16
 
@@ -2356,8 +2357,10 @@ static void idm_input(void)
             }
             ui.knob_last = -1;
             ui.redraw = 1;
-        } else if (k == B_EDIT || k == B_HOME) {
-            ui.ctx = k == B_EDIT ? CTX_EDIT : CTX_HOME;
+        } else if (k == B_EDIT || k == B_HOME || k == B_SEQ) {   /* SEQ: the track's STEPS (as PULSE's SEQ) */
+            ui.ctx = k == B_HOME ? CTX_HOME : CTX_EDIT;
+            if (k == B_SEQ)
+                ui.page[CTX_EDIT] = EP_STEPS;
             ui.knob_last = -1;
             ui.redraw = 1;
             if (ann_on())
@@ -2466,7 +2469,7 @@ static void idm_input(void)
             lk = keys | 1u << WK[set.pat];   /* HOME held, SONG: the pattern playing (as PULSE) */
         }
         plat_leds(btn | (set.sh_on ? 1u << B_FX : 0u) | (rec_on && (!playing || (plat_ms() / 250u) & 1u) ? 1u << B_REC : 0u) | (playing ? 1u << B_PLAY : 0u) | (set_dirty ? 1u << B_SAVE : 0u)
-                      | (ui.ctx == CTX_EDIT ? 1u << B_EDIT : ui.ctx == CTX_GLO ? 1u << B_GLO : 1u << B_HOME),
+                      | (ui.ctx == CTX_EDIT ? (ui.page[CTX_EDIT] == EP_STEPS ? 1u << B_SEQ : 1u << B_EDIT) : ui.ctx == CTX_GLO ? 1u << B_GLO : 1u << B_HOME),
                   lk);
     }
 }
