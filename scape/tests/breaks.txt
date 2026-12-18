@@ -1,11 +1,11 @@
-# SCAPE NOTE (EDIT 9: PITCH SWOOP SPRAY WIDTH, each note's own) and BREAKS (HOME 6: GAPS LENGTH KEEP FREEZE); the
+# SCAPE NOTE (EDIT 10: PITCH SWOOP SPRAY WIDTH, each note's own) and BREAKS (HOME 6: GAPS LENGTH KEEP FREEZE); the
 # demo SPLINTER sets them all.
 wait 2400
 tap EDIT
-spin SELECT 8
+spin SELECT 9
 wait 30
 expect ctx 1
-expect page 8
+expect page 9
 expect pamt 0
 spin K1 1
 spin K1 1

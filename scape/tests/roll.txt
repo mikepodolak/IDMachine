@@ -1,0 +1,73 @@
+# SCAPE ROLL (EDIT 2; SEQ again from STEPS): the track's steps as a piano roll. K: STEP NOTE LENGTH VEL; a white
+# key writes as on STEPS; SEL: a rest gets a note (at the pen), a note goes; SEL held + K1: the note moved along,
+# + K2: the whole track up or down the scale, + K3: its colour.
+wait 2400
+tap GLO
+spin K1 -1
+key w0 down 100
+wait 30
+key w0 up
+wait 30
+key w0 down 100
+wait 30
+key w0 up
+wait 30
+expect scene 0
+tap GLO
+spin ALGO 2
+expect sel 5
+tap SEQ
+expect ctx 1
+expect page 0
+key w0 down 100
+wait 30
+key w0 up
+key w2 down 100
+wait 30
+key w2 up
+key w4 down 100
+wait 30
+key w4 up
+wait 30
+expect cur 3
+tap SEQ
+wait 30
+expect page 1
+spin K1 -3
+expect cur 0
+spin K2 1
+spin K2 1
+spin K2 1
+expect deg 3
+spin K3 1
+spin K3 1
+spin K3 1
+expect gate0 4
+# SEL + K1: the note moved along (swapped with step 2's)
+press SEL
+spin K1 1
+release SEL
+wait 30
+expect cur 1
+expect deg 3
+expect st0 2
+# a rest: SEL puts a note in at the pen
+spin K1 4
+expect cur 5
+expect on 0
+tap SEL
+wait 30
+expect on 1
+# SEL + K2: the whole track up the scale
+press SEL
+spin K2 1
+release SEL
+wait 30
+expect st0 3
+tap PLAY
+wait 1500
+shot roll.png
+tap PLAY
+# SEQ again: STEPS
+tap SEQ
+expect page 0
