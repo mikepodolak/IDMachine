@@ -30,9 +30,9 @@ shot chordkey.png
 key w0 up
 wait 40
 expect held 0
-# HOME 2: the key
-spin SELECT 1
-expect page 1
+# HOME 3: the key
+spin SELECT 2
+expect page 2
 key w3 down 100
 wait 60
 shot key.png
@@ -41,9 +41,9 @@ spin K2 1
 expect scale 4
 spin K2 -1
 expect scale 3
-# HOME 3: the brain (its own test: brain.txt); HOME 4: the mixer: white keys mute
-spin SELECT 2
-expect page 3
+# HOME 4: the brain (its own test: brain.txt); HOME 2: the mixer: white keys mute
+spin SELECT -1
+expect page 1
 key w0 down 100
 wait 30
 key w0 up
