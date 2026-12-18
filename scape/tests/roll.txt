@@ -1,6 +1,8 @@
-# SCAPE ROLL (SEQ 2; SEQ again from STEPS): the track's steps as a piano roll. K: STEP NOTE LENGTH VEL; a white
-# key writes as on STEPS; SEL: a rest gets a note (at the pen), a note goes; SEL held + K1: the note moved along,
-# + K2: the whole track up or down the scale, + K3: its colour.
+# SCAPE ROLL (SEQ 1): the track's steps as a piano roll, notes as notes. A white key puts that note into the step at
+# the cursor (again: out); SEL + a key, its whole chord (the track's kind); SEL alone, the note at the cursor in or
+# out. K: STEP NOTE HOLD VEL (NOTE: the cursor's pitch, a note there going with it). SEL held + K1: the step moved
+# along, + K2: its notes up or down the scale together, + K3: the chord kind (a chord restamped). KEY's LOCK: notes
+# kept to the scale, or free.
 wait 2400
 tap GLO
 spin K1 -1
@@ -14,11 +16,13 @@ key w0 up
 wait 30
 expect scene 0
 tap GLO
-spin ALGO 2
-expect sel 5
+expect sel 3
 tap SEQ
 expect ctx 1
 expect page 0
+expect cur 0
+expect on 0
+# a chord by hand: I, III, V; III out, then in at the cursor with SEL
 key w0 down 100
 wait 30
 key w0 up
@@ -29,47 +33,64 @@ key w4 down 100
 wait 30
 key w4 up
 wait 30
-expect cur 3
-tap SEQ
+expect on 1
+expect notes 3
+expect deg 0
+key w2 down 100
 wait 30
-expect page 1
-spin K1 -3
-expect cur 0
-spin K2 1
-spin K2 1
-spin K2 1
-expect deg 3
+key w2 up
+wait 30
+expect notes 2
+tap SEL
+wait 30
+expect notes 3
+# SEL + a key: a whole chord (TRIAD), then SEL + K3: its kind (7TH: four notes)
+spin K1 1
+expect cur 1
+expect on 0
+press SEL
+key w4 down 100
+wait 30
+key w4 up
+release SEL
+wait 30
+expect on 1
+expect notes 3
+expect deg 4
+press SEL
+spin K3 1
+release SEL
+wait 30
+expect brush 2
+expect notes 4
+expect deg 4
 spin K3 1
 spin K3 1
 spin K3 1
-expect gate0 4
-# SEL + K1: the note moved along (swapped with step 2's)
+expect gate 4
+# SEL + K1: the step moved along; SEL + K2: its notes up the scale
 press SEL
 spin K1 1
 release SEL
 wait 30
-expect cur 1
-expect deg 3
-expect st0 2
-# a rest: SEL puts a note in at the pen
-spin K1 4
-expect cur 5
-expect on 0
-tap SEL
-wait 30
-expect on 1
-# SEL + K2: the whole track up the scale
+expect cur 2
+expect deg 4
+expect st1 -1
 press SEL
 spin K2 1
 release SEL
 wait 30
-expect st0 3
+expect deg 5
 tap PLAY
 wait 1500
 shot roll.png
 tap PLAY
-# SEQ again: its next page (STEP+); SELECT back: STEPS
-tap SEQ
+# LOCK off (KEY): free
+tap HOME
+spin SELECT 2
 expect page 2
-spin SELECT -2
+expect lock 1
+spin K4 -1
+expect lock 0
+tap SEQ
 expect page 0

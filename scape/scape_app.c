@@ -1,62 +1,33 @@
 /* SPDX-License-Identifier: MIT
  * Copyright (c) 2026 Mike Podolak */
-/* IDMachine SCAPE (0.5): the melodic half of the pair. Part of fm1-base's unity build, after the platform: gfx.c
- * (cv_*), announce.c (ann_*) and lib/touch are in scope. Shared with PULSE from core/: the drawing kit (ui.c), the
- * DSP pieces (dsp.h), the LFOs (idm_lfo.c), the FX bus (idm_fx.c) and the MIDI clock follower (idm_clock.c).
+/* IDMachine SCAPE: the melodic half of the pair. Part of fm1-base's unity build, after the platform: gfx.c (cv_*),
+ * announce.c (ann_*) and lib/touch are in scope. Shared with PULSE from core/: the drawing kit (ui.c), the DSP pieces
+ * (dsp.h), the LFOs (idm_lfo.c), the FX bus (idm_fx.c) and the MIDI clock follower (idm_clock.c).
  *
- * Eight tracks, each a fixed role, stacked as strata (T1 at the bottom):
- *   T1 BASS  T2 DRONE  T3 GHOST  T4 CHORD  T5 ARP  T6 LEAD  T7 TEXTR  T8 PAD
- * Everything is in a key and a scale. A step holds a scale degree, not a note: the poly tracks (DRONE, CHORD, ARP,
- * PAD) play the degree's chord in the step's COLOUR (up to four notes, fourths and clusters among them), voiced by
- * VOICING (CLOSE moves each note the least it can from the last chord). ARP plays its chord out a 16th a note.
- * GHOST echoes LEAD a third higher, three 16ths late (and plays its own steps too).
- * A step also has RATCHET (1..4 hits inside it), CHANCE, SLIDE (the mono tracks glide into it without a new attack)
- * and LATE (pushed behind the grid, in eighths of a 16th).
- * Every track: an engine (FM: two operators, feedback to noise; VA: a saw/pulse pair or a saw and a sub through a
- * driven four-pole low-pass, the 101 and the Polysix in mind), its own step rate (1/16 .. 1/1) and pattern length
- * (1..16 steps), so the layers drift against each other; an LFO (to the filter, the timbre, the pitch, or NOTES: new
- * scale degrees); MUTATE (the steps wander from what's written and find their way back); CRUSH (sample-rate and bit
- * reduction); a send into the shared delay and reverb.
+ * Eight tracks, stacked as strata (T1 at the bottom); any sound on any track, its label its sound's family:
+ *   BASS DRONE AIR CHORD PLUCK LEAD TEXTR PAD. PLAYS: MONO (a step's lowest note), POLY (all its notes), ARP (them,
+ *   a 16th a note) or ECHO (another track's, a third up, late).
+ * Notes are notes: a step holds up to four, each a semitone above the key's root; a chord is notes stacked. The guard
+ * rails: KEY's LOCK keeps the roll to the scale; the keys play the scale's chords (HiChord-style, voiced near the
+ * last); SEL + a key stamps a chord of the track's kind (TRIAD 7TH 9TH SUS2 SUS4 ADD9 OPEN QUART CLUSTR FIFTHS);
+ * the brain (one chord every track follows: MOVE with it, FIT to it).
+ * A step also has HOLD (its length), VEL, RATCHET (1..4 hits), CHANCE, SLIDE and LATE.
  *
- * The encoders mean the same everywhere:  SELECT the page   ALGO the track   PRESET the scene (HOME)   K1..K4 the page
- *   HOME  1 STRATA   K: KEY SCALE TEMPO FILTER     white keys play the track's chords, I..VII and up an octave
- *         2 KEY      K: KEY SCALE TEMPO FILTER     (the same; the scale and its chords shown)
- *         3 BRAIN    K: LEADS FOLLOWS CHORD ALL    the chord every track follows: the keys', or a track's steps
- *         4 MIXER    K: four tracks' levels        white keys mute T1..T8
- *         5 FX       K: DELAY FEEDBK SHATTER FILTER
- *         9 SONG     the 16 patterns and the chain (as PULSE); K: CURSOR PATTERN REPEATS LENGTH; a key writes
- *                    that pattern into the chain (SEL held: inserts it); SEL + K4: a copy of the entry in (right),
- *                    the entry out (left); SEL + K3: the entry's CHORD for the brain; SEL turns song mode on (PLAY
- *                    runs the chain, from the cursor while this page shows)
- *         6 BREAKS   K: GAPS LENGTH KEEP FREEZE   now and then a bar ends in silence (an 8th .. the bar; the echoes,
- *                    the bass or one track left); FREEZE: SHATTER now and then holds a grain, a quarter to a bar
- *   EDIT  9 NOTE     K: PITCH SWOOP SPRAY WIDTH   each note swooping home from above or below; SPRAY: its brightness,
- *                    colour and length its own; WIDTH: somewhere else in the stereo
- *         7 CHANCE   K: DEPTH WHAT WHO DRIFT   a white key rolls the track's (its group's, all) SOUND, NOTES or STEPS
- *                    (or all three); SEL takes the last roll back; DRIFT: sounds wander a little each bar
- *         8 ARRANGE  K: SHAPE LENGTH HARMONY PATTERNS   the arrangement from one energy curve (BUILD ARC WAVES DRIFT)
- *                    over 8..64 bars: the tracks come in as it rises (the sparsest first) and go as it falls; a
- *                    progression for the brain that develops; patterns that change; SEL a new plan; SEL + a key: it
- *                    printed into the song (its patterns from that key on)
- *   EDIT 10 GEN      K: LOCK LENGTH DEST RANGE  a Turing machine on the track's STEPS, ORDER, NOTES or VEL (ARP opens
- *                    it); or MOTIF (its phrase developed; LENGTH: RETURN, the theme back every so many times) or CELLS
- *                    (the tracks on CELLS a life-like grid; LENGTH: RESTART, RANGE: RULE); SEL a new seed; SEL + a
- *                    pattern key: what it played printed there, GEN off
- *   ARP: EDIT's GEN (as PULSE's ARP)
- *   EDIT  2 ROLL     K: STEP NOTE LENGTH VEL   the steps as a piano roll (SEQ again from STEPS); SEL: a note in at the
- *                    pen, or out; SEL held + K1 the note moved along, + K2 the track up or down the scale, + K3 colour
- *   (0.12: the buttons as PULSE's: HOME the song; SEQ the track's notes and loop (STEPS ROLL STEP+ LOOP GEN); EDIT
- *    its sound (OSC EDGE VOICE); ENV (AMP PITCH); LFO (LFO SPRAY); FX (FX BREAKS; there, FX toggles SHATTER, held
- *    anywhere it's SHATTER while held); GLO (DEMOS CPU); a context's button again: its next page; ARP: GEN), the selected track's steps (as PULSE's SEQ)
- *   HOME held + a white key: that pattern (A1 .. D4) next, at the bar's end; with SEL held too: the pattern copied there
- *   EDIT  1 STEPS    K: STEP COLOUR VOICING LENGTH white keys write the degree and move on, the top key a rest,
- *                                                  SEL clears the step
- *         2 STEP+    K: RATCHET CHANCE SLIDE LATE
- *         3 SOUND    K: (FM) RATIO INDEX ATTACK RELEASE    (VA) WAVE ENVMOD ATTACK RELEASE
- *         4 SHAPE    K: (FM) FEEDBK DECAY SUSTAIN FILTER   (VA) RESO DECAY SUSTAIN CUTOFF
- *         5 MOTION   K: the LFO's SHAPE RATE DEPTH TARGET
- *         6 VOICE    K: ENGINE GLIDE CRUSH MUTATE
- *         7 TRACK    K: LENGTH RATE OCTAVE SPACE
+ * The buttons, as PULSE's; SELECT turns a context's pages, its button again its next (HOME again: STRATA):
+ *   HOME   STRATA (K: KEY SCALE TEMPO FILTER; white keys play the chords), MIXER (white keys mute, black SHATTER's
+ *          tracks), KEY (K4 LOCK), BRAIN (LEADS FOLLOWS CHORD ALL), CHANCE (DEPTH WHAT WHO DRIFT: a key rolls),
+ *          ARRANGE (SHAPE LENGTH HARMONY PATTERNS: an energy curve), SONG (16 patterns, a chain of 32, as PULSE)
+ *   SEQ    the selected track: ROLL (STEP NOTE HOLD VEL: the piano roll), STEP+ (RATCHET CHANCE SLIDE LATE),
+ *          LOOP (STEPS RATE OCTAVE PLAYS), GEN (LOCK LENGTH DEST RANGE: TURING, MOTIF, CELLS; ARP opens it)
+ *   EDIT   its sound: OSC (ratio/wave/table, index/envmod/position, feedback/reso, filter), EDGE (warp, drive),
+ *          VOICE (ENGINE GLIDE CRUSH MUTATE)
+ *   ENV    AMP (ATTACK DECAY SUSTAIN RELEASE), PITCH (each note swooping home: PITCH SWOOP)
+ *   LFO    LFO (SHAPE RATE DEPTH TARGET), SPRAY (each note its own: SPRAY WIDTH)
+ *   FX     FX (DELAY FEEDBK SHATTER FILTER), BREAKS (GAPS LENGTH KEEP FREEZE); there FX toggles SHATTER, held
+ *          anywhere it's SHATTER while held
+ *   GLO    DEMOS (INIT COLD BROKEN FRACTURE SPLINTER), CPU
+ *   HOME held + a white key: that pattern (A1 .. D4) next, at the bar's end; SEL held too: the playing one copied there
+ *   REC: overdub while playing, step entry while stopped; SEL + OCT-/OCT+: undo, redo; OCT-/OCT+: the keys' octave
  *   PLAY the clock (and MIDI clock in: another unit's START, STOP and tempo lead), SAVE keeps everything. */
 #include <stddef.h>
 #ifdef PLAT_HOST
@@ -72,7 +43,7 @@
 #include "voice.h"
 
 #define IDM_ROLE "SCAPE"
-#define IDM_VERSION "0.12.1 BUTTONS"
+#define IDM_VERSION "0.13.0 NOTES"
 #define NTRACK 8
 #define NSTEP 16
 
@@ -145,8 +116,6 @@ static const int8_t COLOUR[NCOLOUR][4] = {
 };
 static const char *const COLOUR_NAME[NCOLOUR] = {"NOTE", "TRIAD", "7TH", "9TH", "SUS2", "SUS4", "ADD9", "OPEN",
                                                  "QUART", "CLUSTR", "FIFTHS"};
-#define NVOICING 3
-static const char *const VOICING_NAME[NVOICING] = {"CLOSE", "DROP", "SPREAD"};
 
 #define NRATE 5
 static const uint8_t RATE16[NRATE] = {1, 2, 4, 8, 16};    /* 16ths a step */
@@ -170,10 +139,11 @@ static const char *const SND_NAME[NENGINE][NSND] = {
     {"TABLE", "POS", "ATTACK", "RELEASE", "RESO", "DECAY", "SUSTAIN", "CUTOFF"},
 };
 typedef struct {
-    uint8_t on, deg, colour, voicing;    /* deg 0..13 (two octaves of the scale) */
+    uint8_t on, n;                       /* n: its notes, 1..4 (kept while it's off: a rest remembers) */
+    int8_t note[4];                      /* each a note: semitones above the key's root, at the track's octave; low to
+                                          * high, none twice (notes are notes: a chord is notes stacked) */
     uint8_t gate, vel, rat, chance;      /* gate in steps; rat: hits in the step, 1..4; chance: 0..100 % */
     uint8_t slide, late;                 /* late: eighths of a 16th behind the grid, 0..7 */
-    int8_t oct;                          /* octaves from the track's, -3..3 (the keys' OCT when it was written) */
     uint8_t rsv;
 } step_t;
 #define NPAT 16                          /* patterns A1 .. D4 (as PULSE) */
@@ -197,11 +167,12 @@ typedef struct {
     uint8_t bpm, key, scale, cutoff, sel, scene, dly, dfb;   /* dly: the delay's time, in 16ths (1..4); dfb its feedback */
     uint8_t shatter, sh_on, lead, pat;  /* SHATTER: how much; on (the FX button: a tap toggles, a hold is momentary);
                                           * lead: what the brain follows (LD_*); pat: the pattern playing */
-    uint8_t song_len, song_on, rsv[2];   /* SONG: the chain's length; on: PLAY runs the chain */
+    uint8_t song_len, song_on, lock, rsv;   /* SONG: the chain's length; on: PLAY runs the chain; lock: notes kept to
+                                          * the scale (KEY's LOCK: on to start) */
     uint8_t chain_pat[NCHAIN], chain_rep[NCHAIN], chain_chord[NCHAIN];   /* each entry: its pattern, its bars
                                           * (1..16), its chord for the brain (0: leave it; 1..7: i..vii) */
 } settings_t;
-#define SET_MAGIC 0x5343410Bu            /* "SCA" 11 */
+#define SET_MAGIC 0x5343410Cu            /* "SCA" 12: notes are notes */
 static settings_t set;
 static uint8_t set_dirty;
 /* THE BRAIN: one chord the tracks follow. LEADS: the keys you play (each a chord, held till the next), or a track's
@@ -229,9 +200,16 @@ static int trk_echo_of(uint32_t t) { return set.trk[t].plays >= PL_ECHO ? (int)s
 
 static int step_ok(const step_t *s)
 {
-    return !(s->deg > 13u || s->colour >= NCOLOUR || s->voicing >= NVOICING || s->gate < 1u || s->gate > NSTEP
-             || s->rat < 1u || s->rat > 4u || s->chance > 100u || s->slide > 1u || s->late > 7u || s->oct < -3
-             || s->oct > 3);
+    uint32_t i;
+    if (!s->n && !s->on && s->gate >= 1u && s->rat >= 1u)   /* (a step never written: no notes yet) */
+        return s->gate <= NSTEP && s->rat <= 4u && s->chance <= 100u && s->slide <= 1u && s->late <= 7u;
+    if (s->n < 1u || s->n > 4u || s->on > 1u || s->gate < 1u || s->gate > NSTEP || s->rat < 1u || s->rat > 4u
+        || s->chance > 100u || s->slide > 1u || s->late > 7u)
+        return 0;
+    for (i = 0; i < s->n; i++)
+        if (s->note[i] < -48 || s->note[i] > 60 || (i && s->note[i] <= s->note[i - 1u]))
+            return 0;
+    return 1;
 }
 
 /* PATTERNS: sixteen, A1 .. D4 as PULSE's, each every track's steps, length and rate (the sounds, the mix and the
@@ -306,7 +284,7 @@ static int idm_settings_ok(void)
             if (!step_ok(&k->st[i]))
                 return 0;
     }
-    if (set.pat >= NPAT || set.song_len > NCHAIN || set.song_on > 1u)
+    if (set.pat >= NPAT || set.song_len > NCHAIN || set.song_on > 1u || set.lock > 1u)
         return 0;
     for (i = 0; i < NCHAIN; i++)
         if (set.chain_pat[i] >= NPAT || set.chain_rep[i] < 1u || set.chain_rep[i] > 16u || set.chain_chord[i] > 7u)
@@ -314,12 +292,6 @@ static int idm_settings_ok(void)
     return 1;
 }
 
-/* a scale degree (any, from the key's root an octave above base) as a MIDI note */
-static int32_t deg_note(int32_t deg, int32_t base)
-{
-    int32_t o = deg >= 0 ? deg / 7 : -((6 - deg) / 7), d = deg - 7 * o;
-    return base + (int32_t)set.key + 12 * o + (int32_t)SCALE[set.scale][d];
-}
 static int lane_ok(const lane_t *l)
 {
     uint32_t i;
@@ -332,80 +304,200 @@ static int lane_ok(const lane_t *l)
 }
 static int32_t trk_base(uint32_t t) { return 12 * ((int32_t)set.trk[t].oct + 1); }
 
-/* the brain's chord tone nearest a degree (a tie: the one below) */
-static int32_t brain_fit(int32_t deg)
-{
-    const int8_t *sh = COLOUR[br_col];
-    int32_t best = deg, bd = 99, i, k;
-    for (i = 0; i < 4 && sh[i] != 99; i++)
-        for (k = -2; k <= 3; k++) {
-            int32_t c = br_deg + sh[i] + 7 * k, d = c > deg ? c - deg : deg - c;
-            if (d < bd || (d == bd && c < best))
-                bd = d, best = c;
-        }
-    return best;
-}
 
-/* what the brain does to a follower's degree (and, a chord track that FITs, its colour): the notes played and drawn */
-static int32_t brain_apply(uint32_t t, int32_t deg, uint8_t *colour)
+
+/* ---- notes: each a semitone above the key's root (at the track's octave); the scale's degrees reach them ---- */
+static int32_t abs32(int32_t a) { return a < 0 ? -a : a; }
+static int32_t idiv(int32_t a, int32_t b) { return a >= 0 ? a / b : -((b - 1 - a) / b); }
+static int32_t deg_semi(int32_t p)       /* a degree (0: the root; 7: its octave) to its semitone */
 {
-    const track_t *k = &set.trk[t];
-    if (!set.lead || br_deg < 0 || !k->follow || set.lead == LD_TRACK + t)
-        return deg;
-    if (k->follow & FL_MOVE)
-        deg += br_deg;
-    if (k->follow & FL_FIT) {
-        if (trk_poly(t)) {               /* a chord: the brain's, its root nearest where the step's was */
-            int32_t o = deg - br_deg;
-            o = o >= 0 ? (o + 3) / 7 : -((3 - o) / 7);
-            deg = br_deg + 7 * o;
-            *colour = br_col;
-        } else
-            deg = brain_fit(deg);
+    int32_t o = idiv(p, 7);
+    return 12 * o + (int32_t)SCALE[set.scale][p - 7 * o];
+}
+static int32_t semi_deg(int32_t sm, int32_t *rem)   /* a semitone to its degree (the one at or below it) and what's left */
+{
+    int32_t o = idiv(sm, 12), r = sm - 12 * o, i = 6;
+    while (i > 0 && (int32_t)SCALE[set.scale][i] > r)
+        i--;
+    if (rem)
+        *rem = r - (int32_t)SCALE[set.scale][i];
+    return 7 * o + i;
+}
+static int32_t semi_shift(int32_t sm, int32_t d)   /* a note moved d degrees along the scale (off it: as far off) */
+{
+    int32_t rem, p = semi_deg(sm, &rem);
+    return deg_semi(p + d) + rem;
+}
+static int semi_in(int32_t sm)
+{
+    int32_t rem;
+    semi_deg(sm, &rem);
+    return !rem;
+}
+static int32_t semi_snap(int32_t sm)     /* the scale's nearest (a tie: below) */
+{
+    int32_t rem, p = semi_deg(sm, &rem), lo = deg_semi(p), hi = deg_semi(p + 1);
+    return !rem ? sm : sm - lo <= hi - sm ? lo : hi;
+}
+static void step_tidy(step_t *s)         /* low to high, none twice, four at most */
+{
+    uint32_t i, j, n = 0;
+    int8_t v[4];
+    for (i = 0; i < s->n && i < 4u; i++) {
+        int8_t x = (int8_t)clamp(s->note[i], -48, 60);
+        for (j = n; j > 0 && v[j - 1u] > x; j--)
+            v[j] = v[j - 1u];
+        v[j] = x;
+        n++;
     }
-    return deg;
+    s->n = 0;
+    for (i = 0; i < n; i++)
+        if (!s->n || v[i] != s->note[s->n - 1u])
+            s->note[s->n++] = v[i];
+    if (!s->n)
+        s->note[0] = 0, s->n = 1;
+}
+static int step_toggle(step_t *s, int32_t sm)   /* a note in the step, or out (the last one stays: a rest instead);
+                                          * 1: it went in */
+{
+    uint32_t i;
+    for (i = 0; i < s->n; i++)
+        if (s->note[i] == sm) {
+            if (s->n == 1u) {
+                s->on = 0;
+                return 0;
+            }
+            for (; i + 1u < s->n; i++)
+                s->note[i] = s->note[i + 1u];
+            s->n--;
+            return 0;
+        }
+    if (!s->on)                          /* (a rest: this note alone) */
+        s->n = 0;
+    s->on = 1;
+    if (s->n < 4u)
+        s->note[s->n++] = (int8_t)sm;
+    else
+        s->note[3] = (int8_t)sm;
+    step_tidy(s);
+    return 1;
 }
 
-/* a step's chord, voiced: up to four notes. CLOSE: each note the octave nearest to where the track's last chord sat
- * (the voices move the least they can); DROP: the second from the top down an octave; SPREAD: the root down an
- * octave, the rest above. deg: the degree to play (the step's, moved by MUTATE or the LFO) */
-static float trk_centre[NTRACK];
-static uint32_t chord_notes(uint32_t t, const step_t *s, int32_t deg, int32_t *out)
+/* a chord stamped into a step: degree deg's chord of the colour, in the scale; a chord track all of it, voiced near
+ * where its last chord sat (the voices moving the least they can); a single-note track its root */
+static float trk_centre[NTRACK];         /* (a track's last chord: where the next is voiced near) */
+static void step_stamp(uint32_t t, step_t *s, int32_t deg, uint32_t colour, int poly)
 {
-    int32_t base = trk_base(t), n = 0, i, j;
-    const int8_t *sh = COLOUR[trk_poly(t) ? s->colour : 0];
-    float c = trk_centre[t] > 0.0f ? trk_centre[t] : (float)(base + 7), sum = 0.0f;
-    for (i = 0; i < 4 && sh[i] != 99; i++) {
-        int32_t note = deg_note(deg + sh[i], base);
-        if (trk_poly(t) && s->voicing != 2u) {   /* (CLOSE, DROP) to the octave nearest the centre */
+    const int8_t *sh = COLOUR[poly ? colour : 0];
+    float c = trk_centre[t] != 0.0f ? trk_centre[t] : 7.0f - (float)set.key, sum = 0.0f;
+    uint32_t i;
+    s->n = 0;
+    for (i = 0; i < 4u && sh[i] != 99; i++) {
+        int32_t note = deg_semi(deg + sh[i]);
+        if (poly) {                      /* (each to the octave nearest the centre) */
             while ((float)note - c > 6.0f)
                 note -= 12;
             while (c - (float)note > 6.0f)
                 note += 12;
         }
-        out[n++] = note;
+        s->note[s->n++] = (int8_t)clamp(note, -48, 60);
     }
-    for (i = 1; i < n; i++)              /* low to high, no note twice */
-        for (j = i; j > 0 && out[j] < out[j - 1]; j--) {
-            int32_t x = out[j];
-            out[j] = out[j - 1];
-            out[j - 1] = x;
-        }
-    for (i = 1; i < n; i++)
-        if (out[i] <= out[i - 1])
-            out[i] += 12;
-    if (trk_poly(t) && s->voicing == 1u && n >= 3)
-        out[n - 2] -= 12;
-    if (trk_poly(t) && s->voicing == 2u && n >= 2)
-        out[0] -= 12;
-    for (i = 0; i < n; i++)
-        sum += (float)out[i];
-    if (trk_poly(t) && n) {             /* the centre follows, held near the track's own register */
-        float home = (float)(base + 7);
-        c += (sum / (float)n - c) * 0.6f;
+    step_tidy(s);
+    for (i = 1; i < s->n; i++)           /* (stacked: none folded under the one below) */
+        if (s->note[i] <= s->note[i - 1u])
+            s->note[i] = (int8_t)(s->note[i] + 12);
+    for (i = 0; i < s->n; i++)
+        sum += (float)s->note[i];
+    if (poly) {                          /* the centre follows, held near the track's own register */
+        float home = 7.0f - (float)set.key;
+        c += (sum / (float)s->n - c) * 0.6f;
         trk_centre[t] = fm_clampf(c, home - 5.0f, home + 5.0f);
     }
-    return (uint32_t)n;
+    s->on = 1;
+}
+static uint32_t step_colour(const step_t *s, int32_t *root)   /* the chord a step's notes make, and its root (a
+                                          * degree): each note tried as the root, the kind whose tones they all are */
+{
+    int32_t d[4], c, i, j, r, n = (int32_t)s->n;
+    for (i = 0; i < n; i++)
+        d[i] = semi_deg(s->note[i], 0);
+    if (root)
+        *root = d[0];
+    if (n < 2)
+        return 1u;
+    for (c = 1; c < NCOLOUR; c++)        /* (the plainest kinds first) */
+        for (r = 0; r < n; r++) {
+            int ok = 1;
+            for (i = 0; i < n && ok; i++) {
+                int in = 0, x = ((d[i] - d[r]) % 7 + 7) % 7;
+                for (j = 0; j < 4 && COLOUR[c][j] != 99; j++)
+                    in |= COLOUR[c][j] % 7 == x;
+                ok = in;
+            }
+            if (ok) {
+                if (root)
+                    *root = d[r];
+                return (uint32_t)c;
+            }
+        }
+    return 1u;
+}
+
+/* the notes a step plays (semitones from the key's root): moved dsh degrees along the scale (MUTATE, the LFO, GEN),
+ * turned upside down about inv (MOTIF; NOINV: not), then as the brain has it: MOVEd with its chord (the nearer way),
+ * FIT to its tones. A single-note track: the lowest alone. Returns how many */
+#define NOINV (-1000)
+static void step_xform(step_t *s, int32_t dsh, int32_t inv)   /* a step's notes moved dsh degrees (turned about inv) */
+{
+    uint32_t i;
+    for (i = 0; i < s->n; i++) {
+        int32_t v = s->note[i];
+        if (inv != NOINV)
+            v = 2 * inv - v;
+        s->note[i] = (int8_t)clamp(semi_shift(v, dsh), -48, 60);
+    }
+    step_tidy(s);
+}
+static int32_t brain_tone(int32_t sm)    /* the brain's chord's nearest tone */
+{
+    const int8_t *sh = COLOUR[br_col];
+    int32_t best = sm, bd = 99, k, j;
+    for (j = 0; j < 4 && sh[j] != 99; j++)
+        for (k = -2; k <= 3; k++) {
+            int32_t c = deg_semi(br_deg + sh[j] + 7 * k), d = c > sm ? c - sm : sm - c;
+            if (d < bd || (d == bd && c < best))
+                bd = d, best = c;
+        }
+    return best;
+}
+static uint32_t step_play(uint32_t t, const step_t *s, int32_t dsh, int32_t inv, int32_t *out)
+{
+    const track_t *k = &set.trk[t];
+    uint32_t i, j, n = trk_poly(t) ? s->n : 1u;
+    int follow = set.lead && br_deg >= 0 && k->follow && set.lead != LD_TRACK + t;
+    int32_t mv = 0;
+    if (follow && (k->follow & FL_MOVE)) {   /* MOVE: the whole of it by the chord's degree, up or down, the nearer */
+        int32_t up = semi_shift(s->note[0], br_deg) - s->note[0], dn = semi_shift(s->note[0], br_deg - 7) - s->note[0];
+        mv = up <= -dn ? br_deg : br_deg - 7;
+    }
+    for (i = 0; i < n; i++) {
+        int32_t v = s->note[i];
+        if (inv != NOINV)
+            v = 2 * inv - v;
+        v = semi_shift(v, dsh + mv);
+        if (follow && (k->follow & FL_FIT))
+            v = brain_tone(v);
+        out[i] = clamp(v, -48, 72);
+    }
+    for (i = 1; i < n; i++)              /* low to high, none twice */
+        for (j = i; j > 0 && out[j] < out[j - 1u]; j--) {
+            int32_t x = out[j];
+            out[j] = out[j - 1u], out[j - 1u] = x;
+        }
+    for (i = 1, j = 1; i < n; i++)
+        if (out[i] != out[j - 1u])
+            out[j++] = out[i];
+    return n ? j : 0u;
 }
 
 /* --------------------------------------------------------------- the scenes --- */
@@ -452,7 +544,10 @@ static void trk_edge(uint32_t t, uint32_t wtype, uint32_t wamt, uint32_t wmove, 
 static step_t *st_set(uint32_t t, uint32_t i, uint32_t deg, uint32_t colour, uint32_t gate)
 {
     step_t *s = &set.trk[t].st[i];
-    s->on = 1, s->deg = (uint8_t)deg, s->colour = (uint8_t)colour, s->gate = (uint8_t)gate;
+    step_stamp(t, s, (int32_t)deg, colour, trk_poly(t));   /* (the scene's chords stamped, voiced as they go) */
+    s->gate = (uint8_t)gate;
+    if (trk_poly(t) && colour)
+        set.trk[t].brush = (uint8_t)colour;
     return s;
 }
 #define ST(t, i, d, c, g) st_set(t, i, d, c, g)
@@ -475,6 +570,7 @@ static void scene_clear(void)
     set.dly = 3;
     set.dfb = 48;
     set.lead = LD_KEYS;
+    set.lock = 1;
     br_deg = -1;
     for (t = 0; t < NCHAIN; t++)
         set.chain_rep[t] = 1;
@@ -920,8 +1016,8 @@ static void idm_scene(uint32_t n)
         uint32_t i;
         set.trk[t].brush = trk_poly(t) ? C_TRIAD : C_NOTE;
         for (i = 0; i < NSTEP; i++)
-            if (set.trk[t].st[i].on) {
-                set.trk[t].brush = set.trk[t].st[i].colour;
+            if (set.trk[t].st[i].on && set.trk[t].st[i].n > 1u) {
+                set.trk[t].brush = (uint8_t)step_colour(&set.trk[t].st[i], 0);
                 break;
             }
     }
@@ -1018,6 +1114,7 @@ static uint16_t gen_reg[NTRACK];
 static uint8_t gen_v[NTRACK][NSTEP];     /* GEN's value at each step, as it last passed */
 static volatile uint16_t gen_play[NTRACK];   /* GEN on STEPS: the steps it played, last time round */
 static volatile int8_t gen_doff[NTRACK]; /* GEN on NOTES: this step's degrees */
+static volatile int16_t gen_inv[NTRACK]; /* MOTIF: this step upside down about it (NOINV: not) */
 static volatile float gen_vel[NTRACK];   /* GEN on VEL: this step's */
 static int8_t drift_off[NTRACK][NSND];   /* DRIFT: where each sound value has wandered */
 
@@ -1217,11 +1314,12 @@ static void cells_step(void)             /* audio interrupt, a bar: a generation
 }
 
 /* MOTIF, CELLS: the step that plays at pos (src), its degrees moved (doff), its loudness (vm); 0: none */
-static int gen_map(uint32_t t, uint32_t pos, uint32_t *src, int32_t *doff, float *vm)
+static int gen_map(uint32_t t, uint32_t pos, uint32_t *src, int32_t *doff, int32_t *inv, float *vm)
 {
     const track_t *k = &set.trk[t];
     uint32_t len = k->len, i;
     *doff = 0;
+    *inv = NOINV;
     *vm = 1.0f;
     if (gc.g[t].dest == GD_CELLS) {
         if (!cells[t])
@@ -1246,10 +1344,10 @@ static int gen_map(uint32_t t, uint32_t pos, uint32_t *src, int32_t *doff, float
     } else {
         const motif_t *m = &mo[t];
         uint32_t half = (len + 1u) / 2u, sp = pos, span = m->frag ? half : len;
-        int32_t d0 = 0, base, a, b;
-        for (i = 0; i < len; i++)        /* (the theme's first note: inversions turn on it) */
+        int32_t a, b;
+        for (i = 0; i < len && m->inv; i++)   /* (the theme's first note: inversions turn on it) */
             if (k->st[i].on) {
-                d0 = (int32_t)k->st[i].deg + 7 * k->st[i].oct;
+                *inv = k->st[i].note[0];
                 break;
             }
         if (m->frag)
@@ -1257,27 +1355,24 @@ static int gen_map(uint32_t t, uint32_t pos, uint32_t *src, int32_t *doff, float
         if (m->rev)
             sp = span - 1u - sp;
         sp = (sp + m->rot) % len;
-#define MOTIF_T(d) ((m->inv ? 2 * d0 - (d) : (d)) + m->tr)
         if (k->st[sp].on) {
-            base = (int32_t)k->st[sp].deg + 7 * k->st[sp].oct;
             *src = sp;
-            *doff = MOTIF_T(base) - base;
+            *doff = m->tr;
             return 1;
         }
-        if (m->orn) {                    /* a passing note, between a leap's two */
+        if (m->orn) {                    /* a passing note, between a leap's two (their lowest) */
             const step_t *p = &k->st[(sp + len - 1u) % len], *n = &k->st[(sp + 1u) % len];
             if (p->on && n->on) {
-                a = (int32_t)p->deg + 7 * p->oct;
-                b = (int32_t)n->deg + 7 * n->oct;
+                a = semi_deg(p->note[0], 0);
+                b = semi_deg(n->note[0], 0);
                 if (b - a >= 2 || a - b >= 2) {
                     *src = (sp + len - 1u) % len;
-                    *doff = MOTIF_T((a + b) / 2) - a;
+                    *doff = (a + b) / 2 - a + m->tr;
                     *vm = 0.6f;
                     return 1;
                 }
             }
         }
-#undef MOTIF_T
         return 0;
     }
 }
@@ -1692,7 +1787,7 @@ static void play_step(uint32_t t, uint32_t pos, float vel)
     float spb = SR * 15.0f / idm_bpm();
     uint32_t r = RATE16[k->rate], n, i, h, rat = s->rat;
     uint32_t span = (uint32_t)((float)r * spb), at0 = smp + (uint32_t)((float)s->late * spb * 0.125f);
-    int32_t notes[4], deg;
+    int32_t notes[4], deg, lowest;
     step_t fit;
     if (s->chance < 100u && rnd_u() % 100u >= s->chance)
         return;
@@ -1709,31 +1804,34 @@ static void play_step(uint32_t t, uint32_t pos, float vel)
             rat++;                       /* (a sudden burst) */
         mut[t][pos] = (int8_t)clamp(o, -4, 4);
     }
-    deg = (int32_t)s->deg + 7 * (int32_t)s->oct + mut[t][pos] + gen_doff[t];
-    if (k->ltarget == LT_NOTES)          /* the LFO's NOTES: scale steps from it */
+    deg = mut[t][pos] + gen_doff[t];     /* (degrees along the scale: MUTATE's, GEN's, the LFO's NOTES) */
+    if (k->ltarget == LT_NOTES)
         deg += (int32_t)(trk_lfo[t].out * 7.0f + (trk_lfo[t].out >= 0.0f ? 0.5f : -0.5f));
-    if (set.lead == LD_TRACK + t) {      /* the leader: its step is the chord (unless the keys hold one) */
-        if (!br_keys)
-            brain_set(deg, trk_poly(t) ? s->colour : 1u);
-    } else {                             /* the followers */
-        uint8_t col = s->colour;
-        deg = brain_apply(t, deg, &col);
-        if (col != s->colour) {
-            fit = *s;
-            fit.colour = col;
-            s = &fit;
+    n = step_play(t, s, deg, gen_inv[t], notes);
+    if (set.lead == LD_TRACK + t && !br_keys) {   /* the leader: its step is the chord (unless the keys hold one) */
+        fit = *s;
+        for (i = 0; i < n; i++)
+            fit.note[i] = (int8_t)notes[i];
+        fit.n = (uint8_t)n;
+        {
+            int32_t root;
+            uint32_t col = trk_poly(t) ? step_colour(&fit, &root) : (root = semi_deg(notes[0], 0), 1u);
+            brain_set(root, col);
         }
     }
-    deg = clamp(deg, -7, 20);
-    trk_last_deg[t] = (int8_t)clamp(deg, 0, 13);
+    trk_last_deg[t] = (int8_t)clamp(semi_deg(notes[0], 0), -14, 27);
+    lowest = notes[0];
+    for (i = 0; i < n; i++)              /* (to the keyboard: the track's octave) */
+        notes[i] += trk_base(t) + (int32_t)set.key;
     if (k->plays == PL_ARP) {            /* the arp: holds the chord, plays it out a 16th at a time */
-        arp_n[t] = chord_notes(t, s, deg, arp_notes[t]);
+        for (i = 0; i < n; i++)
+            arp_notes[t][i] = notes[i];
+        arp_n[t] = n;
         arp_i[t] = 0;
         arp_left[t] = (uint32_t)s->gate * r;
         trk_glow[t] = 1.0f;
         return;
     }
-    n = chord_notes(t, s, deg, notes);
     vel *= 1.0f / (1.0f + 0.25f * (float)(n - 1u));   /* (a chord no louder than its notes' worth) */
     for (h = 0; h < rat; h++) {          /* RATCHET: the step's span split into hits, each short */
         uint32_t at = at0 + span * h / rat;
@@ -1748,7 +1846,7 @@ static void play_step(uint32_t t, uint32_t pos, float vel)
     }
     for (i = 0; i < NTRACK; i++)         /* the tracks that echo it: a third up, late */
         if (trk_echo_of(i) == (int)t && !set.trk[i].mute)
-            ev_add(i, deg_note(clamp(deg + 2, 0, 20), trk_base(i)), vel * 0.7f, at0 + GHOST_LATE * (uint32_t)spb,
+            ev_add(i, trk_base(i) + (int32_t)set.key + semi_shift(lowest, 2), vel * 0.7f, at0 + GHOST_LATE * (uint32_t)spb,
                (uint32_t)(spb * 1.5f), 0);
 }
 
@@ -2103,18 +2201,20 @@ static void idm_tick(void)               /* audio interrupt: one 16th */
         if (k->mute || arr_out[t] || (s16 % 16u >= gap_from && (int)t != gap_keep_t))
             continue;
         gen_doff[t] = 0;
+        gen_inv[t] = NOINV;
         gen_vel[t] = 1.0f;
         if (gc.g[t].dest) {              /* GEN: its register on, and what it drives */
             const gen_t *g = &gc.g[t];
             uint32_t v;
             if (g->dest >= GD_MOTIF) {   /* MOTIF, CELLS */
                 uint32_t src;
-                int32_t doff;
+                int32_t doff, inv;
                 float vm;
                 if (g->dest == GD_MOTIF && pos == 0u)
                     motif_next(t);
-                if (gen_map(t, pos, &src, &doff, &vm)) {
+                if (gen_map(t, pos, &src, &doff, &inv, &vm)) {
                     gen_doff[t] = (int8_t)clamp(doff, -20, 20);
+                    gen_inv[t] = (int16_t)inv;
                     play_step(t, src, (float)k->st[src].vel / 127.0f * (pos == 0u ? 1.0f : 0.92f) * vm);
                 }
                 continue;
@@ -2508,7 +2608,7 @@ enum { CTX_HOME, CTX_SEQ, CTX_EDIT, CTX_ENV, CTX_LFO, CTX_FX, CTX_GLO, NCTX };
 enum {
     HP_STRATA, HP_MIXER, HP_KEY, HP_BRAIN, HP_CHANCE, HP_ARRANGE, HP_SONG,   /* HOME (the mixer next to the strata: the
                                           * same colours, the same order) */
-    EP_STEPS, EP_ROLL, EP_STEPX, EP_TRACK, EP_GEN,   /* SEQ */
+    EP_ROLL, EP_STEPX, EP_TRACK, EP_GEN,   /* SEQ */
     EP_SOUND, EP_EDGE, EP_VOICE,         /* EDIT: OSC, EDGE, VOICE */
     EP_SHAPE, EP_PITCH,                  /* ENV: AMP, PITCH */
     EP_MOTION, EP_SPRAY,                 /* LFO: LFO, SPRAY */
@@ -2517,20 +2617,20 @@ enum {
     NPG
 };
 static const char *const PG_NAME[NPG] = {"STRATA", "MIXER", "KEY", "BRAIN", "CHANCE", "ARRANGE", "SONG",
-                                         "STEPS", "ROLL", "STEP+", "LOOP", "GEN",
+                                         "ROLL", "STEP+", "LOOP", "GEN",
                                          "OSC", "EDGE", "VOICE", "AMP", "PITCH", "LFO", "SPRAY",
                                          "FX", "BREAKS", "DEMOS", "CPU"};
 #define CTX_MAXPG 7
 static const uint8_t CTX_PG[NCTX][CTX_MAXPG] = {
     {HP_STRATA, HP_MIXER, HP_KEY, HP_BRAIN, HP_CHANCE, HP_ARRANGE, HP_SONG},
-    {EP_STEPS, EP_ROLL, EP_STEPX, EP_TRACK, EP_GEN},
+    {EP_ROLL, EP_STEPX, EP_TRACK, EP_GEN},
     {EP_SOUND, EP_EDGE, EP_VOICE},
     {EP_SHAPE, EP_PITCH},
     {EP_MOTION, EP_SPRAY},
     {HP_FX, HP_BREAKS},
     {GP_DEMOS, GP_CPU},
 };
-static const uint8_t CTX_N[NCTX] = {7, 5, 3, 2, 2, 2, 2};
+static const uint8_t CTX_N[NCTX] = {7, 4, 3, 2, 2, 2, 2};
 static struct {
     uint32_t keys, btn, boot, knob_at, msg_until;
     int32_t knob_last;
@@ -2635,7 +2735,8 @@ static void rec_press(uint32_t k, int w, uint32_t vel)
         ui.cur = (uint8_t)((pos + 1u) % tk->len);
     }
     s = &tk->st[pos];
-    s->on = 1, s->deg = (uint8_t)w, s->colour = tk->brush, s->voicing = 0, s->gate = 1, s->oct = ui.koct;
+    step_stamp(set.sel, s, w + 7 * ui.koct, tk->brush, trk_poly(set.sel));
+    s->gate = 1;
     s->vel = (uint8_t)clamp((int32_t)(40u + vel * 87u / 127u), 1, 127);
     s->rat = 1, s->chance = 100, s->slide = 0, s->late = 0;
     mut[set.sel][pos] = 0;
@@ -2709,9 +2810,13 @@ static void roll_track(uint32_t t, float d, uint32_t what)
             step_t *st = &k->st[i];
             if (!st->on)
                 continue;
-            st->deg = (uint8_t)clamp((int32_t)st->deg + rnd_span(1 + (int32_t)(6.0f * d)), 0, 13);
-            if (trk_poly(t) && rnd_f() < d * 0.5f)
-                st->colour = (uint8_t)(1u + rnd_u() % (NCOLOUR - 1u));
+            if (trk_poly(t) && st->n > 1u && rnd_f() < d * 0.5f)   /* (a chord: another kind, deep) */
+            {
+                int32_t root;
+                step_colour(st, &root);
+                step_stamp(t, st, root, 1u + rnd_u() % (NCOLOUR - 1u), 1);
+            }
+            step_xform(st, rnd_span(1 + (int32_t)(6.0f * d)), NOINV);
         }
 }
 static void idm_roll(void)
@@ -2743,19 +2848,13 @@ static uint32_t gen_print(uint32_t to)
             for (k = 0; k < l.len; k++) {
                 uint32_t v = gen_v[t][k], src;
                 step_t *st = &l.st[k];
-                int32_t doff;
+                int32_t doff, inv;
                 float vm;
                 if (g->dest >= GD_MOTIF) {   /* MOTIF, CELLS: as they'd play it now */
-                    if (gen_map(t, k, &src, &doff, &vm)) {
-                        int32_t d = (int32_t)o.st[src].deg + 7 * o.st[src].oct + doff, oc = d >= 0 ? d / 7 : (d - 6) / 7;
+                    if (gen_map(t, k, &src, &doff, &inv, &vm)) {
                         *st = o.st[src];
                         st->on = 1;
-                        if (oc < -3)
-                            oc = -3;
-                        else if (oc > 3)
-                            oc = 3;
-                        st->deg = (uint8_t)clamp(d - 7 * oc, 0, 13);
-                        st->oct = (int8_t)oc;
+                        step_xform(st, doff, inv);
                         st->vel = (uint8_t)clamp((int32_t)((float)st->vel * vm), 1, 127);
                     } else
                         st->on = 0;
@@ -2764,7 +2863,7 @@ static uint32_t gen_print(uint32_t to)
                 else if (g->dest == GD_ORDER)
                     *st = o.st[gen_order(g->range, k, v, l.len)];
                 else if (g->dest == GD_NOTES)
-                    st->deg = (uint8_t)clamp((int32_t)st->deg + gen_notes(g->range, v), 0, 13);
+                    step_xform(st, gen_notes(g->range, v), NOINV);
                 else
                     st->vel = (uint8_t)clamp((int32_t)((float)st->vel * (1.0f - (float)g->range / 127.0f * (float)v / 255.0f)), 1, 127);
             }
@@ -2859,8 +2958,10 @@ static void idm_chord_key(uint32_t k, int w, uint32_t vel)
     int32_t notes[4];
     step_t s;
     memset(&s, 0, sizeof s);
-    s.on = 1, s.deg = (uint8_t)w, s.colour = set.trk[t].brush, s.gate = 1, s.vel = 100, s.rat = 1, s.chance = 100;
-    n = chord_notes(t, &s, w + 7 * ui.koct, notes);   /* (OCT-/OCT+: the keys an octave down or up) */
+    step_stamp(t, &s, w + 7 * ui.koct, set.trk[t].brush, trk_poly(t));   /* (OCT-/OCT+: the keys an octave down, up) */
+    n = s.n;
+    for (i = 0; i < n; i++)
+        notes[i] = trk_base(t) + (int32_t)set.key + s.note[i];
     for (i = 0; i < NVOICE; i++)         /* (a new chord on a mono track takes over) */
         if (vox[i].on && vox[i].trk == t && (!trk_poly(t) || vox[i].key))
             voice_release(&vox[i]);
@@ -2869,8 +2970,7 @@ static void idm_chord_key(uint32_t k, int w, uint32_t vel)
                  n > 1u ? ROLE_DETUNE[set.trk[t].fam] * ((float)i - 0.5f * (float)(n - 1u)) / (float)n * 2.0f : 0.0f);
     trk_last_deg[t] = (int8_t)w;
     ui.chord_key = (uint8_t)(w + 1);
-    if (set.lead && !rec_on && !((pg() == EP_STEPS || pg() == EP_ROLL))) {   /* the brain: this chord
-                                          * (not while writing: REC, STEPS) */
+    if (set.lead && !rec_on && pg() != EP_ROLL) {   /* the brain: this chord (not while writing: REC, ROLL) */
         brain_set(w, trk_poly(t) ? set.trk[t].brush : 1u);
         br_keys |= 1u << k;
     }
@@ -2889,45 +2989,13 @@ static void idm_key_up(uint32_t k)
         }
 }
 
-static int32_t step_pitch(const step_t *s) { return (int32_t)s->deg + 7 * s->oct; }   /* degrees from the key's root */
-static void step_pitch_set(step_t *s, int32_t p)
+static void step_name(char *b, uint32_t t, int32_t sm)   /* a note's name, at the track's octave: "F#3" */
 {
-    int32_t o;
-    p = clamp(p, -21, 27);
-    o = p >= 0 ? p / 7 : -((6 - p) / 7);
-    s->deg = (uint8_t)(p - 7 * o), s->oct = (int8_t)o;
-    set_dirty = 1;
-}
-static void step_name(char *b, int32_t p)   /* a pitch's name: "F#3" */
-{
-    int32_t o = p >= 0 ? p / 7 : -((6 - p) / 7), d = p - 7 * o;
-    int32_t semi = (int32_t)set.key + SCALE[set.scale][d], oc = o + 3 + semi / 12;
-    sc_cpy(b, NOTE_NAME[semi % 12]);
+    int32_t m = trk_base(t) + (int32_t)set.key + sm;
+    sc_cpy(b, NOTE_NAME[((m % 12) + 12) % 12]);
     b[sc_len(b) + 1] = 0;
-    b[sc_len(b)] = (char)('0' + clamp(oc, 0, 9));
+    b[sc_len(b)] = (char)('0' + clamp(idiv(m, 12) - 1, 0, 9));
 }
-static void idm_write_step(int w)        /* STEPS: a degree (or, the top key, a rest) at the step, then on */
-{
-    track_t *k = &set.trk[set.sel];
-    step_t *s = &k->st[ui.cur];
-    if (w >= 15)
-        s->on = 0;
-    else {
-        s->on = 1;
-        s->deg = (uint8_t)(w > 13 ? 13 : w);
-        s->oct = ui.koct;
-        s->colour = k->brush;
-        if (!s->gate)
-            s->gate = 1;
-        if (!s->vel)
-            s->vel = 100;
-        if (!s->rat)
-            s->rat = 1;
-    }
-    ui.cur = (uint8_t)((ui.cur + 1u) % k->len);
-    set_dirty = 1;
-}
-
 static uint8_t bump(uint8_t v, int32_t e, int32_t lo, int32_t hi) { return (uint8_t)clamp((int32_t)v + e, lo, hi); }
 
 static void idm_knob(uint32_t i, int32_t e)   /* K1..K4: whatever the page shows */
@@ -3060,53 +3128,67 @@ static void idm_knob(uint32_t i, int32_t e)   /* K1..K4: whatever the page shows
             set.scale = (uint8_t)(((int32_t)set.scale + one + NSCALE) % NSCALE);
         else if (i == 2u)
             set.bpm = bump(set.bpm, e, 40, 200);
-        else
+        else if (pg() == HP_KEY) {    /* KEY's LOCK: notes kept to the scale, or free */
+            set.lock = (uint8_t)(e > 0);
+            app_say("LOCK", set.lock ? "NOTES IN THE SCALE" : "ANY NOTE");
+        } else
             set.cutoff = bump(set.cutoff, e * 4, 0, 127);
     } else {
         step_t *s = &k->st[ui.cur];
         switch (pg()) {
-        case EP_STEPS:
-            if (i == 0u)
-                ui.cur = (uint8_t)((((int32_t)ui.cur + e) % (int32_t)k->len + (int32_t)k->len) % (int32_t)k->len);
-            else if (i == 1u) {          /* COLOUR: the step's, and the brush the keys write with */
-                if (!trk_poly(set.sel))
-                    break;
-                k->brush = (uint8_t)(((int32_t)(s->on ? s->colour : k->brush) + one + NCOLOUR) % NCOLOUR);
-                if (s->on)
-                    s->colour = k->brush;
-            } else if (i == 2u)
-                s->voicing = (uint8_t)(((int32_t)s->voicing + one + NVOICING) % NVOICING);
-            else
-                s->gate = bump(s->gate, one, 1, NSTEP);
-            break;
-        case EP_ROLL: {                  /* ROLL: STEP NOTE LENGTH VEL; SEL held: the note moved along, the whole
-                                          * track up or down the scale, the colour */
+        case EP_ROLL: {                  /* ROLL: STEP NOTE HOLD VEL; SEL held: the step moved along, its notes up or
+                                          * down the scale together, the chord kind (a chord restamped) */
             uint32_t selh = plat_buttons() >> B_SEL & 1u;
             if (selh)
                 ui.sel_used = 1;
-            if (i == 0u && selh && s->on) {   /* the note, moved a step along (swapped with what's there) */
+            if (i == 0u && selh) {       /* the step, moved along (swapped with what's there) */
                 uint32_t to = (uint32_t)(((int32_t)ui.cur + one + (int32_t)k->len) % (int32_t)k->len);
                 step_t tmp = k->st[to];
                 k->st[to] = *s, *s = tmp;
                 ui.cur = (uint8_t)to;
-            } else if (i == 0u)
+            } else if (i == 0u) {
+                const step_t *ns;
+                uint32_t j, best = 0;
                 ui.cur = (uint8_t)((((int32_t)ui.cur + e) % (int32_t)k->len + (int32_t)k->len) % (int32_t)k->len);
-            else if (i == 1u && selh) {  /* every note of the track, a degree up or down */
+                ns = &k->st[ui.cur];     /* (onto notes: the cursor to the nearest of them) */
+                for (j = 1; ns->on && j < ns->n; j++)
+                    if (abs32(ns->note[j] - ui.roll_pen) < abs32(ns->note[best] - ui.roll_pen))
+                        best = j;
+                if (ns->on)
+                    ui.roll_pen = ns->note[best];
+            } else if (i == 1u && selh) {  /* the step's notes, together */
+                if (s->on) {
+                    uint32_t j;
+                    if (set.lock)
+                        step_xform(s, one, NOINV);
+                    else
+                        for (j = 0; j < s->n; j++)
+                            s->note[j] = (int8_t)clamp(s->note[j] + one, -48, 60);
+                    ui.roll_pen = s->note[0];
+                }
+            } else if (i == 1u) {        /* the cursor's pitch (on a note: the note goes with it) */
+                int32_t was = ui.roll_pen, to = set.lock ? semi_shift(semi_snap(was), one) : was + one;
                 uint32_t j;
-                for (j = 0; j < NSTEP; j++)
-                    if (k->st[j].on)
-                        step_pitch_set(&k->st[j], step_pitch(&k->st[j]) + one);
-            } else if (i == 1u) {        /* the note's pitch, along the scale (a rest: where the next goes in) */
-                if (s->on)
-                    step_pitch_set(s, step_pitch(s) + one);
-                ui.roll_pen = (int8_t)clamp((s->on ? step_pitch(s) : ui.roll_pen + one), -21, 27);
-            } else if (i == 2u && selh) {
-                if (trk_poly(set.sel) && s->on)
-                    s->colour = k->brush = (uint8_t)(((int32_t)s->colour + one + NCOLOUR) % NCOLOUR);
+                to = clamp(to, -36, 48);
+                for (j = 0; s->on && j < s->n; j++)
+                    if (s->note[j] == was) {
+                        s->note[j] = (int8_t)to;
+                        step_tidy(s);
+                        break;
+                    }
+                ui.roll_pen = (int8_t)to;
+            } else if (i == 2u && selh) {   /* the chord kind (the keys' too): a chord here restamped in it */
+                k->brush = (uint8_t)(((int32_t)k->brush + one + NCOLOUR) % NCOLOUR);
+                if (s->on && s->n > 1u) {
+                    int32_t root;
+                    step_colour(s, &root);
+                    step_stamp(set.sel, s, root, k->brush, 1);
+                }
             } else if (i == 2u)
                 s->gate = bump(s->gate, one, 1, NSTEP);
             else
                 s->vel = bump(s->vel, e * 4, 1, 127);
+            set_dirty = 1;
             break;
         }
         case EP_STEPX:
@@ -3360,12 +3442,25 @@ static void idm_input(void)
                     trk_release((uint32_t)w);
                 set_dirty = 1;
             }
-        } else if ((pg() == EP_STEPS || pg() == EP_ROLL)) {
-            if (pg() == EP_ROLL && w < 15)   /* (ROLL: the pen goes where the key put the note) */
-                ui.roll_pen = (int8_t)clamp((int32_t)w + 7 * ui.koct, -21, 27);
-            idm_write_step(w);
-            if (w < 15)
+        } else if (pg() == EP_ROLL && !rec_on) {   /* ROLL: a key, that note in the step at the cursor (or out);
+                                          * SEL held, the whole chord of it (the track's kind) */
+            track_t *tk = &set.trk[set.sel];
+            step_t *st = &tk->st[ui.cur];
+            if (w < 15) {
+                int32_t dg = (w > 13 ? 13 : w) + 7 * ui.koct, sm = deg_semi(dg);
+                int was = st->on;
+                if (btn & 1u << B_SEL) {
+                    step_stamp(set.sel, st, dg, tk->brush, 1);
+                    ui.sel_used = 1;
+                    sm = st->note[0];
+                } else
+                    step_toggle(st, sm);
+                if (st->on && !was)
+                    st->gate = 1, st->vel = 100, st->rat = 1, st->chance = 100, st->slide = 0, st->late = 0;
+                ui.roll_pen = (int8_t)sm;
+                set_dirty = 1;
                 idm_chord_key(k, w, touch_vel(k));
+            }
         } else if (w < 14) {
             if (rec_on)                  /* REC: written as it's played */
                 rec_press(k, w, touch_vel(k));
@@ -3539,14 +3634,14 @@ static void idm_input(void)
         set_dirty = 1;
         app_say("SONG", set.song_on ? "ON" : set.song_len ? "OFF" : "EMPTY");
     }
-    if (!(btn & 1u << B_SEL) && (ui.btn & 1u << B_SEL) && !ui.sel_used && (pg() == EP_STEPS || pg() == EP_ROLL || pg() == EP_STEPX)) {   /* SEL (let go, not used for anything else): the step cleared (ROLL:
-                                          * a rest, a note put in at the pen) */
-        step_t *st = &set.trk[set.sel].st[ui.cur];
-        if (pg() == EP_ROLL && !st->on) {
-            st->on = 1, st->colour = set.trk[set.sel].brush, st->voicing = 0, st->gate = 1, st->vel = 100;
-            st->rat = 1, st->chance = 100, st->slide = 0, st->late = 0;
-            step_pitch_set(st, ui.roll_pen);
-            app_say("NOTE", "IN");
+    if (!(btn & 1u << B_SEL) && (ui.btn & 1u << B_SEL) && !ui.sel_used && (pg() == EP_ROLL || pg() == EP_STEPX)) {
+        step_t *st = &set.trk[set.sel].st[ui.cur];   /* SEL (let go, not used for anything else): ROLL, the note at
+                                          * the cursor in or out; STEP+, the step cleared */
+        if (pg() == EP_ROLL) {
+            int was = st->on, in = step_toggle(st, ui.roll_pen);
+            if (!was && st->on)
+                st->gate = 1, st->vel = 100, st->rat = 1, st->chance = 100, st->slide = 0, st->late = 0;
+            app_say("NOTE", in ? "IN" : "OUT");
         } else {
             st->on = 0;
             app_say("STEP", "CLEARED");
@@ -3678,11 +3773,16 @@ static void st_dotted(int32_t x0, int32_t x1, int32_t y, uint16_t c)
 static uint8_t st_raw;                   /* (an echo's mark: its note already the brain's) */
 static void st_mark(uint32_t t, int32_t y0, uint32_t at16, const step_t *s, int32_t x0, int32_t x1, uint16_t c)
 {
-    uint8_t col = s->colour;             /* (as the brain has it: MOVEd up with the chord, FIT to its tones) */
-    int32_t d = (int32_t)s->deg + mut[t][((at16 - pat_at) / RATE16[set.trk[t].rate]) % set.trk[t].len];
-    if (!st_raw)
-        d = brain_apply(t, d, &col);
-    const int8_t *sh = COLOUR[trk_poly(t) ? col : 0];
+    int32_t nn[4], d;                    /* (as the brain has it: MOVEd up with the chord, FIT to its tones) */
+    int8_t sh[5] = {0, 99, 99, 99, 99};
+    uint32_t nnum, q;
+    if (st_raw) {
+        nnum = 1, nn[0] = s->note[0];
+    } else
+        nnum = step_play(t, s, mut[t][((at16 - pat_at) / RATE16[set.trk[t].rate]) % set.trk[t].len], NOINV, nn);
+    d = semi_deg(nn[0], 0);              /* (drawn in degrees: its lowest, the rest above it) */
+    for (q = 0; q < nnum && q < 4u; q++)
+        sh[q] = (int8_t)clamp(semi_deg(nn[q], 0) - d, 0, 20);
     int32_t i, w = x1 - x0;
     uint32_t f = set.trk[t].fam, sty;    /* how its marks look: by how it plays, then by its sound's family */
     sty = set.trk[t].plays == PL_ARP ? T_ARP : f == F_BASS ? T_BASS : f == F_DRONE ? T_DRONE : f == F_PAD ? T_PAD
@@ -3774,12 +3874,11 @@ static void idm_home_strata(void)
                 for (u = 0; u < NTRACK; u++)
                     if (trk_echo_of(u) == (int)i && !k->mute && !set.trk[u].mute) {
                         step_t g = *s;
-                        int32_t gy = ST_TOP + (int32_t)(NTRACK - 1u - u) * ST_H;
-                        uint8_t gc = s->colour;   /* (from the brain's note, a third up; not moved again) */
-                        int32_t gd = brain_apply(i, (int32_t)s->deg, &gc) + 2;
-                        g.deg = (uint8_t)clamp(gd, 0, 22);
+                        int32_t gy = ST_TOP + (int32_t)(NTRACK - 1u - u) * ST_H, gn[4];
+                        step_play(i, s, 0, NOINV, gn);   /* (from the brain's note, a third up; not moved again) */
+                        g.note[0] = (int8_t)clamp(semi_shift(gn[0], 2), -48, 60);
+                        g.n = 1;
                         st_raw = 1;
-                        g.colour = 0;
                         st_mark(u, gy, (uint32_t)a, &g, x0 + (int32_t)GHOST_LATE * ST_PX,
                                 x0 + (int32_t)(GHOST_LATE + 2u) * ST_PX,
                                 (float)a + (float)GHOST_LATE + 2.0f <= now ? mix565(ROLE_COL_OF(u), K_BG, 0.55f)
@@ -3812,7 +3911,7 @@ static void idm_home_key(void)
     uint16_t col = ROLE_COL_OF(set.sel);
     int32_t x;
     char a[8], b[8], c[8], d[8];
-    const char *names[4] = {"KEY", "SCALE", "TEMPO", "FILTER"}, *vals[4] = {a, b, c, d};
+    const char *names[4] = {"KEY", "SCALE", "TEMPO", "LOCK"}, *vals[4] = {a, b, c, d};
     float v[4];
     x = ui_text(10, 30, 3, NOTE_NAME[set.key], K_INK);
     ui_text(x + 14, 30, 3, SCALE_NAME[set.scale], K_AMBER);
@@ -3836,7 +3935,7 @@ static void idm_home_key(void)
     ui_text(6, 108, 1, "KEYS 1-7 PLAY THE CHORDS", K_MID);
     for (i = 0; i < NSTEP; i++)          /* the degrees the track's pattern uses */
         if (k->st[i].on && i < k->len)
-            used |= 1u << (k->st[i].deg % 7u);
+            used |= 1u << (((semi_deg(k->st[i].note[0], 0) % 7) + 7) % 7);
     for (i = 0; i < 7u; i++) {
         int32_t bx = 6 + 33 * (int32_t)i;
         char rn[6];
@@ -3866,11 +3965,11 @@ static void idm_home_key(void)
     sc_cpy(a, NOTE_NAME[set.key]);
     sc_cpy(b, SCALE_ABBR[set.scale]);
     ui_num(c, set.bpm, 3);
-    ui_num(d, set.cutoff, 3);
+    sc_cpy(d, set.lock ? "ON" : "OFF");   /* (LOCK: the roll's notes kept to the scale) */
     v[0] = (float)set.key / 11.0f;
     v[1] = (float)set.scale / (float)(NSCALE - 1);
     v[2] = ((float)set.bpm - 40.0f) / 160.0f;
-    v[3] = (float)set.cutoff / 127.0f;
+    v[3] = set.lock ? 1.0f : 0.0f;
     idm_gauges(names, vals, v, col);
 }
 
@@ -4033,14 +4132,16 @@ static void idm_edit_gen(void)
         for (i = 0; i < n; i++) {        /* a column a step: the theme's note, the variation's */
             int32_t x = 8 + (int32_t)i * 14, d, dv;
             uint32_t src;
-            int32_t doff;
+            int32_t doff, inv;
             float vm;
             if (k->st[i].on) {
-                d = clamp((int32_t)k->st[i].deg + 7 * k->st[i].oct, -7, 20);
+                d = clamp(semi_deg(k->st[i].note[0], 0), -7, 20);
                 cv_rect(x, 128 - (d + 7) * 3, 12, 2, K_DIM);
             }
-            if (gen_map(set.sel, i, &src, &doff, &vm)) {
-                dv = clamp((int32_t)k->st[src].deg + 7 * k->st[src].oct + doff, -7, 20);
+            if (gen_map(set.sel, i, &src, &doff, &inv, &vm)) {
+                step_t vs = k->st[src];
+                step_xform(&vs, doff, inv);
+                dv = clamp(semi_deg(vs.note[0], 0), -7, 20);
                 cv_rect(x + 2, 127 - (dv + 7) * 3, 8, 4, vm < 1.0f ? mix565(col, K_BG, 0.45f) : col);
             }
             if ((int32_t)i == lp)
@@ -4396,11 +4497,14 @@ static void idm_home_mixer(void)
 }
 
 /* ---- EDIT 1: the steps: a column a step, its chord's notes as bars at their heights ---- */
-/* ---- EDIT 2: ROLL: the track's steps as a piano roll: across, the steps; up, the scale (two octaves showing,
- * following the cursor); each note a bar as long as its gate, as bright as it's loud, broken by its ratchets, faint
- * when it's by chance, a line to the next when it slides; a chord track's other notes outlined; the brain's chord
- * tones' rows tinted ---- */
-#define ROLL_ROWS 15
+/* ---- SEQ 1: ROLL, the track's steps as a piano roll: a keyboard down the side (two octaves showing, following the
+ * cursor), the steps across. Each note a bar as long as its HOLD, as bright as it's loud, broken by its ratchets,
+ * faint when it's by chance; a line on where it slides. The scale's rows lit (LOCK: only they take notes), the root's
+ * lighter, the brain's chord tinted; the cursor a box: SEL puts a note there or takes it out ---- */
+#define ROLL_ROWS 20
+#define ROLL_RH 7
+#define ROLL_X0 20
+#define ROLL_CW 13
 static void aa_line(float x0, float y0, float x1, float y1, uint16_t c, float a);
 static void idm_edit_roll(void)
 {
@@ -4408,83 +4512,96 @@ static void idm_edit_roll(void)
     const step_t *cs = &k->st[ui.cur];
     uint16_t col = ROLE_COL_OF(set.sel);
     uint32_t i, j, r = RATE16[k->rate], play = playing && s16 > pat_at ? ((s16 - 1u - pat_at) / r) % k->len : 99u;
-    int32_t cp = cs->on ? step_pitch(cs) : ui.roll_pen, lo = ui.roll_lo, y0 = 34, rh = 9, top;
+    int32_t pen = ui.roll_pen, lo = ui.roll_lo, y0 = 34, top = y0 + ROLL_RH * ROLL_ROWS, base = trk_base(set.sel) + (int32_t)set.key;
     char a[8], b[8], c[8], d[8], info[24];
     const char *names[4] = {"STEP", "NOTE", "HOLD", "VEL"}, *vals[4] = {a, b, c, d};
     float v[4];
-    if (cp < lo)                         /* (the rows follow the cursor) */
-        lo = cp - 2;
-    if (cp > lo + ROLL_ROWS - 1)
-        lo = cp - ROLL_ROWS + 3;
-    ui.roll_lo = (int8_t)lo;
-    top = y0 + rh * ROLL_ROWS;
-    for (j = 0; j < ROLL_ROWS; j++) {    /* the rows: the key's root lighter; the brain's chord tinted */
-        int32_t p = lo + (int32_t)j, y = top - rh * ((int32_t)j + 1), dg = ((p % 7) + 7) % 7, tone = 0, q;
-        if (set.lead && br_deg >= 0)
-            for (q = 0; q < 4 && COLOUR[br_col][q] != 99; q++)
-                tone |= ((dg - br_deg - COLOUR[br_col][q]) % 7 + 7) % 7 == 0;
-        cv_rect(8, y, 224, rh - 1, tone ? mix565(K_AMBER, K_BG, 0.86f) : dg == 0 ? K_FAINT : mix565(K_FAINT, K_BG, 0.5f));
-        if (dg == 0) {                   /* (the root: its octave, at the left) */
-            char o[3] = {(char)('0' + clamp((p >= 0 ? p / 7 : -((6 - p) / 7)) + 3, 0, 9)), 0, 0};
-            ui_text(2, y + 1, 1, o, K_DIM);
+    static uint32_t seen = 0xFFFFFFFFu;  /* (another track, step or pattern: the cursor onto its notes) */
+    if (seen != (set.sel << 16 | set.pat << 8 | ui.cur)) {
+        seen = set.sel << 16 | set.pat << 8 | ui.cur;
+        if (cs->on) {
+            uint32_t q, best = 0;
+            for (q = 1; q < cs->n; q++)
+                if (abs32(cs->note[q] - pen) < abs32(cs->note[best] - pen))
+                    best = q;
+            ui.roll_pen = cs->note[best], pen = ui.roll_pen;
         }
     }
+    if (pen < lo + 2)                    /* (the rows follow the cursor) */
+        lo = pen - 2;
+    if (pen > lo + ROLL_ROWS - 3)
+        lo = pen - ROLL_ROWS + 3;
+    ui.roll_lo = (int8_t)lo;
+    for (j = 0; j < ROLL_ROWS; j++) {    /* the rows: the keyboard at the side; the scale's lit, the root's lighter,
+                                          * the brain's chord tinted */
+        int32_t sm = lo + (int32_t)j, y = top - ROLL_RH * ((int32_t)j + 1), m = base + sm, pc = ((m % 12) + 12) % 12;
+        int black = pc == 1 || pc == 3 || pc == 6 || pc == 8 || pc == 10, in = semi_in(sm), root = ((sm % 12) + 12) % 12 == 0;
+        int tone = 0;
+        uint16_t bg;
+        if (set.lead && br_deg >= 0 && in) {
+            int32_t q, dg = ((semi_deg(sm, 0) % 7) + 7) % 7;
+            for (q = 0; q < 4 && COLOUR[br_col][q] != 99; q++)
+                tone |= ((dg - br_deg - COLOUR[br_col][q]) % 7 + 7) % 7 == 0;
+        }
+        cv_rect(0, y, 17, ROLL_RH - 1, pc == 0 ? K_INK : black ? K_FAINT : mix565(K_INK, K_BG, 0.55f));   /* the key */
+        if (pc == 0) {                   /* (a C: its octave) */
+            char o[4] = {'C', (char)('0' + clamp(idiv(m, 12) - 1, 0, 9)), 0, 0};
+            ui_text(2, y, 1, o, K_BG);
+        }
+        bg = tone ? mix565(K_AMBER, K_BG, 0.84f) : root && in ? K_FAINT : in ? mix565(K_FAINT, K_BG, 0.45f) : K_BG;
+        cv_rect(ROLL_X0, y, ROLL_CW * NSTEP, ROLL_RH - 1, bg);
+    }
     for (i = k->len; i < NSTEP; i++)     /* past the track's length: dark */
-        cv_rect(8 + 14 * (int32_t)i, y0, 14, rh * ROLL_ROWS, K_BG);
-    cv_rect(8 + 14 * (int32_t)ui.cur, y0, 13, rh * ROLL_ROWS, mix565(K_INK, K_BG, 0.9f));
+        cv_rect(ROLL_X0 + ROLL_CW * (int32_t)i, y0, ROLL_CW, ROLL_RH * ROLL_ROWS, K_BG);
+    for (i = 0; i < NSTEP; i += 4u)      /* (the beats) */
+        cv_rect(ROLL_X0 + ROLL_CW * (int32_t)i - 1, y0, 1, ROLL_RH * ROLL_ROWS, K_FAINT);
+    cv_rect(ROLL_X0 + ROLL_CW * (int32_t)ui.cur, y0, ROLL_CW - 1, ROLL_RH * ROLL_ROWS, mix565(K_INK, K_BG, 0.88f));
     for (i = 0; i < k->len; i++) {       /* the notes */
         const step_t *st = &k->st[i];
-        int32_t p, x, w, y, rr, n;
-        uint16_t c;
+        int32_t x = ROLL_X0 + ROLL_CW * (int32_t)i, w = ROLL_CW * (int32_t)st->gate - 2, rr = st->rat, n;
+        uint16_t cc;
         if (!st->on)
             continue;
-        p = step_pitch(st);
-        x = 8 + 14 * (int32_t)i;
-        w = 14 * (int32_t)st->gate - 2;
-        if (x + w > 8 + 14 * (int32_t)k->len)
-            w = 8 + 14 * (int32_t)k->len - x - 2;
-        c = mix565(K_BG, col, 0.35f + 0.65f * (float)st->vel / 127.0f);
+        if (x + w > ROLL_X0 + ROLL_CW * (int32_t)k->len)
+            w = ROLL_X0 + ROLL_CW * (int32_t)k->len - x - 2;
+        cc = mix565(K_BG, col, 0.35f + 0.65f * (float)st->vel / 127.0f);
         if (st->chance < 100u)
-            c = mix565(c, K_BG, 0.45f);
-        if (trk_poly(set.sel))           /* a chord's other notes, outlined */
-            for (n = 1; n < 4 && COLOUR[st->colour][n] != 99; n++) {
-                int32_t pq = p + COLOUR[st->colour][n] - lo;
-                if (pq < 0 || pq >= ROLL_ROWS)
-                    continue;
-                y = top - rh * (pq + 1);
-                cv_rect(x, y, w, 1, c), cv_rect(x, y + rh - 2, w, 1, c), cv_rect(x, y, 1, rh - 1, c);
+            cc = mix565(cc, K_BG, 0.45f);
+        for (j = 0; j < st->n; j++) {
+            int32_t row = st->note[j] - lo, y;
+            if (row < 0 || row >= ROLL_ROWS)
+                continue;
+            y = top - ROLL_RH * (row + 1);
+            for (n = 0; n < rr; n++) {   /* (ratchets: the bar broken in as many) */
+                int32_t sx = x + (ROLL_CW - 1) * n / rr, ex = n + 1 == rr ? x + w : x + (ROLL_CW - 1) * (n + 1) / rr - 1;
+                cv_rect(sx, y, ex - sx > 1 ? ex - sx : 1, ROLL_RH - 1, set.lock || semi_in(st->note[j]) ? cc : K_PINK);
             }
-        if (p - lo < 0 || p - lo >= ROLL_ROWS)
-            continue;
-        y = top - rh * (p - lo + 1);
-        rr = st->rat;
-        for (n = 0; n < rr; n++) {       /* (ratchets: the bar broken in as many) */
-            int32_t sx = x + 12 * n / rr, ex = n + 1 == rr ? x + w : x + 12 * (n + 1) / rr - 1;
-            cv_rect(sx, y, ex - sx > 1 ? ex - sx : 1, rh - 1, c);
         }
-        if (st->slide) {                 /* a slide: a line on to the next note */
+        if (st->slide)                   /* a slide: a line on to the next note */
             for (j = 1; j < k->len; j++) {
                 const step_t *nx = &k->st[(i + j) % k->len];
                 if (nx->on) {
-                    int32_t ny = top - rh * (clamp(step_pitch(nx) - lo, 0, ROLL_ROWS - 1) + 1) + rh / 2;
-                    aa_line((float)(x + w), (float)(y + rh / 2), (float)(8 + 14 * (int32_t)((i + j) % k->len)), (float)ny, K_INK, 0.8f);
+                    int32_t y1 = top - ROLL_RH * (clamp(st->note[0] - lo, 0, ROLL_ROWS - 1) + 1) + ROLL_RH / 2,
+                            y2 = top - ROLL_RH * (clamp(nx->note[0] - lo, 0, ROLL_ROWS - 1) + 1) + ROLL_RH / 2;
+                    aa_line((float)(x + w), (float)y1, (float)(ROLL_X0 + ROLL_CW * (int32_t)((i + j) % k->len)), (float)y2,
+                            K_INK, 0.8f);
                     break;
                 }
             }
-        }
-        if (i == play)
-            cv_rect(x, y - 2, w, 2, K_INK);
     }
-    if (!cs->on && cp - lo >= 0 && cp - lo < ROLL_ROWS) {   /* a rest: where SEL puts a note */
-        int32_t y = top - rh * (cp - lo + 1);
-        cv_rect(8 + 14 * (int32_t)ui.cur, y, 12, 1, K_INK), cv_rect(8 + 14 * (int32_t)ui.cur, y + rh - 2, 12, 1, K_INK);
+    if (pen - lo >= 0 && pen - lo < ROLL_ROWS) {   /* the cursor: a box */
+        int32_t x = ROLL_X0 + ROLL_CW * (int32_t)ui.cur, y = top - ROLL_RH * (pen - lo + 1) - 1;
+        cv_rect(x - 1, y, ROLL_CW + 1, 1, K_INK), cv_rect(x - 1, y + ROLL_RH, ROLL_CW + 1, 1, K_INK);
+        cv_rect(x - 1, y, 1, ROLL_RH + 1, K_INK), cv_rect(x + ROLL_CW - 1, y, 1, ROLL_RH + 1, K_INK);
     }
     if (play < k->len)
-        cv_rect(8 + 14 * (int32_t)play, top + 2, 12, 2, K_AMBER);
-    step_name(info, cp);
-    ui_text(6, 24, 1, cs->on ? info : "REST: SEL ADDS", cs->on ? K_INK : K_DIM);
-    if (cs->on && trk_poly(set.sel))
-        ui_text_r(234, 24, 1, COLOUR_NAME[cs->colour], K_MID);
+        cv_rect(ROLL_X0 + ROLL_CW * (int32_t)play, top + 2, ROLL_CW - 2, 2, K_AMBER);
+    step_name(info, set.sel, pen);
+    ui_text(4, 23, 1, info, K_INK);
+    ui_text(30, 23, 1, cs->on ? (cs->n > 1u ? COLOUR_NAME[step_colour(cs, 0)] : "NOTE") : "REST", cs->on ? K_MID : K_DIM);
+    if (trk_poly(set.sel))               /* (the kind the keys stamp: SEL + a key) */
+        ui_text_r(198, 23, 1, COLOUR_NAME[k->brush], K_DIM);
+    ui_text_r(236, 23, 1, set.lock ? "LOCK" : "FREE", set.lock ? K_AMBER : K_PINK);
     ui_num(a, ui.cur + 1u, 2);
     sc_cpy(b, info);
     if (cs->on) {
@@ -4493,63 +4610,9 @@ static void idm_edit_roll(void)
     } else
         sc_cpy(c, "-"), sc_cpy(d, "-");
     v[0] = (float)ui.cur / (float)(k->len > 1u ? k->len - 1u : 1u);
-    v[1] = (float)(cp + 21) / 48.0f;
+    v[1] = (float)(pen + 36) / 84.0f;
     v[2] = cs->on ? (float)(cs->gate - 1u) / 15.0f : 0.0f;
     v[3] = cs->on ? (float)cs->vel / 127.0f : 0.0f;
-    idm_gauges(names, vals, v, col);
-}
-
-static void idm_edit_steps(void)
-{
-    const track_t *k = &set.trk[set.sel];
-    const step_t *cs = &k->st[ui.cur];
-    uint16_t col = ROLE_COL_OF(set.sel);
-    uint32_t i, r = RATE16[k->rate], play = playing && s16 > pat_at ? ((s16 - 1u - pat_at) / r) % k->len : 99u;
-    char a[8], b[8], c[8], d[8], info[32];
-    const char *names[4] = {"STEP", "COLOUR", "VOICING", "HOLD"}, *vals[4] = {a, b, c, d};
-    float v[4];
-    static const char *const RNU[7] = {"I", "II", "III", "IV", "V", "VI", "VII"};
-    if (cs->on) {
-        sc_cpy(info, RNU[cs->deg % 7u]);
-        if (cs->deg >= 7u)
-            sc_cat(info, "'");
-        sc_cat(info, "  ");
-        sc_cat(info, trk_poly(set.sel) ? COLOUR_NAME[cs->colour] : "NOTE");
-    } else
-        sc_cpy(info, "REST");
-    ui_text(6, 24, 1, info, K_MID);
-    ui_text_r(234, 24, 1, RATE_NAME[k->rate], K_DIM);
-    for (i = 0; i < k->len; i++) {
-        const step_t *s = &k->st[i];
-        int32_t x = 8 + 14 * (int32_t)i, j;
-        uint16_t edge = i == ui.cur ? K_INK : K_FAINT;
-        if (i == play)
-            cv_rect(x, 36, 12, 140, K_FAINT);
-        cv_rect(x, 36, 12, 1, edge);
-        cv_rect(x, 175, 12, 1, edge);
-        cv_rect(x, 36, 1, 140, edge);
-        cv_rect(x + 11, 36, 1, 140, edge);
-        if (!s->on)
-            continue;
-        {
-            const int8_t *sh = COLOUR[trk_poly(set.sel) ? s->colour : 0];
-            uint32_t g;
-            for (j = 0; j < 4 && sh[j] != 99; j++)
-                cv_rect(x + 2, 168 - ((int32_t)s->deg + sh[j]) * 6, 8, 3, i == play ? K_INK : col);
-            for (g = 1; g < s->gate && i + g < k->len; g++)   /* the gate: a trace into the steps it holds */
-                cv_rect(x + 14 * (int32_t)g, 170 - (int32_t)s->deg * 6, 12, 1, mix565(col, K_BG, 0.5f));
-        }
-        ui_num(a, s->deg % 7u + 1u, 1);
-        ui_text_c(x + 6, 181, 1, a, i == ui.cur ? K_INK : K_MID);
-    }
-    ui_num(a, ui.cur + 1u, 2);
-    sc_cpy(b, trk_poly(set.sel) ? COLOUR_NAME[cs->on ? cs->colour : k->brush] : "NOTE");
-    sc_cpy(c, VOICING_NAME[cs->voicing]);
-    ui_num(d, cs->gate, 1);
-    v[0] = (float)ui.cur / (float)(k->len > 1u ? k->len - 1u : 1u);
-    v[1] = (float)(cs->on ? cs->colour : k->brush) / (float)(NCOLOUR - 1);
-    v[2] = (float)cs->voicing / (float)(NVOICING - 1);
-    v[3] = (float)cs->gate / (float)NSTEP;
     idm_gauges(names, vals, v, col);
 }
 
@@ -4877,8 +4940,8 @@ static void idm_edit_voice(void)
         int32_t px = 8 + 14 * (int32_t)i + 6, yw, yn;
         if (!s->on)
             continue;
-        yw = 176 - (int32_t)s->deg * 3;
-        yn = 176 - clamp((int32_t)s->deg + mut[set.sel][i], 0, 13) * 3;
+        yw = 176 - clamp(semi_deg(s->note[0], 0), 0, 13) * 3;
+        yn = 176 - clamp(semi_deg(s->note[0], 0) + mut[set.sel][i], 0, 13) * 3;
         cv_rect(px - 4, yw, 9, 1, dim);
         if (yn != yw)
             cv_rect(px, yn < yw ? yn : yw, 1, (yn < yw ? yw - yn : yn - yw) + 1, dim);
@@ -5358,9 +5421,7 @@ static void idm_screen(void)
         sc_cat(t, "  ");
         sc_cat(t, PG_NAME[pg()]);
         idm_header(t, "", ui.page[ui.ctx], CTX_N[ui.ctx]);
-        if (pg() == EP_STEPS)
-            idm_edit_steps();
-        else if (pg() == EP_ROLL)
+        if (pg() == EP_ROLL)
             idm_edit_roll();
         else if (pg() == EP_TRACK)
             idm_edit_track();
@@ -5429,6 +5490,12 @@ void app_frame(void)
 }
 
 #ifdef PLAT_HOST
+static int step_root(const step_t *s)
+{
+    int32_t root;
+    step_colour(s, &root);
+    return s->n > 1u ? (int)(((root % 7) + 7) % 7) : (int)root;
+}
 int app_expect(const char *what, int *got)
 {
     const track_t *k = &set.trk[set.sel];
@@ -5456,10 +5523,16 @@ int app_expect(const char *what, int *got)
         *got = ui.cur;
     else if (!strcmp(what, "on"))
         *got = s->on;
-    else if (!strcmp(what, "deg"))
-        *got = s->deg;
-    else if (!strcmp(what, "colour"))
-        *got = s->colour;
+    else if (!strcmp(what, "deg"))       /* the step's note as a degree of the scale (a chord: its root's, 0..6) */
+        *got = step_root(s);
+    else if (!strcmp(what, "notes"))     /* how many notes the step has */
+        *got = s->n;
+    else if (!strcmp(what, "pen"))       /* ROLL's cursor pitch, semitones */
+        *got = ui.roll_pen;
+    else if (!strcmp(what, "lock"))
+        *got = set.lock;
+    else if (!strncmp(what, "note", 4) && what[4] >= '0' && what[4] <= '3' && !what[5])   /* noteN: its Nth, semitones */
+        *got = what[4] - '0' < (int)s->n ? s->note[what[4] - '0'] : -99;
     else if (!strcmp(what, "rat"))
         *got = s->rat;
     else if (!strcmp(what, "chance"))
@@ -5534,12 +5607,12 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "koct"))
         *got = ui.koct;
     else if (!strcmp(what, "soct"))
-        *got = s->oct;
+        *got = idiv(semi_deg(s->note[0], 0), 7);
     else if (!strcmp(what, "rec"))
         *got = rec_on;
     else if (!strncmp(what, "st", 2) && what[2] >= '0' && what[2] <= '9') {   /* stN: step N's degree (-1: off) */
         const step_t *q = &k->st[atoi(what + 2) % NSTEP];
-        *got = q->on ? (int)q->deg : -1;
+        *got = q->on ? step_root(q) : -1;
     } else if (!strncmp(what, "gate", 4) && what[4] >= '0' && what[4] <= '9')
         *got = k->st[atoi(what + 4) % NSTEP].gate;
     else if (!strcmp(what, "shatter"))
@@ -5556,8 +5629,6 @@ int app_expect(const char *what, int *got)
         *got = k->drive;
     else if (!strcmp(what, "brush"))
         *got = k->brush;
-    else if (!strcmp(what, "voicing"))
-        *got = s->voicing;
     else if (!strcmp(what, "gate"))
         *got = s->gate;
     else if (!strcmp(what, "len"))

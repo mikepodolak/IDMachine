@@ -30,13 +30,13 @@ expect st0 2
 tap PLAY
 wait 2400
 expect last1 2
-# the keys lead: v, and the bass moves with it (iii from v: vii)
+# the keys lead: v, and the bass moves with it, the nearer way (iii from v: vii, below)
 key w4 down 100
 wait 60
 key w4 up
 expect brdeg 4
 wait 2400
-expect last1 6
+expect last1 -1
 # the BRAIN page: the bass FITs instead (iii to v's nearest tone: ii, the fifth of v)
 spin SELECT 3
 expect page 3
