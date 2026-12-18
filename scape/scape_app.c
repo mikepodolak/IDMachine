@@ -45,7 +45,9 @@
  *   ARP: EDIT's GEN (as PULSE's ARP)
  *   EDIT  2 ROLL     K: STEP NOTE LENGTH VEL   the steps as a piano roll (SEQ again from STEPS); SEL: a note in at the
  *                    pen, or out; SEL held + K1 the note moved along, + K2 the track up or down the scale, + K3 colour
- *   SEQ: EDIT's STEPS (again: ROLL), the selected track's steps (as PULSE's SEQ)
+ *   (0.12: the buttons as PULSE's: HOME the song; SEQ the track's notes and loop (STEPS ROLL STEP+ LOOP GEN); EDIT
+ *    its sound (OSC EDGE VOICE); ENV (AMP PITCH); LFO (LFO SPRAY); FX (FX BREAKS; there, FX toggles SHATTER, held
+ *    anywhere it's SHATTER while held); GLO (DEMOS CPU); a context's button again: its next page; ARP: GEN), the selected track's steps (as PULSE's SEQ)
  *   HOME held + a white key: that pattern (A1 .. D4) next, at the bar's end; with SEL held too: the pattern copied there
  *   EDIT  1 STEPS    K: STEP COLOUR VOICING LENGTH white keys write the degree and move on, the top key a rest,
  *                                                  SEL clears the step
@@ -70,7 +72,7 @@
 #include "voice.h"
 
 #define IDM_ROLE "SCAPE"
-#define IDM_VERSION "0.11.0 ROLL"
+#define IDM_VERSION "0.12.0 BUTTONS"
 #define NTRACK 8
 #define NSTEP 16
 
@@ -160,6 +162,8 @@ static const char *const LSHAPE_NAME[NSHAPE] = {"SINE", "TRI", "SAW UP", "SAW DN
 
 /* ------------------------------------------------------------------ settings --- */
 enum { SN_RATIO, SN_INDEX, SN_ATTACK, SN_RELEASE, SN_FEEDBK, SN_DECAY, SN_SUSTAIN, SN_FILTER, NSND };
+static const uint8_t OSC_IDX[4] = {SN_RATIO, SN_INDEX, SN_FEEDBK, SN_FILTER};   /* EDIT OSC's four */
+static const uint8_t AMP_IDX[4] = {SN_ATTACK, SN_DECAY, SN_SUSTAIN, SN_RELEASE};   /* ENV AMP's four */
 static const char *const SND_NAME[NENGINE][NSND] = {
     {"RATIO", "INDEX", "ATTACK", "RELEASE", "FEEDBK", "DECAY", "SUSTAIN", "FILTER"},
     {"WAVE", "ENVMOD", "ATTACK", "RELEASE", "RESO", "DECAY", "SUSTAIN", "CUTOFF"},
@@ -2497,26 +2501,58 @@ static void idm_stop(void)
 
 /* ------------------------------------------------------------------------ UI --- */
 #define SPLASH_MS 1800u
-enum { CTX_HOME, CTX_EDIT, CTX_GLO };
-enum { HP_STRATA, HP_KEY, HP_BRAIN, HP_MIXER, HP_FX, HP_BREAKS, HP_CHANCE, HP_ARRANGE, HP_SONG, NHOME };
-enum { GP_DEMOS, GP_CPU, NGLO };
-static const char *const GLO_PAGE[NGLO] = {"DEMOS", "CPU"};
-enum { EP_STEPS, EP_ROLL, EP_STEPX, EP_SOUND, EP_SHAPE, EP_EDGE, EP_MOTION, EP_VOICE, EP_TRACK, EP_NOTE, EP_GEN, NEDIT };
-static const char *const HOME_PAGE[NHOME] = {"STRATA", "KEY", "BRAIN", "MIXER", "FX", "BREAKS", "CHANCE", "ARRANGE", "SONG"};
-static const char *const EDIT_PAGE[NEDIT] = {"STEPS", "ROLL", "STEP+", "SOUND", "SHAPE", "EDGE", "MOTION", "VOICE", "TRACK", "NOTE", "GEN"};
+/* The buttons, as PULSE's: each opens its own pages (SELECT turns through them). HOME the song and how it plays;
+ * SEQ the selected track's notes and timing; EDIT its sound; ENV its envelopes; LFO its movement; FX the effects
+ * (SHATTER, the gaps); GLO the instrument (demos, CPU). ARP: SEQ's GEN */
+enum { CTX_HOME, CTX_SEQ, CTX_EDIT, CTX_ENV, CTX_LFO, CTX_FX, CTX_GLO, NCTX };
+enum {
+    HP_STRATA, HP_KEY, HP_BRAIN, HP_MIXER, HP_CHANCE, HP_ARRANGE, HP_SONG,   /* HOME */
+    EP_STEPS, EP_ROLL, EP_STEPX, EP_TRACK, EP_GEN,   /* SEQ */
+    EP_SOUND, EP_EDGE, EP_VOICE,         /* EDIT: OSC, EDGE, VOICE */
+    EP_SHAPE, EP_PITCH,                  /* ENV: AMP, PITCH */
+    EP_MOTION, EP_SPRAY,                 /* LFO: LFO, SPRAY */
+    HP_FX, HP_BREAKS,                    /* FX */
+    GP_DEMOS, GP_CPU,                    /* GLO */
+    NPG
+};
+static const char *const PG_NAME[NPG] = {"STRATA", "KEY", "BRAIN", "MIXER", "CHANCE", "ARRANGE", "SONG",
+                                         "STEPS", "ROLL", "STEP+", "LOOP", "GEN",
+                                         "OSC", "EDGE", "VOICE", "AMP", "PITCH", "LFO", "SPRAY",
+                                         "FX", "BREAKS", "DEMOS", "CPU"};
+#define CTX_MAXPG 7
+static const uint8_t CTX_PG[NCTX][CTX_MAXPG] = {
+    {HP_STRATA, HP_KEY, HP_BRAIN, HP_MIXER, HP_CHANCE, HP_ARRANGE, HP_SONG},
+    {EP_STEPS, EP_ROLL, EP_STEPX, EP_TRACK, EP_GEN},
+    {EP_SOUND, EP_EDGE, EP_VOICE},
+    {EP_SHAPE, EP_PITCH},
+    {EP_MOTION, EP_SPRAY},
+    {HP_FX, HP_BREAKS},
+    {GP_DEMOS, GP_CPU},
+};
+static const uint8_t CTX_N[NCTX] = {7, 5, 3, 2, 2, 2, 2};
 static struct {
     uint32_t keys, btn, boot, knob_at, msg_until;
     int32_t knob_last;
     char msg[2][20];
     uint32_t fx_at;                      /* the FX button's press (SHATTER: a hold is momentary) */
+    uint8_t fx_open;                     /* FX pressed to open its pages: held, SHATTER for as long */
     uint32_t ov_until;                   /* PRESET: the sound shown, until */
     uint32_t demo_at;                    /* GLO DEMOS: when LOAD was first pressed (a second press within 3 s loads) */
     int8_t koct;                         /* OCT-/OCT+: the keys' octave, -3..3 */
     uint8_t song_cur;                    /* SONG: the chain entry the cursor is on (song_len: past the end, to add) */
     int8_t roll_pen, roll_lo;            /* ROLL: the pitch a new note goes in at; the lowest row showing */
-    uint8_t ctx, page[3], redraw, cur, chord_key, fx_mom, glo_from, demo, demo_arm, sel_used;   /* sel_used: SEL held
+    uint8_t ctx, page[NCTX], redraw, cur, chord_key, fx_mom, glo_from, demo, demo_arm, sel_used;   /* sel_used: SEL held
                                           * for something else (PRESET, SPACE): its release clears nothing */   /* cur: the STEPS page's step; chord_key: the last chord key + 1 */
 } ui;
+static uint32_t pg(void) { return CTX_PG[ui.ctx][ui.page[ui.ctx] % CTX_N[ui.ctx]]; }   /* the page showing */
+static void go_page(uint32_t c, uint32_t id)   /* to a context's page */
+{
+    uint32_t i;
+    ui.ctx = (uint8_t)c;
+    for (i = 0; i < CTX_N[c]; i++)
+        if (CTX_PG[c][i] == id)
+            ui.page[c] = (uint8_t)i;
+}
 
 void app_say(const char *a, const char *b)
 {
@@ -2832,7 +2868,7 @@ static void idm_chord_key(uint32_t k, int w, uint32_t vel)
                  n > 1u ? ROLE_DETUNE[set.trk[t].fam] * ((float)i - 0.5f * (float)(n - 1u)) / (float)n * 2.0f : 0.0f);
     trk_last_deg[t] = (int8_t)w;
     ui.chord_key = (uint8_t)(w + 1);
-    if (set.lead && !rec_on && !(ui.ctx == CTX_EDIT && (ui.page[CTX_EDIT] == EP_STEPS || ui.page[CTX_EDIT] == EP_ROLL))) {   /* the brain: this chord
+    if (set.lead && !rec_on && !((pg() == EP_STEPS || pg() == EP_ROLL))) {   /* the brain: this chord
                                           * (not while writing: REC, STEPS) */
         brain_set(w, trk_poly(t) ? set.trk[t].brush : 1u);
         br_keys |= 1u << k;
@@ -2897,10 +2933,10 @@ static void idm_knob(uint32_t i, int32_t e)   /* K1..K4: whatever the page shows
 {
     track_t *k = &set.trk[set.sel];
     int32_t one = e > 0 ? 1 : -1;
-    if (ui.ctx == CTX_GLO) {
-        if (ui.page[CTX_GLO] == GP_CPU && i == 0u)   /* CPU: K1 the counts back to 0 */
+    if (pg() >= GP_DEMOS) {
+        if (pg() == GP_CPU && i == 0u)   /* CPU: K1 the counts back to 0 */
             cpu_over = cpu_clip = cpu_shed = 0, cpu_vox_peak = 0, cpu_peak = 0.0f;
-        else if (ui.page[CTX_GLO] == GP_DEMOS && i == 0u) {   /* DEMOS: K1 one */
+        else if (pg() == GP_DEMOS && i == 0u) {   /* DEMOS: K1 one */
             ui.demo = (uint8_t)((((int32_t)ui.demo + e) % NSCENE + NSCENE) % NSCENE);
             ui.demo_arm = 0;
         }
@@ -2909,8 +2945,8 @@ static void idm_knob(uint32_t i, int32_t e)   /* K1..K4: whatever the page shows
         ui.redraw = 1;
         return;
     }
-    if (ui.ctx == CTX_HOME) {
-        if (ui.page[CTX_HOME] == HP_MIXER) {   /* K1..K4: four tracks' levels; SEL held: their SPACE (the send) */
+    if (pg() <= HP_SONG || pg() == HP_FX || pg() == HP_BREAKS) {   /* (HOME's pages, FX's) */
+        if (pg() == HP_MIXER) {   /* K1..K4: four tracks' levels; SEL held: their SPACE (the send) */
             uint32_t t = (set.sel / 4u) * 4u + i;
             if (plat_buttons() & 1u << B_SEL) {
                 set.trk[t].send = bump(set.trk[t].send, e * 4, 0, 127);
@@ -2918,7 +2954,7 @@ static void idm_knob(uint32_t i, int32_t e)   /* K1..K4: whatever the page shows
             }
             else
                 set.trk[t].level = bump(set.trk[t].level, e * 4, 0, 127);
-        } else if (ui.page[CTX_HOME] == HP_SONG) {   /* CURSOR PATTERN REPEATS LENGTH (as PULSE); SEL held: K3 the
+        } else if (pg() == HP_SONG) {   /* CURSOR PATTERN REPEATS LENGTH (as PULSE); SEL held: K3 the
                                           * entry's CHORD for the brain, K4 a copy of the entry in (right), it out (left) */
             uint32_t c = ui.song_cur, selh = plat_buttons() >> B_SEL & 1u;
             if (i == 0u)
@@ -2949,7 +2985,7 @@ static void idm_knob(uint32_t i, int32_t e)   /* K1..K4: whatever the page shows
                 } else if (i == 2u)
                     set.chain_rep[c] = bump(set.chain_rep[c], e, 1, 16);
             }
-        } else if (ui.page[CTX_HOME] == HP_BREAKS) {   /* GAPS LENGTH KEEP FREEZE */
+        } else if (pg() == HP_BREAKS) {   /* GAPS LENGTH KEEP FREEZE */
             if (i == 0u)
                 gc.gaps = bump(gc.gaps, e * 2, 0, 127);
             else if (i == 1u)
@@ -2958,7 +2994,7 @@ static void idm_knob(uint32_t i, int32_t e)   /* K1..K4: whatever the page shows
                 gc.gap_keep = bump(gc.gap_keep, one, 0, NGK - 1);
             else
                 gc.freeze = bump(gc.freeze, e * 2, 0, 127);
-        } else if (ui.page[CTX_HOME] == HP_ARRANGE) {   /* SHAPE LENGTH HARMONY PATTERNS */
+        } else if (pg() == HP_ARRANGE) {   /* SHAPE LENGTH HARMONY PATTERNS */
             if (i == 0u) {
                 uint32_t was = gc.a_shape;
                 gc.a_shape = bump(gc.a_shape, one, 0, NAS - 1);
@@ -2977,7 +3013,7 @@ static void idm_knob(uint32_t i, int32_t e)   /* K1..K4: whatever the page shows
                     arr_plan();
             } else
                 gc.a_pats = bump(gc.a_pats, e * 2, 0, 127);
-        } else if (ui.page[CTX_HOME] == HP_CHANCE) {   /* DEPTH WHAT WHO DRIFT (as PULSE's) */
+        } else if (pg() == HP_CHANCE) {   /* DEPTH WHAT WHO DRIFT (as PULSE's) */
             if (i == 0u)
                 gc.depth = bump(gc.depth, e * 2, 0, 127);
             else if (i == 1u)
@@ -2989,7 +3025,7 @@ static void idm_knob(uint32_t i, int32_t e)   /* K1..K4: whatever the page shows
                 if (!gc.drift)           /* (off: the sounds home) */
                     memset(drift_off, 0, sizeof drift_off);
             }
-        } else if (ui.page[CTX_HOME] == HP_BRAIN) {   /* LEADS FOLLOWS CHORD ALL */
+        } else if (pg() == HP_BRAIN) {   /* LEADS FOLLOWS CHORD ALL */
             if (i == 0u)
                 set.lead = (uint8_t)(((int32_t)set.lead + one + NLEAD) % NLEAD);
             else if (i == 1u)
@@ -3007,7 +3043,7 @@ static void idm_knob(uint32_t i, int32_t e)   /* K1..K4: whatever the page shows
                 for (t = 0; t < NTRACK; t++)
                     set.trk[t].follow = (uint8_t)f;
             }
-        } else if (ui.page[CTX_HOME] == HP_FX) {   /* DELAY FEEDBK SHATTER FILTER */
+        } else if (pg() == HP_FX) {   /* DELAY FEEDBK SHATTER FILTER */
             if (i == 0u)
                 set.dly = bump(set.dly, one, 1, 4);
             else if (i == 1u)
@@ -3027,7 +3063,7 @@ static void idm_knob(uint32_t i, int32_t e)   /* K1..K4: whatever the page shows
             set.cutoff = bump(set.cutoff, e * 4, 0, 127);
     } else {
         step_t *s = &k->st[ui.cur];
-        switch (ui.page[CTX_EDIT]) {
+        switch (pg()) {
         case EP_STEPS:
             if (i == 0u)
                 ui.cur = (uint8_t)((((int32_t)ui.cur + e) % (int32_t)k->len + (int32_t)k->len) % (int32_t)k->len);
@@ -3082,8 +3118,8 @@ static void idm_knob(uint32_t i, int32_t e)   /* K1..K4: whatever the page shows
             else
                 s->late = bump(s->late, e, 0, 7);
             break;
-        case EP_SOUND:
-            k->snd[i] = bump(k->snd[i], e * (i == 0u && k->engine == E_FM ? 8 : i == 0u && k->engine == E_WT ? 16 : 3), 0, 127);
+        case EP_SOUND:                   /* OSC: the tone (ratio/wave/table, index/envmod/position, feedback/reso, filter) */
+            k->snd[OSC_IDX[i]] = bump(k->snd[OSC_IDX[i]], e * (i == 0u && k->engine == E_FM ? 8 : i == 0u && k->engine == E_WT ? 16 : 3), 0, 127);
             break;
         case EP_EDGE:
             if (i == 0u)
@@ -3115,17 +3151,19 @@ static void idm_knob(uint32_t i, int32_t e)   /* K1..K4: whatever the page shows
             else
                 k->mutate = bump(k->mutate, e * 4, 0, 127);
             break;
-        case EP_SHAPE:
-            k->snd[4u + i] = bump(k->snd[4u + i], e * 3, 0, 127);
+        case EP_SHAPE:                   /* AMP: ATTACK DECAY SUSTAIN RELEASE */
+            k->snd[AMP_IDX[i]] = bump(k->snd[AMP_IDX[i]], e * 3, 0, 127);
             break;
-        case EP_NOTE:                    /* NOTE: PITCH SWOOP SPRAY WIDTH */
+        case EP_PITCH:                   /* PITCH: each note swooping home; how long */
             if (i == 0u)
                 gc.p_amt[set.sel] = (int8_t)clamp((int32_t)gc.p_amt[set.sel] + one, -48, 48);
             else if (i == 1u)
                 gc.p_time[set.sel] = bump(gc.p_time[set.sel], e * 2, 0, 127);
-            else if (i == 2u)
+            break;
+        case EP_SPRAY:                   /* SPRAY: each note its own; WIDTH: its own place */
+            if (i == 0u)
                 gc.spray[set.sel] = bump(gc.spray[set.sel], e * 2, 0, 127);
-            else
+            else if (i == 1u)
                 gc.width[set.sel] = bump(gc.width[set.sel], e * 2, 0, 127);
             break;
         case EP_GEN: {                   /* GEN: LOCK LENGTH DEST RANGE (as PULSE's) */
@@ -3242,7 +3280,7 @@ static void idm_input(void)
             ui.redraw = 1;
             continue;
         }
-        if (w >= 0 && ui.ctx == CTX_HOME && ui.page[CTX_HOME] == HP_SONG) {   /* SONG: a pattern into the chain */
+        if (w >= 0 && pg() == HP_SONG) {   /* SONG: a pattern into the chain */
             uint32_t c = ui.song_cur < NCHAIN ? ui.song_cur : NCHAIN - 1u;
             if ((btn & 1u << B_SEL) && c < set.song_len) {   /* SEL held: in before the cursor's entry */
                 chain_insert(c, (uint32_t)w, 1, 0);
@@ -3263,7 +3301,7 @@ static void idm_input(void)
             static const uint8_t BK[11] = PLAT_BLACK_KEYS;
             uint32_t b;
             for (b = 0; b < NTRACK; b++)
-                if (BK[b] == k && ui.ctx == CTX_HOME && ui.page[CTX_HOME] == HP_MIXER) {
+                if (BK[b] == k && pg() == HP_MIXER) {
                     set.trk[b].shin ^= 1u;
                     set_dirty = 1;
                     ui.redraw = 1;
@@ -3271,7 +3309,7 @@ static void idm_input(void)
             continue;
         }
         if (ui.ctx == CTX_GLO) {         /* GLO DEMOS: white key 1 loads the chosen (pressed again within 3 s) */
-            if (ui.page[CTX_GLO] == GP_DEMOS && w == 0) {
+            if (pg() == GP_DEMOS && w == 0) {
                 if (!ui.demo_arm || plat_ms() - ui.demo_at > 3000u) {
                     ui.demo_arm = 1;
                     ui.demo_at = plat_ms();
@@ -3291,7 +3329,7 @@ static void idm_input(void)
                     app_say("LOADED", SCENE_NAME[ui.demo]);
                 }
             }
-        } else if (ui.ctx == CTX_HOME && ui.page[CTX_HOME] == HP_ARRANGE && (btn & 1u << B_SEL)) {   /* ARRANGE: SEL
+        } else if (pg() == HP_ARRANGE && (btn & 1u << B_SEL)) {   /* ARRANGE: SEL
                                           * + a key, printed into the song, its patterns from that key's on */
             char nm[3];
             pat_name(nm, (uint32_t)w);
@@ -3303,26 +3341,26 @@ static void idm_input(void)
                 app_say("PRINTED FROM", nm);
             }
             ui.redraw = 1;
-        } else if (ui.ctx == CTX_HOME && ui.page[CTX_HOME] == HP_CHANCE) {   /* CHANCE: a white key rolls */
+        } else if (pg() == HP_CHANCE) {   /* CHANCE: a white key rolls */
             idm_roll();
             app_say("ROLLED", CW_NAME[gc.what]);
             ui.redraw = 1;
-        } else if (ui.ctx == CTX_EDIT && ui.page[CTX_EDIT] == EP_GEN && (btn & 1u << B_SEL)) {   /* GEN: SEL + a
+        } else if (pg() == EP_GEN && (btn & 1u << B_SEL)) {   /* GEN: SEL + a
                                           * pattern key, printed there (as PULSE's) */
             char nm[3];
             pat_name(nm, (uint32_t)w);
             ui.sel_used = 1;
             app_say(gen_print((uint32_t)w) ? "GEN PRINTED TO" : "NO GEN: COPIED TO", nm);
             ui.redraw = 1;
-        } else if (ui.ctx == CTX_HOME && ui.page[CTX_HOME] == HP_MIXER) {   /* the mixer: white keys mute tracks */
+        } else if (pg() == HP_MIXER) {   /* the mixer: white keys mute tracks */
             if (w < NTRACK) {
                 set.trk[w].mute ^= 1u;
                 if (set.trk[w].mute)
                     trk_release((uint32_t)w);
                 set_dirty = 1;
             }
-        } else if (ui.ctx == CTX_EDIT && (ui.page[CTX_EDIT] == EP_STEPS || ui.page[CTX_EDIT] == EP_ROLL)) {
-            if (ui.page[CTX_EDIT] == EP_ROLL && w < 15)   /* (ROLL: the pen goes where the key put the note) */
+        } else if ((pg() == EP_STEPS || pg() == EP_ROLL)) {
+            if (pg() == EP_ROLL && w < 15)   /* (ROLL: the pen goes where the key put the note) */
                 ui.roll_pen = (int8_t)clamp((int32_t)w + 7 * ui.koct, -21, 27);
             idm_write_step(w);
             if (w < 15)
@@ -3340,7 +3378,7 @@ static void idm_input(void)
             continue;
         if (k == B_PLAY) {
             if (!playing) {
-                song_from = ui.ctx == CTX_HOME && ui.page[CTX_HOME] == HP_SONG && ui.song_cur < set.song_len
+                song_from = pg() == HP_SONG && ui.song_cur < set.song_len
                                 ? ui.song_cur : 0u;   /* (the song from the cursor, on the SONG page) */
                 idm_play_from_top();
                 playing = 1;
@@ -3365,24 +3403,37 @@ static void idm_input(void)
             }
             ui.knob_last = -1;
             ui.redraw = 1;
-        } else if (k == B_EDIT || k == B_HOME || k == B_SEQ || k == B_ARP) {   /* SEQ: the track's STEPS, ARP: its
-                                          * GEN (as PULSE's) */
-            if (k == B_SEQ)              /* (again: STEPS and ROLL, in turn) */
-                ui.page[CTX_EDIT] = ui.ctx == CTX_EDIT && ui.page[CTX_EDIT] == EP_STEPS ? EP_ROLL : EP_STEPS;
-            else if (k == B_ARP)
-                ui.page[CTX_EDIT] = EP_GEN;
-            ui.ctx = k == B_HOME ? CTX_HOME : CTX_EDIT;
+        } else if (k == B_EDIT || k == B_HOME || k == B_SEQ || k == B_ARP || k == B_ENV || k == B_LFO) {   /* each its
+                                          * own pages (as PULSE's); ARP: SEQ's GEN */
+            uint32_t c = k == B_HOME ? CTX_HOME : k == B_SEQ || k == B_ARP ? CTX_SEQ : k == B_ENV ? CTX_ENV : k == B_LFO ? CTX_LFO
+                                                                                                        : CTX_EDIT;
+            if (k == B_ARP)
+                go_page(CTX_SEQ, EP_GEN);
+            else if (ui.ctx == c && c == CTX_HOME)   /* (HOME again: STRATA) */
+                ui.page[c] = 0;
+            else if (ui.ctx == c)        /* (again: its next page) */
+                ui.page[c] = (uint8_t)((ui.page[c] + 1u) % CTX_N[c]);
+            ui.ctx = (uint8_t)c;
             ui.knob_last = -1;
             ui.redraw = 1;
             if (ann_on())
-                ann_say(ui.ctx == CTX_EDIT ? FAM_NAME[set.trk[set.sel].fam] : IDM_ROLE, 0, ANN_NOW);
+                ann_say(ui.ctx == CTX_HOME ? IDM_ROLE : FAM_NAME[set.trk[set.sel].fam], 0, ANN_NOW);
         } else if (k == B_SEL) {
             ui.sel_used = 0;
-        } else if (k == B_FX) {          /* SHATTER: a tap toggles it; held, it's on only while held */
+        } else if (k == B_FX) {          /* FX: its pages; there, a tap toggles SHATTER; held anywhere, SHATTER only
+                                          * while held */
             ui.fx_at = plat_ms();
-            ui.fx_mom = !set.sh_on;
-            set.sh_on ^= 1u;
-            app_say("SHATTER", set.sh_on ? "ON" : "OFF");
+            if (ui.ctx != CTX_FX) {
+                ui.ctx = CTX_FX;
+                ui.fx_open = 1;
+                ui.fx_mom = 0;
+                ui.knob_last = -1;
+            } else {
+                ui.fx_open = 0;
+                ui.fx_mom = !set.sh_on;
+                set.sh_on ^= 1u;
+                app_say("SHATTER", set.sh_on ? "ON" : "OFF");
+            }
         } else if (k == B_REC) {         /* REC: the chord keys write as they're played (an overdub) */
             rec_on ^= 1u;
             app_say("REC", rec_on ? (playing ? "ON: OVERDUB" : "ON: STEP BY STEP") : "OFF");
@@ -3408,12 +3459,12 @@ static void idm_input(void)
         }
     }
     if ((e = plat_enc(EN_SELECT)) != 0) {   /* SELECT: the page */
-        uint32_t n = ui.ctx == CTX_HOME ? NHOME : ui.ctx == CTX_GLO ? NGLO : NEDIT;
+        uint32_t n = CTX_N[ui.ctx];
         ui.page[ui.ctx] = (uint8_t)(((int32_t)ui.page[ui.ctx] + e % (int32_t)n + (int32_t)n) % (int32_t)n);
         ui.knob_last = -1;
         ui.redraw = 1;
         if (ann_on())
-            ann_say(ui.ctx == CTX_HOME ? HOME_PAGE[ui.page[0]] : ui.ctx == CTX_GLO ? GLO_PAGE[ui.page[2]] : EDIT_PAGE[ui.page[1]], 0, ANN_NOW);
+            ann_say(PG_NAME[pg()], 0, ANN_NOW);
     }
     if ((e = plat_enc(EN_ALGO)) != 0) {     /* ALGO: the track */
         char t[20];
@@ -3448,12 +3499,19 @@ static void idm_input(void)
     if (keys != ui.keys || btn != ui.btn)
         ui.redraw = 1;
     ui.keys = keys;
+    if ((btn & 1u << B_FX) && ui.fx_open && plat_ms() - ui.fx_at > 400u && !set.sh_on) {
+        ui.fx_open = 0;                  /* (held, opening the pages: SHATTER while it's held) */
+        ui.fx_mom = 1;
+        set.sh_on = 1;
+        app_say("SHATTER", "HELD");
+    }
+    if (!(btn & 1u << B_FX))
+        ui.fx_open = 0;
     if (!(btn & 1u << B_FX) && (ui.btn & 1u << B_FX) && ui.fx_mom && plat_ms() - ui.fx_at > 400u) {
         set.sh_on = 0;                   /* (held: let go, it stops) */
         app_say("SHATTER", "OFF");
     }
-    if (!(btn & 1u << B_SEL) && (ui.btn & 1u << B_SEL) && !ui.sel_used && ui.ctx == CTX_HOME
-        && ui.page[CTX_HOME] == HP_CHANCE) {   /* CHANCE: SEL, the last roll taken back */
+    if (!(btn & 1u << B_SEL) && (ui.btn & 1u << B_SEL) && !ui.sel_used && pg() == HP_CHANCE) {   /* CHANCE: SEL, the last roll taken back */
         if (roll_ok) {
             uint32_t t;
             for (t = 0; t < NTRACK; t++)
@@ -3464,30 +3522,26 @@ static void idm_input(void)
         } else
             app_say("NOTHING TO UNDO", "");
     }
-    if (!(btn & 1u << B_SEL) && (ui.btn & 1u << B_SEL) && !ui.sel_used && ui.ctx == CTX_HOME
-        && ui.page[CTX_HOME] == HP_ARRANGE && gc.a_shape) {   /* ARRANGE: SEL, a new plan */
+    if (!(btn & 1u << B_SEL) && (ui.btn & 1u << B_SEL) && !ui.sel_used && pg() == HP_ARRANGE && gc.a_shape) {   /* ARRANGE: SEL, a new plan */
         arr_prog[0] = -1;
         rnd_seed ^= plat_ms() * 2654435761u + 1u;
         arr_plan();
         app_say("ARRANGE", "NEW PLAN");
     }
-    if (!(btn & 1u << B_SEL) && (ui.btn & 1u << B_SEL) && !ui.sel_used && ui.ctx == CTX_EDIT
-        && ui.page[CTX_EDIT] == EP_GEN) {   /* GEN: SEL, a new register */
+    if (!(btn & 1u << B_SEL) && (ui.btn & 1u << B_SEL) && !ui.sel_used && pg() == EP_GEN) {   /* GEN: SEL, a new register */
         gen_reg[set.sel] = (uint16_t)(rnd_u() | 1u);
         app_say("GEN", "NEW SEED");
     }
-    if (!(btn & 1u << B_SEL) && (ui.btn & 1u << B_SEL) && !ui.sel_used && ui.ctx == CTX_HOME
-        && ui.page[CTX_HOME] == HP_SONG) {   /* SONG: SEL, song mode on, off */
+    if (!(btn & 1u << B_SEL) && (ui.btn & 1u << B_SEL) && !ui.sel_used && pg() == HP_SONG) {   /* SONG: SEL, song mode on, off */
         set.song_on = (uint8_t)(set.song_len ? !set.song_on : 0u);
         song_started = 0;
         set_dirty = 1;
         app_say("SONG", set.song_on ? "ON" : set.song_len ? "OFF" : "EMPTY");
     }
-    if (!(btn & 1u << B_SEL) && (ui.btn & 1u << B_SEL) && !ui.sel_used && ui.ctx == CTX_EDIT
-        && ui.page[CTX_EDIT] <= EP_STEPX) {   /* SEL (let go, not used for anything else): the step cleared (ROLL:
+    if (!(btn & 1u << B_SEL) && (ui.btn & 1u << B_SEL) && !ui.sel_used && (pg() == EP_STEPS || pg() == EP_ROLL || pg() == EP_STEPX)) {   /* SEL (let go, not used for anything else): the step cleared (ROLL:
                                           * a rest, a note put in at the pen) */
         step_t *st = &set.trk[set.sel].st[ui.cur];
-        if (ui.page[CTX_EDIT] == EP_ROLL && !st->on) {
+        if (pg() == EP_ROLL && !st->on) {
             st->on = 1, st->colour = set.trk[set.sel].brush, st->voicing = 0, st->gate = 1, st->vel = 100;
             st->rat = 1, st->chance = 100, st->slide = 0, st->late = 0;
             step_pitch_set(st, ui.roll_pen);
@@ -3502,18 +3556,19 @@ static void idm_input(void)
     plat_glow(1);
     {                                    /* LEDs: the mixer's live tracks on the white keys, else the keys held */
         uint32_t lk = keys;
-        if (ui.ctx == CTX_HOME && ui.page[CTX_HOME] == HP_MIXER) {
+        if (pg() == HP_MIXER) {
             static const uint8_t WK[16] = PLAT_WHITE_KEYS;
             for (k = 0; k < NTRACK; k++)
                 if (!set.trk[k].mute)
                     lk |= 1u << WK[k];
         }
-        if ((btn & 1u << B_HOME) || (ui.ctx == CTX_HOME && ui.page[CTX_HOME] == HP_SONG)) {
+        if ((btn & 1u << B_HOME) || (pg() == HP_SONG)) {
             static const uint8_t WK[16] = PLAT_WHITE_KEYS;
             lk = keys | 1u << WK[set.pat];   /* HOME held, SONG: the pattern playing (as PULSE) */
         }
         plat_leds(btn | (set.sh_on ? 1u << B_FX : 0u) | (rec_on && (!playing || (plat_ms() / 250u) & 1u) ? 1u << B_REC : 0u) | (playing ? 1u << B_PLAY : 0u) | (set_dirty ? 1u << B_SAVE : 0u)
-                      | (ui.ctx == CTX_EDIT ? (ui.page[CTX_EDIT] == EP_STEPS || ui.page[CTX_EDIT] == EP_ROLL ? 1u << B_SEQ : ui.page[CTX_EDIT] == EP_GEN ? 1u << B_ARP : 1u << B_EDIT) : ui.ctx == CTX_GLO ? 1u << B_GLO : 1u << B_HOME),
+                      | (pg() == EP_GEN ? 1u << B_ARP : ui.ctx == CTX_SEQ ? 1u << B_SEQ : ui.ctx == CTX_EDIT ? 1u << B_EDIT : ui.ctx == CTX_ENV ? 1u << B_ENV
+                         : ui.ctx == CTX_LFO ? 1u << B_LFO : ui.ctx == CTX_GLO ? 1u << B_GLO : ui.ctx == CTX_FX ? 0u : 1u << B_HOME),
                   lk);
     }
 }
@@ -3580,6 +3635,8 @@ static void idm_gauges(const char *const *names, const char *const *vals, const 
     for (i = 0; i < 4u; i++) {
         int32_t gx = 30 + 60 * (int32_t)i;
         int lit = idm_knob_lit(i);
+        if (!names[i][0])                /* (no knob there) */
+            continue;
         ui_gauge(gx, 212, 15, v[i], lit ? K_INK : col, K_DIM);
         ui_text_c(gx, 209, 1, vals[i], lit ? K_AMBER : K_INK);
         ui_text_c(gx, 231, 1, names[i], lit ? K_INK : K_DIM);
@@ -4154,48 +4211,60 @@ static void idm_home_song(void)
 /* ---- EDIT 9: NOTE: each note's own: its pitch swooping home (a comet from above, a rise from below), SPRAY (its
  * brightness, colour and length, a little different each time), WIDTH (somewhere else across the stereo) ---- */
 static void aa_line(float x0, float y0, float x1, float y1, uint16_t c, float a);
-static void idm_edit_note(void)
+static void idm_edit_note(int spray)   /* ENV PITCH (each note swooping home), LFO SPRAY (each note its own) */
 {
     uint32_t t = set.sel, i;
     uint16_t col = ROLE_COL_OF(t);
     float amt = (float)gc.p_amt[t], tm = (float)gc.p_time[t] / 127.0f, sp = (float)gc.spray[t] / 127.0f;
-    char a[8], b[8], c[8], d[8], nm[16];
-    const char *names[4] = {"PITCH", "SWOOP", "SPRAY", "WIDTH"}, *vals[4] = {a, b, c, d};
-    float v[4];
-    int32_t px = 8, py = 82;
-    trk_name(nm, t);
-    ui_text(8, 26, 1, nm, col);
-    ui_text_r(232, 26, 1, amt > 0.0f ? "FROM ABOVE" : amt < 0.0f ? "FROM BELOW" : "STRAIGHT", amt != 0.0f ? K_AMBER : K_DIM);
-    cv_rect(8, 82, 224, 1, K_FAINT);     /* the note's pitch over time: where it starts, home at the line */
-    for (i = 0; i <= 112u; i++) {
-        float x = (float)i / 112.0f, k = 1.0f / (0.02f + tm * tm * 1.5f), y = amt * fm_exp2f(-x * k * 1.44f);
-        int32_t X = 8 + (int32_t)i * 2, Y = 82 - (int32_t)((y < 0.0f ? -1.0f : 1.0f) * fm_sqrtf(fm_fabsf(y) / 48.0f) * 44.0f);   /* (a semitone still shows) */
-        if (i)
-            aa_line((float)px, (float)py, (float)X, (float)Y, col, 1.0f);
-        px = X, py = Y;
+    char a[8], b[8], c[8], d[8];
+    const char *names[4] = {"PITCH", "SWOOP", "", ""}, *vals[4] = {a, b, c, d};
+    float v[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    int32_t px = 8, py = 110;
+    if (!spray) {
+        ui_text(8, 26, 1, "EACH NOTE'S PITCH, ARRIVING", K_MID);
+        ui_text_r(232, 26, 1, amt > 0.0f ? "FROM ABOVE" : amt < 0.0f ? "FROM BELOW" : "STRAIGHT", amt != 0.0f ? K_AMBER : K_DIM);
+        cv_rect(8, 110, 224, 1, K_FAINT);   /* the note's pitch over time: where it starts, home at the line */
+        for (i = 0; i <= 112u; i++) {
+            float x = (float)i / 112.0f, k = 1.0f / (0.02f + tm * tm * 1.5f), y = amt * fm_exp2f(-x * k * 1.44f);
+            int32_t X = 8 + (int32_t)i * 2, Y = 110 - (int32_t)((y < 0.0f ? -1.0f : 1.0f) * fm_sqrtf(fm_fabsf(y) / 48.0f) * 64.0f);   /* (a semitone still shows) */
+            if (i)
+                aa_line((float)px, (float)py, (float)X, (float)Y, col, 1.0f);
+            px = X, py = Y;
+        }
+        ui_text_c(120, 184, 1, "PITCH: HOW FAR  SWOOP: HOW LONG", K_DIM);
+        if (gc.p_amt[t] > 0) {
+            a[0] = '+';
+            ui_num(a + 1, (uint32_t)gc.p_amt[t], 1);
+        } else if (gc.p_amt[t] < 0) {
+            a[0] = '-';
+            ui_num(a + 1, (uint32_t)-gc.p_amt[t], 1);
+        } else
+            sc_cpy(a, "0");
+        ui_num(b, gc.p_time[t], 3);
+        c[0] = d[0] = 0;
+        v[0] = ((float)gc.p_amt[t] + 48.0f) / 96.0f;
+        v[1] = tm;
+        idm_gauges(names, vals, v, col);
+        return;
     }
-    for (i = 0; i < 16u; i++) {          /* SPRAY: sixteen notes, as they might come (their brightness, their length) */
+    ui_text(8, 26, 1, "EACH NOTE A LITTLE DIFFERENT", K_MID);
+    for (i = 0; i < 16u; i++) {          /* SPRAY: sixteen notes, as they might come (their brightness, their length; WIDTH
+                                          * where they sit) */
         uint32_t hsh = wt_hash(i * 2654435761u + 7u);
-        float r1 = (float)(hsh & 255u) / 255.0f - 0.5f, r3 = (float)(hsh >> 8 & 255u) / 255.0f - 0.5f;
-        int32_t x = 8 + (int32_t)i * 14, h = 10 + (int32_t)(20.0f * (1.0f + r1 * sp * 1.6f)), w = 4 + (int32_t)(6.0f * (1.0f + r3 * sp * 1.4f));
-        cv_rect(x, 160 - h, w > 12 ? 12 : w, h, mix565(col, K_INK, fm_clampf(0.5f + r1 * sp, 0.0f, 1.0f) * 0.6f));
+        float r1 = (float)(hsh & 255u) / 255.0f - 0.5f, r3 = (float)(hsh >> 8 & 255u) / 255.0f - 0.5f,
+              r4 = (float)(hsh >> 16 & 255u) / 255.0f - 0.5f;
+        int32_t x = 8 + (int32_t)i * 14, h = 16 + (int32_t)(40.0f * (1.0f + r1 * sp * 1.6f)), w = 4 + (int32_t)(6.0f * (1.0f + r3 * sp * 1.4f));
+        cv_rect(x, 140 - h, w > 12 ? 12 : w, h, mix565(col, K_INK, fm_clampf(0.5f + r1 * sp, 0.0f, 1.0f) * 0.6f));
+        cv_rect(120 + (int32_t)(r4 * 2.0f * 110.0f * (float)gc.width[t] / 127.0f) - 1, 160, 3, 6, col);
     }
-    ui_text_c(120, 172, 1, sp > 0.0f ? "EACH NOTE ITS OWN" : "EVERY NOTE THE SAME", sp > 0.0f ? K_MID : K_DIM);
-    if (gc.p_amt[t] > 0) {
-        a[0] = '+';
-        ui_num(a + 1, (uint32_t)gc.p_amt[t], 1);
-    } else if (gc.p_amt[t] < 0) {
-        a[0] = '-';
-        ui_num(a + 1, (uint32_t)-gc.p_amt[t], 1);
-    } else
-        sc_cpy(a, "0");
-    ui_num(b, gc.p_time[t], 3);
-    ui_num(c, gc.spray[t], 3);
-    ui_num(d, gc.width[t], 3);
-    v[0] = ((float)gc.p_amt[t] + 48.0f) / 96.0f;
-    v[1] = tm;
-    v[2] = sp;
-    v[3] = (float)gc.width[t] / 127.0f;
+    cv_rect(8, 163, 224, 1, K_FAINT);
+    ui_text_c(120, 184, 1, sp > 0.0f ? "SPRAY: EACH ITS OWN  WIDTH: EACH ITS PLACE" : "EVERY NOTE THE SAME", sp > 0.0f ? K_MID : K_DIM);
+    names[0] = "SPRAY", names[1] = "WIDTH";
+    ui_num(a, gc.spray[t], 3);
+    ui_num(b, gc.width[t], 3);
+    c[0] = d[0] = 0;
+    v[0] = sp;
+    v[1] = (float)gc.width[t] / 127.0f;
     idm_gauges(names, vals, v, col);
 }
 
@@ -4220,7 +4289,7 @@ static void idm_home_breaks(void)
     cv_rect(8, 116, 224, 1, K_FAINT);
     ui_text(8, 126, 1, "FREEZE", gc.freeze ? K_PINK : K_DIM);
     ui_text(8, 140, 1, gc.freeze ? "SHATTER NOW AND THEN HOLDS A GRAIN" : "FREEZE OFF", gc.freeze ? K_INK : K_DIM);
-    ui_text(8, 154, 1, set.sh_on ? "SHATTER IS ON" : "SHATTER IS OFF: THE FX BUTTON", set.sh_on ? K_PINK : K_DIM);
+    ui_text(8, 154, 1, set.sh_on ? "SHATTER IS ON" : "SHATTER IS OFF: TAP FX HERE", set.sh_on ? K_PINK : K_DIM);
     if (sh.on && sh.mode == SHM_FREEZE)
         cv_rect(8, 168, 224, 6, K_PINK);
     ui_num(a, gc.gaps, 3);
@@ -4340,7 +4409,7 @@ static void idm_edit_roll(void)
     uint32_t i, j, r = RATE16[k->rate], play = playing && s16 > pat_at ? ((s16 - 1u - pat_at) / r) % k->len : 99u;
     int32_t cp = cs->on ? step_pitch(cs) : ui.roll_pen, lo = ui.roll_lo, y0 = 34, rh = 9, top;
     char a[8], b[8], c[8], d[8], info[24];
-    const char *names[4] = {"STEP", "NOTE", "LENGTH", "VEL"}, *vals[4] = {a, b, c, d};
+    const char *names[4] = {"STEP", "NOTE", "HOLD", "VEL"}, *vals[4] = {a, b, c, d};
     float v[4];
     if (cp < lo)                         /* (the rows follow the cursor) */
         lo = cp - 2;
@@ -4436,7 +4505,7 @@ static void idm_edit_steps(void)
     uint16_t col = ROLE_COL_OF(set.sel);
     uint32_t i, r = RATE16[k->rate], play = playing && s16 > pat_at ? ((s16 - 1u - pat_at) / r) % k->len : 99u;
     char a[8], b[8], c[8], d[8], info[32];
-    const char *names[4] = {"STEP", "COLOUR", "VOICING", "LENGTH"}, *vals[4] = {a, b, c, d};
+    const char *names[4] = {"STEP", "COLOUR", "VOICING", "HOLD"}, *vals[4] = {a, b, c, d};
     float v[4];
     static const char *const RNU[7] = {"I", "II", "III", "IV", "V", "VI", "VII"};
     if (cs->on) {
@@ -4549,8 +4618,12 @@ static void idm_edit_sound(int shape)
     char a[8], b[8], c[8], d[8];
     const char *vals[4] = {a, b, c, d}, *names[4];
     float v[4];
-    uint32_t i, o = shape ? 4u : 0u;
-    idm_timbre(26, 150);
+    uint32_t i;
+    const uint8_t *ix = shape ? AMP_IDX : OSC_IDX;
+    if (!shape)
+        idm_timbre(26, 150);
+    else
+        ui_text(8, 26, 1, "HOW EACH NOTE RISES AND FADES", K_MID);
     if (k->preset != NOPRESET) {         /* the sound PRESET gave it */
         char pn[20];
         sc_cpy(pn, PRESET[k->preset].name);
@@ -4559,7 +4632,7 @@ static void idm_edit_sound(int shape)
     if (shape) {                         /* the envelope under it: attack, decay to the sustain, release */
         float at = secs(k->snd[SN_ATTACK], 0.0008f, 3.0f), dc = secs(k->snd[SN_DECAY], 0.03f, 6.0f) * 0.6f;
         float rl = secs(k->snd[SN_RELEASE], 0.01f, 6.0f) * 0.6f, su = (float)k->snd[SN_SUSTAIN] / 127.0f, tot;
-        int32_t xa, xd, xs, xr, yb = 186, yt = 160;
+        int32_t xa, xd, xs, xr, yb = 160, yt = 60;
         tot = at + dc + 0.5f + rl;
         xa = 8 + (int32_t)(at / tot * 224.0f);
         xd = xa + (int32_t)(dc / tot * 224.0f);
@@ -4577,9 +4650,9 @@ static void idm_edit_sound(int shape)
         idm_form(set.sel, 212, 170, 16, trk_glow[set.sel]);   /* the track's form */
     }
     for (i = 0; i < 4u; i++) {
-        names[i] = SND_NAME[k->engine][o + i];
-        v[i] = (float)k->snd[o + i] / 127.0f;
-        ui_num((char *)vals[i], k->snd[o + i], 3);
+        names[i] = SND_NAME[k->engine][ix[i]];
+        v[i] = (float)k->snd[ix[i]] / 127.0f;
+        ui_num((char *)vals[i], k->snd[ix[i]], 3);
     }
     if (!shape && k->engine == E_WT)
         sc_cpy(a, TABLE_NAME[k->snd[SN_RATIO] >> 4]);
@@ -4600,17 +4673,35 @@ static void idm_edit_track(void)
     uint16_t col = ROLE_COL_OF(set.sel);
     uint32_t i, r = RATE16[k->rate];
     char a[8], b[8], c[8], d[8], t[24];
-    const char *names[4] = {"LENGTH", "RATE", "OCTAVE", "PLAYS"}, *vals[4] = {a, b, c, d};
+    const char *names[4] = {"STEPS", "RATE", "OCTAVE", "PLAYS"}, *vals[4] = {a, b, c, d};
     float v[4];
-    ui_num(a, k->len, 1);
+    ui_num(a, k->len, 1);                /* (the loop: so many steps, each so long) */
     sc_cpy(t, a);
-    sc_cat(t, " X ");
+    sc_cat(t, " STEPS OF ");
     sc_cat(t, RATE_NAME[k->rate]);
     ui_text(10, 32, 2, t, K_INK);
+    {
+        uint32_t s16n = k->len * r;      /* how long the loop is, in bars and 16ths */
+        char bl[20];
+        ui_num(bl, s16n / 16u, 1);
+        sc_cat(bl, s16n / 16u == 1u ? " BAR" : " BARS");
+        if (s16n % 16u) {
+            sc_cat(bl, " + ");
+            ui_num(bl + sc_len(bl), s16n % 16u, 1);
+            sc_cat(bl, "/16");
+        }
+        sc_cpy(t, "LOOPS EVERY ");
+        sc_cat(t, s16n < 16u ? "" : bl);
+        if (s16n < 16u) {
+            ui_num(t + sc_len(t), s16n, 1);
+            sc_cat(t, "/16");
+        }
+        ui_text(10, 52, 1, t, K_MID);
+    }
     for (i = 0; i < 64u; i++) {          /* four bars of 16ths: where the pattern starts again */
         int32_t x = 8 + 3 * (int32_t)i + 2 * (int32_t)(i / 16u);
         int start = i % (r * k->len) == 0u, step = i % r == 0u;
-        cv_rect(x, start ? 66 : step ? 70 : 73, 2, start ? 14 : step ? 8 : 3, start ? col : step ? K_MID : K_DIM);
+        cv_rect(x, start ? 68 : step ? 72 : 75, 2, start ? 14 : step ? 8 : 3, start ? col : step ? K_MID : K_DIM);
     }
     ui_text(8, 90, 1, "FOUR BARS: THE PATTERN COMES ROUND", K_DIM);
     for (i = 0; i < 6u; i++)             /* the register: the octaves, this track's lit */
@@ -4827,7 +4918,7 @@ static void idm_home_fx(void)
             cv_rect(x, y, w, 2 + (int32_t)(h >> 20 & 3u), k % 3u ? c0 : K_PINK);
         }
         ui_text(10, 186, 1, set.sh_on ? "SHATTER ON" : "SHATTER OFF", set.sh_on ? K_PINK : K_DIM);
-        ui_text(10 + ui_text_w(set.sh_on ? "SHATTER ON" : "SHATTER OFF", 1) + 8, 186, 1, "THE FX BUTTON: TAP OR HOLD", K_DIM);
+        ui_text(10 + ui_text_w(set.sh_on ? "SHATTER ON" : "SHATTER OFF", 1) + 8, 186, 1, "FX: TAP, OR HOLD", K_DIM);
     }
     sc_cpy(a, DLY[set.dly - 1u]);
     ui_num(b, set.dfb, 3);
@@ -5232,60 +5323,60 @@ static void idm_screen(void)
     key_name(kn);
     if (ui.ctx == CTX_GLO) {
         sc_cpy(t, "GLOBAL  ");
-        sc_cat(t, GLO_PAGE[ui.page[2]]);
-        idm_header(t, "", ui.page[2], NGLO);
-        if (ui.page[2] == GP_CPU)
+        sc_cat(t, PG_NAME[pg()]);
+        idm_header(t, "", ui.page[ui.ctx], CTX_N[ui.ctx]);
+        if (pg() == GP_CPU)
             idm_home_cpu();
         else
             idm_glo_demos();
-    } else if (ui.ctx == CTX_HOME) {
+    } else if (ui.ctx == CTX_HOME || ui.ctx == CTX_FX) {   /* (the song's pages, the effects': the whole of it) */
         sc_cpy(t, IDM_ROLE);
         sc_cat(t, "  ");
-        sc_cat(t, ui.page[0] == HP_STRATA ? kn : HOME_PAGE[ui.page[0]]);
-        idm_header(t, "", ui.page[0], NHOME);
-        if (ui.page[0] == HP_STRATA)
+        sc_cat(t, pg() == HP_STRATA ? kn : PG_NAME[pg()]);
+        idm_header(t, "", ui.page[ui.ctx], CTX_N[ui.ctx]);
+        if (pg() == HP_STRATA)
             idm_home_strata();
-        else if (ui.page[0] == HP_KEY)
+        else if (pg() == HP_KEY)
             idm_home_key();
-        else if (ui.page[0] == HP_BRAIN)
+        else if (pg() == HP_BRAIN)
             idm_home_brain();
-        else if (ui.page[0] == HP_SONG)
+        else if (pg() == HP_SONG)
             idm_home_song();
-        else if (ui.page[0] == HP_CHANCE)
+        else if (pg() == HP_CHANCE)
             idm_home_chance();
-        else if (ui.page[0] == HP_ARRANGE)
+        else if (pg() == HP_ARRANGE)
             idm_home_arrange();
-        else if (ui.page[0] == HP_BREAKS)
+        else if (pg() == HP_BREAKS)
             idm_home_breaks();
-        else if (ui.page[0] == HP_FX)
+        else if (pg() == HP_FX)
             idm_home_fx();
         else
             idm_home_mixer();
     } else {
-        trk_name(t, set.sel);
+        trk_name(t, set.sel);            /* (SEQ, EDIT, ENV, LFO: the selected track's) */
         sc_cat(t, "  ");
-        sc_cat(t, EDIT_PAGE[ui.page[1]]);
-        idm_header(t, "", ui.page[1], NEDIT);
-        if (ui.page[1] == EP_STEPS)
+        sc_cat(t, PG_NAME[pg()]);
+        idm_header(t, "", ui.page[ui.ctx], CTX_N[ui.ctx]);
+        if (pg() == EP_STEPS)
             idm_edit_steps();
-        else if (ui.page[1] == EP_ROLL)
+        else if (pg() == EP_ROLL)
             idm_edit_roll();
-        else if (ui.page[1] == EP_TRACK)
+        else if (pg() == EP_TRACK)
             idm_edit_track();
-        else if (ui.page[1] == EP_GEN)
+        else if (pg() == EP_GEN)
             idm_edit_gen();
-        else if (ui.page[1] == EP_NOTE)
-            idm_edit_note();
-        else if (ui.page[1] == EP_STEPX)
+        else if (pg() == EP_PITCH || pg() == EP_SPRAY)
+            idm_edit_note(pg() == EP_SPRAY);
+        else if (pg() == EP_STEPX)
             idm_edit_stepx();
-        else if (ui.page[1] == EP_MOTION)
+        else if (pg() == EP_MOTION)
             idm_edit_motion();
-        else if (ui.page[1] == EP_VOICE)
+        else if (pg() == EP_VOICE)
             idm_edit_voice();
-        else if (ui.page[1] == EP_EDGE)
+        else if (pg() == EP_EDGE)
             idm_edit_edge();
         else
-            idm_edit_sound(ui.page[1] == EP_SHAPE);
+            idm_edit_sound(pg() == EP_SHAPE);
     }
     if (plat_ms() < ui.ov_until)
         idm_overlay();
@@ -5325,7 +5416,7 @@ void app_frame(void)
     for (i = 0; i < NTRACK; i++)
         alive |= trk_glow[i] > 0.02f;
     if (now - ui.boot < SPLASH_MS + 100u || playing || alive || (ui.msg_until && now >= ui.msg_until)
-        || (ui.ctx == CTX_GLO && ui.page[2] == GP_CPU) || now < ui.ov_until + 60u || (ui.ctx == CTX_EDIT && ui.page[1] != EP_STEPS && ui.page[1] != EP_ROLL && ui.page[1] != EP_STEPX && ui.page[1] != EP_TRACK))
+        || pg() == GP_CPU || now < ui.ov_until + 60u || (pg() >= EP_SOUND && pg() <= EP_SPRAY) || pg() == EP_GEN)
         ui.redraw = 1;
     if (ui.msg_until && now >= ui.msg_until)
         ui.msg_until = 0;

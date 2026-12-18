@@ -1,23 +1,29 @@
-# SCAPE NOTE (EDIT 10: PITCH SWOOP SPRAY WIDTH, each note's own) and BREAKS (HOME 6: GAPS LENGTH KEEP FREEZE); the
-# demo SPLINTER sets them all.
+# SCAPE ENV PITCH (PITCH SWOOP: each note swooping home), LFO SPRAY (SPRAY WIDTH: each note its own) and FX BREAKS
+# (GAPS LENGTH KEEP FREEZE); the demo SPLINTER sets them all.
 wait 2400
-tap EDIT
-spin SELECT 9
+tap ENV
+spin SELECT 1
 wait 30
-expect ctx 1
-expect page 9
+expect ctx 3
+expect page 1
 expect pamt 0
 spin K1 1
 spin K1 1
 expect pamt 2
-spin K3 30
-expect spray 60
 shot note.png
-tap HOME
-spin SELECT 5
+tap LFO
+spin SELECT 1
 wait 30
-expect ctx 0
-expect page 5
+expect ctx 4
+expect page 1
+spin K1 30
+expect spray 60
+shot spray.png
+tap FX
+spin SELECT 1
+wait 30
+expect ctx 5
+expect page 1
 spin K1 40
 expect gaps 80
 spin K4 40
