@@ -168,7 +168,7 @@ def build():
            t.go("SEQ", "ROLL"), t.roll_to(4, 13), t.go("SEQ", "STEP+"), t.knob("K4", 2), "expect late 2")
     t.step("Press PLAY to hear it. Leave it playing for the rest of the tutorial. You can edit while it runs.",
            t.tap("PLAY"), "expect playing 1")
-    t.step("Press ENV and turn SELECT to PITCH. Turn K1 (SWOOP) to +12 and K2 (TIME) to 46. Each chord now sweeps "
+    t.step("Press ENV and turn SELECT to PITCH. Turn K1 (PITCH) to +12 and K2 (SWOOP) to 46. Each chord now sweeps "
            "down an octave into its note, like a comet.",
            t.go("ENV", "PITCH"), t.knob("K1", 12, one=True), t.knob("K2", 3), "expect pamt 12", "expect ptime 46")
     t.step("Press LFO and turn SELECT to SPRAY. Turn K1 (SPRAY) to 70 and K2 (WIDTH) to 90. Each note of each chord "
@@ -198,7 +198,7 @@ def build():
            t.go("SEQ", "ROLL"), t.roll_to(14, 16), t.go("SEQ", "STEP+"), t.knob("K2", -6), "expect chance 70")
     t.step("Press EDIT and turn SELECT to VOICE. Turn K2 (GLIDE) to 60.",
            t.go("EDIT", "VOICE"), t.knob("K2", 5), "expect glide 60")
-    t.step("Press ENV (it opens on PITCH). Turn K1 (SWOOP) to -3 and K2 (TIME) to 12: each note scoops up from "
+    t.step("Press ENV (it opens on PITCH). Turn K1 (PITCH) to -3 and K2 (SWOOP) to 12: each note scoops up from "
            "just below.",
            t.go("ENV", "PITCH"), t.knob("K1", -3, one=True), t.knob("K2", -14), "expect pamt -3", "expect ptime 12")
     t.step("Press LFO and turn SELECT to LFO. Turn K1 (SHAPE) to DRIFT and K3 (DEPTH) to 39 (TARGET stays FILTER): "
@@ -240,7 +240,7 @@ def build():
            *[t.key(w, 80) for w in cell], t.tap("REC"), "expect rec 0", t.tap("PLAY"))
     t.cur = 0
     t.step("Press ARP: it opens SEQ's GEN page. Turn K3 (DEST) to CELLS. Turn K4 (RULE) to 20 (HIGHLIFE), "
-           "K1 (LOCK) to 90 and K2 (LENGTH) to 8.",
+           "K1 (LOCK) to 90 and K2 (RESTART) to 8.",
            t.tap("ARP"), "expect page 3", t.knob("K3", 6, one=True), "expect gdest 6",
            t.knob("K4", -22), "expect grange 20", t.knob("K1", -5), "expect glock 90", "expect glen 8")
     t.page["SEQ"] = 3
@@ -269,7 +269,7 @@ def build():
            t.go("SEQ", "ROLL"), t.roll_to(9, 11), t.go("SEQ", "STEP+"), t.knob("K2", -8), "expect chance 60")
     t.step("EDIT → VOICE: K4 (MUTATE) to 40: the sound shifts a little every time it plays.",
            t.go("EDIT", "VOICE"), t.knob("K4", 10), "expect mutate 40")
-    t.step("ENV → PITCH: SWOOP -7, TIME 10. LFO → SPRAY: SPRAY 120, WIDTH 127.",
+    t.step("ENV → PITCH: PITCH -7, SWOOP 10. LFO → SPRAY: SPRAY 120, WIDTH 127.",
            t.go("ENV", "PITCH"), t.knob("K1", -7, one=True), t.knob("K2", -15), "expect pamt -7", "expect ptime 10",
            t.go("LFO", "SPRAY"), t.knob("K1", 60), t.knob("K2", 64), "expect spray 120", "expect width 127")
 
@@ -277,7 +277,7 @@ def build():
     t.section("A lead that develops itself (track 6, LEAD)",
               "GEN MOTIF works the way a composer develops a theme. Each time round it may move the phrase up or "
               "down the scale, turn it upside down, play it backwards, shift it along, or play half of it. Every "
-              "LENGTH times round, the theme comes back as written.")
+              "RETURN times round, the theme comes back as written.")
     t.step("Turn ALGO to track 6, LEAD. Turn PRESET two clicks right to METAL.",
            t.track(5), "spin PRESET 2", "wait 40", "expect preset 32")
     t.step("SEQ → LOOP: K2 (RATE) to 1/8.", t.go("SEQ", "LOOP"), t.knob("K2", 1, one=True), "expect rate 1")
@@ -287,12 +287,12 @@ def build():
            t.roll_to(3, 16), t.key(8),
            t.roll_to(6, 16), t.key(11), t.knob("K3", 2, one=True), "expect gate 3",
            t.roll_to(12, 16), t.key(9), t.knob("K3", 1, one=True), "expect gate 2")
-    t.step("Press ARP (GEN). K3 (DEST) to MOTIF; K1 (LOCK) to 40, K2 (LENGTH) to 4, K4 (RANGE) to 80.",
+    t.step("Press ARP (GEN). K3 (DEST) to MOTIF; K1 (LOCK) to 40, K2 (RETURN) to 4, K4 (RANGE) to 80.",
            t.tap("ARP"), t.knob("K3", 5, one=True), "expect gdest 5", t.knob("K1", -30), "expect glock 40",
            t.knob("K2", -4, one=True), "expect glen 4", t.knob("K4", 8), "expect grange 80")
     t.page["SEQ"] = 3
     t.ctx = "SEQ"
-    t.step("ENV → PITCH: SWOOP -12, TIME 30. The notes rise into place.",
+    t.step("ENV → PITCH: PITCH -12, SWOOP 30. The notes rise into place.",
            t.go("ENV", "PITCH"), t.knob("K1", -12, one=True), t.knob("K2", -5), "expect pamt -12", "expect ptime 30")
     t.step("EDIT → EDGE: K4 (DRIVE) to 32.", t.go("EDIT", "EDGE"), t.knob("K4", 8), "expect drive 32")
     t.step("HOME → BRAIN: K2 (FOLLOWS) to BOTH.",
