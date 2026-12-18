@@ -1,0 +1,91 @@
+# SCAPE GLO SONGS, as PULSE's: INIT, the four demos, then eight slots of your own. K1 the entry; keys 1 2 3 LOAD SAVE
+# CLEAR (twice, within 3 s, when it replaces or empties something; a SAVE into an empty slot at once); K2 a name, K3
+# K4 spell it. A song: the settings, all sixteen patterns and GEN's, packed into the slot's objects.
+wait 2400
+tap GLO
+expect entry 1
+# BROKEN (A Dorian, 104), saved into slot 1
+spin K1 1
+key w0 down 100
+wait 30
+key w0 up
+wait 30
+key w0 down 100
+wait 30
+key w0 up
+wait 30
+expect scene 2
+expect songat 2
+expect bpm 104
+spin K1 3
+expect entry 5
+key w1 down 100
+wait 30
+key w1 up
+wait 60
+expect songs 1
+expect songat 5
+expect songkb 3
+shot songs_saved.png
+# INIT over it, then the song back
+spin K1 -5
+key w0 down 100
+wait 30
+key w0 up
+wait 30
+key w0 down 100
+wait 30
+key w0 up
+wait 30
+expect scene 0
+expect songat 0
+expect bpm 110
+spin K1 5
+key w0 down 100
+wait 30
+key w0 up
+wait 30
+key w0 down 100
+wait 30
+key w0 up
+wait 60
+expect songat 5
+expect bpm 104
+expect scene 2
+# the demos stay as they are
+spin K1 -3
+wait 1600
+shot songs_demo.png
+key w2 down 100
+wait 30
+key w2 up
+wait 30
+expect songs 1
+# it survives a reboot; then cleared (twice)
+tap GLO
+reboot
+wait 2400
+tap GLO
+expect songs 1
+expect entry 5
+key w2 down 100
+wait 30
+key w2 up
+wait 30
+expect songs 1
+key w2 down 100
+wait 30
+key w2 up
+wait 30
+expect songs 0
+expect songat 255
+# an empty slot loads nothing
+key w0 down 100
+wait 30
+key w0 up
+wait 30
+key w0 down 100
+wait 30
+key w0 up
+wait 30
+expect bpm 104

@@ -45,7 +45,7 @@ jobs:
             pulse/build/host/idmachine-pulse_host pulse/tests/$t.txt out/pulse
           done
           IDM_NO_DEMO= pulse/build/host/idmachine-pulse_host pulse/tests/firstboot.txt out/pulse   # a first start: the demo song
-          for t in clockin rec brain song gen arrange breaks roll; do   # SCAPE: following another unit's clock (PULSE leading); REC and UNDO
+          for t in clockin rec brain song gen arrange breaks roll songs; do   # SCAPE: following another unit's clock (PULSE leading); REC and UNDO
             scape/build/host/idmachine-scape_host scape/tests/$t.txt out/scape
           done
       - uses: actions/upload-artifact@v4

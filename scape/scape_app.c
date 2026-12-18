@@ -25,7 +25,8 @@
  *   LFO    LFO (SHAPE RATE DEPTH TARGET), SPRAY (each note its own: SPRAY WIDTH)
  *   FX     FX (DELAY FEEDBK SHATTER FILTER), BREAKS (GAPS LENGTH KEEP FREEZE); there FX toggles SHATTER, held
  *          anywhere it's SHATTER while held
- *   GLO    DEMOS (INIT COLD BROKEN FRACTURE SPLINTER), CPU
+ *   GLO    SONGS (INIT, the demos COLD BROKEN FRACTURE SPLINTER, 8 of your own: K1 one, K2 a name, K3 K4 spell it;
+ *          keys 1 2 3 LOAD SAVE CLEAR), CPU
  *   HOME held + a white key: that pattern (A1 .. D4) next, at the bar's end; SEL held too: the playing one copied there
  *   REC: overdub while playing, step entry while stopped; SEL + OCT-/OCT+: undo, redo; OCT-/OCT+: the keys' octave
  *   PLAY the clock (and MIDI clock in: another unit's START, STOP and tempo lead), SAVE keeps everything. */
@@ -43,7 +44,7 @@
 #include "voice.h"
 
 #define IDM_ROLE "SCAPE"
-#define IDM_VERSION "0.13.0 NOTES"
+#define IDM_VERSION "0.14.0 SONGS"
 #define NTRACK 8
 #define NSTEP 16
 
@@ -167,8 +168,9 @@ typedef struct {
     uint8_t bpm, key, scale, cutoff, sel, scene, dly, dfb;   /* dly: the delay's time, in 16ths (1..4); dfb its feedback */
     uint8_t shatter, sh_on, lead, pat;  /* SHATTER: how much; on (the FX button: a tap toggles, a hold is momentary);
                                           * lead: what the brain follows (LD_*); pat: the pattern playing */
-    uint8_t song_len, song_on, lock, rsv;   /* SONG: the chain's length; on: PLAY runs the chain; lock: notes kept to
-                                          * the scale (KEY's LOCK: on to start) */
+    uint8_t song_len, song_on, lock, song_at;   /* SONG: the chain's length; on: PLAY runs the chain; lock: notes kept
+                                          * to the scale (KEY's LOCK: on to start); song_at: GLO SONGS' entry last
+                                          * loaded or saved (255: none) */
     uint8_t chain_pat[NCHAIN], chain_rep[NCHAIN], chain_chord[NCHAIN];   /* each entry: its pattern, its bars
                                           * (1..16), its chord for the brain (0: leave it; 1..7: i..vii) */
 } settings_t;
@@ -501,14 +503,14 @@ static uint32_t step_play(uint32_t t, const step_t *s, int32_t dsh, int32_t inv,
 }
 
 /* --------------------------------------------------------------- the scenes --- */
-/* Three to start from, each its own corner of the sound (PRESET on HOME):
- *   COLD      Autechre's Amber and Tri Repetae, Gescom: E Phrygian, metallic FM cells of 5 and 7 turning against
- *             the bar, a dark resonant VA bass that slides, fourths for chords, crushed noise for a texture
- *   BROKEN    Funckarma, Plaid, Richard Devine's melodic side: A Dorian, a 101-ish lead that slides and ratchets, a
- *             bass that leaps octaves, a bright FM arp in bursts, ninths and open chords planing, much mutation
- *   FRACTURE  EVEL's braindance (Hexalyne, Qebo), Richard Devine's harder side: C# Locrian at 138, shards: wavetable
- *             bursts synced and folded and driven, clusters, a bass that snarls and slides, crushed noise in fours, and
- *             SHATTER breaking the whole of it up */
+/* Four to start from, each its own corner of the sound (GLO DEMOS):
+ *   COLD      E Phrygian: metallic FM cells of 5 and 7 turning against the bar, a dark resonant VA bass that slides,
+ *             fourths for chords, crushed noise for a texture
+ *   BROKEN    A Dorian: a 101-ish lead that slides and ratchets, a bass that leaps octaves, a bright FM arp in bursts,
+ *             ninths and open chords planing, much mutation
+ *   FRACTURE  C# Locrian at 138, shards: wavetable bursts synced and folded and driven, clusters, a bass that snarls
+ *             and slides, crushed noise in fours, and SHATTER breaking the whole of it up
+ *   SPLINTER  F minor at 126: comet sweeps, gaps, frozen grains and a bass that moves */
 #define NSCENE 5                         /* (with INIT: nothing written) */
 static const char *const SCENE_NAME[NSCENE] = {"INIT", "COLD", "BROKEN", "FRACTURE", "SPLINTER"};
 
@@ -1010,6 +1012,7 @@ static void idm_scene(uint32_t n)
     else
         scene_init();
     set.scene = (uint8_t)n;
+    set.song_at = (uint8_t)n;
     scene_gc(n);
     pat_reset_all();
     for (t = 0; t < NTRACK; t++) {      /* the brush: the track's first chord's colour */
@@ -2599,11 +2602,280 @@ static void idm_stop(void)
             voice_release(&vox[i]);
 }
 
+/* ---- SONGS (GLO, as PULSE's): INIT, the demos, and eight slots of your own. A song: the settings, all sixteen
+ * patterns and GEN's (with NOTE, BREAKS, ARRANGE), packed (the patterns XORed with an empty one, then coded in runs: a
+ * byte c < 128, c + 1 bytes as they are; c >= 128, one byte c - 125 times) into up to SONG_PARTS objects of a slot,
+ * in the store's pool. Loading checks the whole song before anything changes ---- */
+#define NENTRY (NSCENE + NSONG)          /* (INIT and the demos, then the slots) */
+#define NO_ENTRY 255u
+#define SONG_MAGIC 0x53435053u           /* "SCPS" */
+#define SONG_NAME 12u
+typedef struct {
+    uint32_t magic;
+    uint16_t set_len, step_len;          /* the sizes when saved: the same, or it isn't loaded */
+    uint32_t raw, sum, packed;           /* the bytes unpacked, their FNV-1a; the packed bytes after the header */
+    uint8_t bpm, npat, chain, ver;       /* for the list */
+    char name[SONG_NAME];
+} song_hdr_t;
+#define SONG_RAW ((uint32_t)(sizeof set + sizeof pat + sizeof gc))
+#define SONG_ROOM (SONG_PARTS * PLAT_STORE_MAX)
+static uint8_t song_buf[PLAT_STORE_MAX] __attribute__((aligned(4))) PLAT_POOL;
+static lane_t song_blank;                /* (an empty lane, lane_blank's: the patterns XORed with it pack to nothing;
+                                          * lane_blank's defaults are part of the format) */
+static uint8_t song_raw(uint32_t o)
+{
+    if (o < sizeof set)
+        return ((const uint8_t *)&set)[o];
+    o -= (uint32_t)sizeof set;
+    if (o < sizeof pat)
+        return ((const uint8_t *)pat)[o] ^ ((const uint8_t *)&song_blank)[o % sizeof song_blank];
+    return ((const uint8_t *)&gc)[o - (uint32_t)sizeof pat];
+}
+static void song_poke(uint32_t o, uint8_t v)
+{
+    if (o < sizeof set) {
+        ((uint8_t *)&set)[o] = v;
+        return;
+    }
+    o -= (uint32_t)sizeof set;
+    if (o < sizeof pat)
+        ((uint8_t *)pat)[o] = v ^ ((const uint8_t *)&song_blank)[o % sizeof song_blank];
+    else
+        ((uint8_t *)&gc)[o - (uint32_t)sizeof pat] = v;
+}
+static struct {
+    uint32_t slot, part, at, total;
+    int count, err;
+} sw;
+static void song_put(uint8_t b)
+{
+    sw.total++;
+    if (sw.count || sw.err)
+        return;
+    if (sw.at == PLAT_STORE_MAX) {
+        if (sw.part + 1u >= SONG_PARTS || plat_store_save(OBJ_SONG_0 + sw.slot * SONG_PARTS + sw.part, song_buf,
+                                                          PLAT_STORE_MAX)) {
+            sw.err = 1;
+            return;
+        }
+        sw.part++;
+        sw.at = 0;
+    }
+    song_buf[sw.at++] = b;
+}
+static void song_pack(void)
+{
+    uint32_t o = 0, n = SONG_RAW, i;
+    while (o < n) {
+        uint8_t b = song_raw(o);
+        uint32_t r = 1, st, l = 0;
+        while (o + r < n && r < 130u && song_raw(o + r) == b)
+            r++;
+        if (r >= 3u) {
+            song_put((uint8_t)(125u + r));
+            song_put(b);
+            o += r;
+            continue;
+        }
+        st = o;
+        while (o < n && l < 128u) {
+            uint8_t c = song_raw(o);
+            if (o + 2u < n && song_raw(o + 1u) == c && song_raw(o + 2u) == c)
+                break;
+            o++;
+            l++;
+        }
+        song_put((uint8_t)(l - 1u));
+        for (i = st; i < st + l; i++)
+            song_put(song_raw(i));
+    }
+}
+static int idm_save_all(void);
+static int song_save(uint32_t slot, const char *name)   /* 0 ok, 1 too big, 2 the flash refused, 3 playing, 4 full */
+{
+    song_hdr_t h;
+    uint32_t i, sum = 2166136261u, p;
+    const uint8_t *hb = (const uint8_t *)&h;
+    if (playing)
+        return 3;
+    lane_blank(&song_blank, 0);
+    if (idm_save_all())
+        return 2;
+    for (i = 0; i < SONG_RAW; i++)
+        sum = (sum ^ song_raw(i)) * 16777619u;
+    sw.count = 1;
+    sw.total = 0;
+    song_pack();
+    if (sw.total + sizeof h > SONG_ROOM)
+        return 1;
+    {
+        int room = plat_store_room();    /* (the pool: a sector for each part, every current copy kept) */
+        if (room >= 0 && (uint32_t)room < (sw.total + sizeof h + PLAT_STORE_MAX - 1u) / PLAT_STORE_MAX)
+            return 4;
+    }
+    memset(&h, 0, sizeof h);
+    h.magic = SONG_MAGIC;
+    h.set_len = (uint16_t)sizeof set;
+    h.step_len = (uint16_t)sizeof(step_t);
+    h.raw = SONG_RAW;
+    h.sum = sum;
+    h.packed = sw.total;
+    h.bpm = set.bpm;
+    for (p = 0; p < NPAT; p++)
+        h.npat = (uint8_t)(h.npat + (pat_has(p) ? 1u : 0u));
+    h.chain = set.song_len;
+    h.ver = 1;
+    for (i = 0; i < SONG_NAME; i++)
+        h.name[i] = name[i];
+    sw.count = sw.err = 0;
+    sw.slot = slot;
+    sw.part = sw.at = sw.total = 0;
+    for (i = 0; i < sizeof h; i++)
+        song_put(hb[i]);
+    song_pack();
+    if (!sw.err && plat_store_save(OBJ_SONG_0 + slot * SONG_PARTS + sw.part, song_buf, sw.at))
+        sw.err = 1;
+    for (i = sw.part + 1u; i < SONG_PARTS && !sw.err; i++)   /* (a longer song's parts from before: gone) */
+        plat_store_save(OBJ_SONG_0 + slot * SONG_PARTS + i, song_buf, 0);
+    return sw.err ? 2 : 0;
+}
+static void song_clear(uint32_t slot)
+{
+    uint32_t i;
+    for (i = 0; i < SONG_PARTS; i++)
+        plat_store_save(OBJ_SONG_0 + slot * SONG_PARTS + i, song_buf, 0);
+}
+static struct {
+    uint32_t slot, part, at, len;
+} sr;
+static int song_get(void)
+{
+    if (sr.at >= sr.len) {
+        int n;
+        if (++sr.part >= SONG_PARTS)
+            return -1;
+        n = plat_store_load(OBJ_SONG_0 + sr.slot * SONG_PARTS + sr.part, song_buf, PLAT_STORE_MAX);
+        if (n <= 0)
+            return -1;
+        sr.len = (uint32_t)n;
+        sr.at = 0;
+    }
+    return song_buf[sr.at++];
+}
+static int song_head(uint32_t slot, song_hdr_t *h)   /* the slot opened, its header read: 0 a song of this SCAPE */
+{
+    uint32_t i;
+    uint8_t *hb = (uint8_t *)h;
+    sr.slot = slot, sr.part = (uint32_t)-1, sr.at = sr.len = 0;
+    for (i = 0; i < sizeof *h; i++) {
+        int c = song_get();
+        if (c < 0)
+            return -1;
+        hb[i] = (uint8_t)c;
+    }
+    return h->magic == SONG_MAGIC && h->set_len == sizeof set && h->step_len == sizeof(step_t) && h->raw == SONG_RAW
+               ? 0 : -1;
+}
+static int song_unpack(const song_hdr_t *h, int write)   /* 0: whole and sound (written, if write) */
+{
+    uint32_t o = 0, sum = 2166136261u, k, n;
+    while (o < h->raw) {
+        int c = song_get(), b = 0;
+        if (c < 0)
+            return -1;
+        n = c >= 128 ? (uint32_t)c - 125u : (uint32_t)c + 1u;
+        if (c >= 128 && (b = song_get()) < 0)
+            return -1;
+        for (k = 0; k < n; k++) {
+            if (c < 128 && (b = song_get()) < 0)
+                return -1;
+            if (o >= h->raw)
+                return -1;
+            sum = (sum ^ (uint8_t)b) * 16777619u;
+            if (write)
+                song_poke(o, (uint8_t)b);
+            o++;
+        }
+    }
+    return sum == h->sum ? 0 : -2;
+}
+static int song_info(uint32_t slot, song_hdr_t *h)
+{
+    if (plat_store_head(OBJ_SONG_0 + slot * SONG_PARTS, h, sizeof *h) < (int)sizeof *h)
+        return -1;
+    return h->magic == SONG_MAGIC && h->set_len == sizeof set && h->step_len == sizeof(step_t) ? 0 : -1;
+}
+static int song_load(uint32_t slot)      /* 0 ok, 1 empty or not whole, 3 playing */
+{
+    song_hdr_t h;
+    uint32_t p, t;
+    if (playing)
+        return 3;
+    lane_blank(&song_blank, 0);
+    if (song_head(slot, &h) || song_unpack(&h, 0))   /* (the whole of it checked first) */
+        return 1;
+    song_head(slot, &h);
+    song_unpack(&h, 1);
+    if (!idm_settings_ok())
+        idm_settings_defaults();
+    for (p = 0; p < NPAT; p++)
+        for (t = 0; t < NTRACK; t++)
+            if (!lane_ok(&pat[p][t]))
+                lane_blank(&pat[p][t], set.trk[t].rate);
+    if (!gc_ok())
+        gc_defaults();
+    memset(pat_saved, 0, sizeof pat_saved);
+    gc_saved = 0;
+    br_deg = -1;
+    undo_reset = 1;
+    set.song_at = (uint8_t)(NSCENE + slot);
+    idm_save_all();
+    set_dirty = 0;
+    return 0;
+}
+/* a name for a song (as PULSE's), from seed: one or two made-up words, sometimes a number; capitals, up to SONG_NAME - 1 */
+static void idm_song_name(uint32_t seed, char *out)
+{
+    static const char *const ON[] = {"K", "V", "Z", "DR", "TR", "PH", "GL", "QU", "X", "SN", "BR", "CH",
+                                     "M", "R", "S", "T", "N", "L", "H", "SK", "GR", "TH", "SP", "FL"};
+    static const char *const NU[] = {"A", "E", "I", "O", "U", "Y", "AE", "OU", "EI", "IO", "UA", "A"};
+    static const char *const CO[] = {"X", "N", "M", "L", "R", "K", "TH", "SK", "NT", "Z", "", "", "LT", "RN", "S", "V"};
+    static const char *const SUF[] = {" 2", " 07", " 9", " XI", " MK2", " 303", " 23", " 1", " 44", " 0"};
+    uint32_t x = seed * 2654435761u + 0x9E3779B9u, n = 0, w, words, k;
+    char *o = out;
+#define NM_NEXT() (x ^= x << 13, x ^= x >> 17, x ^= x << 5, x)
+    words = NM_NEXT() % 3u == 0u ? 2u : 1u;
+    for (w = 0; w < words; w++) {
+        uint32_t syl = (words == 1u ? 2u : 1u) + (NM_NEXT() % 2u);
+        if (w)
+            o[n++] = ' ';
+        for (k = 0; k < syl; k++) {
+            const char *parts[3] = {ON[NM_NEXT() % 24u], NU[NM_NEXT() % 12u], k + 1u == syl ? CO[NM_NEXT() % 16u] : ""};
+            uint32_t q;
+            for (q = 0; q < 3u; q++) {
+                const char *c = parts[q];
+                while (*c && n < SONG_NAME - 1u)
+                    o[n++] = *c++;
+            }
+        }
+    }
+    if (words == 1u && NM_NEXT() % 3u == 0u) {   /* (sometimes a number after it) */
+        const char *c = SUF[NM_NEXT() % 10u];
+        if (n + 4u < SONG_NAME)
+            while (*c && n < SONG_NAME - 1u)
+                o[n++] = *c++;
+    }
+    while (n < SONG_NAME)
+        o[n++] = 0;
+#undef NM_NEXT
+}
+
+
 /* ------------------------------------------------------------------------ UI --- */
 #define SPLASH_MS 1800u
 /* The buttons, as PULSE's: each opens its own pages (SELECT turns through them). HOME the song and how it plays;
  * SEQ the selected track's notes and timing; EDIT its sound; ENV its envelopes; LFO its movement; FX the effects
- * (SHATTER, the gaps); GLO the instrument (demos, CPU). ARP: SEQ's GEN */
+ * (SHATTER, the gaps); GLO the instrument (songs, CPU). ARP: SEQ's GEN */
 enum { CTX_HOME, CTX_SEQ, CTX_EDIT, CTX_ENV, CTX_LFO, CTX_FX, CTX_GLO, NCTX };
 enum {
     HP_STRATA, HP_MIXER, HP_KEY, HP_BRAIN, HP_CHANCE, HP_ARRANGE, HP_SONG,   /* HOME (the mixer next to the strata: the
@@ -2613,13 +2885,13 @@ enum {
     EP_SHAPE, EP_PITCH,                  /* ENV: AMP, PITCH */
     EP_MOTION, EP_SPRAY,                 /* LFO: LFO, SPRAY */
     HP_FX, HP_BREAKS,                    /* FX */
-    GP_DEMOS, GP_CPU,                    /* GLO */
+    GP_SONGS, GP_CPU,                    /* GLO */
     NPG
 };
 static const char *const PG_NAME[NPG] = {"STRATA", "MIXER", "KEY", "BRAIN", "CHANCE", "ARRANGE", "SONG",
                                          "ROLL", "STEP+", "LOOP", "GEN",
                                          "OSC", "EDGE", "VOICE", "AMP", "PITCH", "LFO", "SPRAY",
-                                         "FX", "BREAKS", "DEMOS", "CPU"};
+                                         "FX", "BREAKS", "SONGS", "CPU"};
 #define CTX_MAXPG 7
 static const uint8_t CTX_PG[NCTX][CTX_MAXPG] = {
     {HP_STRATA, HP_MIXER, HP_KEY, HP_BRAIN, HP_CHANCE, HP_ARRANGE, HP_SONG},
@@ -2628,7 +2900,7 @@ static const uint8_t CTX_PG[NCTX][CTX_MAXPG] = {
     {EP_SHAPE, EP_PITCH},
     {EP_MOTION, EP_SPRAY},
     {HP_FX, HP_BREAKS},
-    {GP_DEMOS, GP_CPU},
+    {GP_SONGS, GP_CPU},
 };
 static const uint8_t CTX_N[NCTX] = {7, 4, 3, 2, 2, 2, 2};
 static struct {
@@ -2996,18 +3268,141 @@ static void step_name(char *b, uint32_t t, int32_t sm)   /* a note's name, at th
     b[sc_len(b) + 1] = 0;
     b[sc_len(b)] = (char)('0' + clamp(idiv(m, 12) - 1, 0, 9));
 }
+/* GLO SONGS: the list (INIT, the demos, the slots), what a SAVE names a song, the key pressed once (again in 3 s) */
+static song_hdr_t song_list[NSONG];
+static int8_t song_have[NSONG];
+static char song_pend[SONG_NAME];
+static uint8_t song_curs;
+static uint32_t song_seed;
+static void spell_in(char *nm, uint32_t len, uint32_t c, int32_t e)   /* the letter at c turned (as PULSE's) */
+{
+    static const char CH[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-";
+    uint32_t i, at = 0, n = sizeof CH - 1u;
+    if (c >= len)
+        return;
+    for (i = 0; i < c; i++)
+        if (!nm[i])
+            nm[i] = ' ';
+    for (i = 0; i < n; i++)
+        if (CH[i] == (nm[c] ? nm[c] : ' '))
+            at = i;
+    nm[c] = CH[((int32_t)at + (e > 0 ? 1 : -1) + (int32_t)n) % (int32_t)n];
+    for (i = len; i > 0u && (nm[i - 1u] == ' ' || !nm[i - 1u]); i--)
+        nm[i - 1u] = 0;
+}
+static void songs_pend(void)             /* the name a SAVE gives: the slot's own, or a new one */
+{
+    uint32_t e = ui.demo;
+    if (e >= NSCENE && song_have[e - NSCENE] && song_list[e - NSCENE].name[0])
+        memcpy(song_pend, song_list[e - NSCENE].name, SONG_NAME);
+    else {
+        song_seed = song_seed * 1103515245u + plat_ms() + 12345u;
+        idm_song_name(song_seed, song_pend);
+    }
+    song_curs = 0;
+}
+static void songs_read(void)
+{
+    uint32_t i;
+    for (i = 0; i < NSONG; i++)
+        song_have[i] = (int8_t)(song_info(i, &song_list[i]) == 0);
+    songs_pend();
+}
+static void entry_label(uint32_t e, char *out)
+{
+    uint32_t i;
+    if (e < NSCENE) {
+        for (i = 0; SCENE_NAME[e][i]; i++)
+            out[i] = SCENE_NAME[e][i];
+        out[i] = 0;
+        return;
+    }
+    if (song_have[e - NSCENE] && song_list[e - NSCENE].name[0]) {
+        memcpy(out, song_list[e - NSCENE].name, SONG_NAME);
+        out[SONG_NAME] = 0;
+    } else {
+        out[0] = 'S', out[1] = 'O', out[2] = 'N', out[3] = 'G', out[4] = ' ', out[5] = (char)('1' + e - NSCENE), out[6] = 0;
+    }
+}
+static void songs_key(uint32_t w)        /* 0 LOAD, 1 SAVE, 2 CLEAR; INIT and the demos: LOAD only */
+{
+    char nm[SONG_NAME + 4];
+    uint32_t e = ui.demo, slot = e - NSCENE;
+    int r;
+    entry_label(e, nm);
+    if (e < NSCENE && w != 0u) {
+        app_say(e ? "THE DEMOS" : "INIT", "STAY AS THEY ARE");
+        return;
+    }
+    if (w != 1u || song_have[slot]) {    /* (a SAVE into an empty slot: at once) */
+        if (ui.demo_arm != w + 1u || plat_ms() - ui.demo_at > 3000u) {
+            ui.demo_arm = (uint8_t)(w + 1u);
+            ui.demo_at = plat_ms();
+            app_say(w == 0u ? "AGAIN: REPLACES" : w == 1u ? "AGAIN: OVER" : "AGAIN: CLEARS", w == 0u ? "EVERYTHING" : nm);
+            ui.redraw = 1;
+            return;
+        }
+    }
+    ui.demo_arm = 0;
+    if (w == 0u) {
+        if (e < NSCENE) {
+            uint32_t was = playing;
+            app_panic();
+            idm_scene(e);
+            set.song_at = (uint8_t)e;
+            undo_reset = 1;
+            if (was) {
+                idm_play_from_top();
+                playing = 1;
+            }
+            set_dirty = 1;
+            r = 0;
+        } else
+            r = song_load(slot);
+        if (r == 0)
+            ui.cur = 0;
+        app_say(r == 0 ? "LOADED" : r == 3 ? "STOP FIRST" : "NOTHING TO LOAD", r == 0 ? nm : "");
+    } else if (w == 1u) {
+        r = song_save(slot, song_pend);
+        if (r == 0) {
+            set.song_at = (uint8_t)e;
+            set_dirty = 1;
+        }
+        memcpy(nm, song_pend, SONG_NAME);
+        nm[SONG_NAME] = 0;
+        app_say(r == 0 ? "SAVED" : r == 1 ? "TOO BIG" : r == 3 ? "STOP FIRST" : r == 4 ? "SONGS FULL" : "NOT SAVED",
+                r == 0 ? nm : r == 4 ? "CLEAR ONE" : "");
+    } else {
+        song_clear(slot);
+        if (set.song_at == e)
+            set.song_at = (uint8_t)NO_ENTRY;
+        app_say("CLEARED", nm);
+    }
+    songs_read();
+    ui.redraw = 1;
+}
 static uint8_t bump(uint8_t v, int32_t e, int32_t lo, int32_t hi) { return (uint8_t)clamp((int32_t)v + e, lo, hi); }
 
 static void idm_knob(uint32_t i, int32_t e)   /* K1..K4: whatever the page shows */
 {
     track_t *k = &set.trk[set.sel];
     int32_t one = e > 0 ? 1 : -1;
-    if (pg() >= GP_DEMOS) {
+    if (pg() >= GP_SONGS) {
         if (pg() == GP_CPU && i == 0u)   /* CPU: K1 the counts back to 0 */
             cpu_over = cpu_clip = cpu_shed = 0, cpu_vox_peak = 0, cpu_peak = 0.0f;
-        else if (pg() == GP_DEMOS && i == 0u) {   /* DEMOS: K1 one */
-            ui.demo = (uint8_t)((((int32_t)ui.demo + e) % NSCENE + NSCENE) % NSCENE);
-            ui.demo_arm = 0;
+        else if (pg() == GP_SONGS) {     /* SONGS: K1 the entry; K2 a name rolled, K3 K4 spelled (a slot) */
+            if (i == 0u) {
+                ui.demo = (uint8_t)clamp((int32_t)ui.demo + e, 0, (int32_t)NENTRY - 1);
+                ui.demo_arm = 0;
+            } else if (ui.demo >= NSCENE && i == 1u) {
+                song_seed += (uint32_t)one;
+                idm_song_name(song_seed, song_pend);
+            } else if (ui.demo >= NSCENE && i == 2u)
+                song_curs = (uint8_t)clamp((int32_t)song_curs + one, 0, (int32_t)SONG_NAME - 2);
+            else if (ui.demo >= NSCENE && i == 3u) {
+                spell_in(song_pend, SONG_NAME - 1u, song_curs, e);
+                song_pend[SONG_NAME - 1u] = 0;
+            }
         }
         ui.knob_at = plat_ms();
         ui.knob_last = (int32_t)i;
@@ -3391,27 +3786,9 @@ static void idm_input(void)
                 }
             continue;
         }
-        if (ui.ctx == CTX_GLO) {         /* GLO DEMOS: white key 1 loads the chosen (pressed again within 3 s) */
-            if (pg() == GP_DEMOS && w == 0) {
-                if (!ui.demo_arm || plat_ms() - ui.demo_at > 3000u) {
-                    ui.demo_arm = 1;
-                    ui.demo_at = plat_ms();
-                    app_say("LOAD AGAIN", "TO REPLACE ALL");
-                } else {
-                    uint32_t was = playing;
-                    app_panic();
-                    idm_scene(ui.demo);
-                    undo_reset = 1;
-                    if (was) {
-                        idm_play_from_top();
-                        playing = 1;
-                    }
-                    set_dirty = 1;
-                    ui.cur = 0;
-                    ui.demo_arm = 0;
-                    app_say("LOADED", SCENE_NAME[ui.demo]);
-                }
-            }
+        if (ui.ctx == CTX_GLO) {         /* GLO SONGS: white keys 1 2 3 LOAD SAVE CLEAR */
+            if (pg() == GP_SONGS && w < 3)
+                songs_key((uint32_t)w);
         } else if (pg() == HP_ARRANGE && (btn & 1u << B_SEL)) {   /* ARRANGE: SEL
                                           * + a key, printed into the song, its patterns from that key's on */
             char nm[3];
@@ -3494,8 +3871,9 @@ static void idm_input(void)
             else {
                 ui.glo_from = ui.ctx;
                 ui.ctx = CTX_GLO;
-                ui.demo = set.scene;
+                ui.demo = set.song_at < NENTRY ? set.song_at : (uint8_t)set.scene;
                 ui.demo_arm = 0;
+                songs_read();
             }
             ui.knob_last = -1;
             ui.redraw = 1;
@@ -5090,24 +5468,60 @@ static void idm_home_cpu(void)
 }
 
 /* ---- GLO DEMOS: INIT (nothing written) and the three demos; K1 one, white key 1 LOAD (twice: it replaces all) ---- */
-static void idm_glo_demos(void)
+
+static void idm_glo_songs(void)
 {
-    static const char *const ABOUT[NSCENE] = {"NOTHING WRITTEN: A SOUND A TRACK", "E PHRYGIAN 116: AUTECHRE, GESCOM",
-                                              "A DORIAN 104: FUNCKARMA, PLAID", "C# LOCRIAN 138: EVEL'S BRAINDANCE",
-                                              "F MINOR 126: HEXALYNE, TONAL TUCK"};
+    static const char *const ABOUT[NSCENE] = {"NOTHING WRITTEN: A SOUND A TRACK", "E PHRYGIAN 116: COLD METAL CELLS",
+                                              "A DORIAN 104: WARM BROKEN CHORDS", "C# LOCRIAN 138: FAST SHARDS",
+                                              "F MINOR 126: COMETS, GAPS, FROST"};
     uint32_t i;
-    for (i = 0; i < NSCENE; i++) {
-        int32_t y = 30 + 31 * (int32_t)i;
-        int cur = i == ui.demo;
-        if (cur)
-            cv_rect(4, y - 4, 232, 29, K_FAINT);
-        ui_text(12, y, 2, SCENE_NAME[i], cur ? K_INK : K_MID);
-        ui_text(12, y + 17, 1, ABOUT[i], cur ? K_MID : K_DIM);
-        if (i == set.scene)
-            cv_rect(4, y - 4, 3, 29, K_PINK);
+    if (ui.demo_arm && plat_ms() - ui.demo_at > 3000u)
+        ui.demo_arm = 0;
+    for (i = 0; i < NENTRY; i++) {
+        int32_t y = 24 + (int32_t)i * 12;
+        char a[12], nm[SONG_NAME + 1], lab[2] = {(char)('1' + i - NSCENE), 0};
+        int at = i == ui.demo;
+        if (at)
+            cv_rect(4, y - 3, 232, 12, K_FAINT);
+        if (i == set.song_at)
+            cv_rect(8, y - 1, 3, 7, K_PINK);
+        ui_text(16, y, 1, i == 0u ? "INIT" : i < NSCENE ? "DEMO" : lab, at ? K_INK : K_MID);
+        if (i < NSCENE) {
+            ui_text(52, y, 1, SCENE_NAME[i], at ? K_INK : K_MID);
+        } else if (song_have[i - NSCENE]) {
+            memcpy(nm, song_list[i - NSCENE].name, SONG_NAME);
+            nm[SONG_NAME] = 0;
+            if (!nm[0])
+                nm[0] = 'U', nm[1] = 'N', nm[2] = 'N', nm[3] = 'A', nm[4] = 'M', nm[5] = 'E', nm[6] = 'D', nm[7] = 0;
+            ui_text(52, y, 1, nm, at ? K_INK : K_DIM);
+            ui_num(a, song_list[i - NSCENE].bpm, 1);
+            a[song_list[i - NSCENE].bpm >= 100 ? 3 : 2] = 0;
+            ui_text_r(208, y, 1, a, at ? K_INK : K_DIM);
+            ui_text_r(232, y, 1, "BPM", K_DIM);
+        } else
+            ui_text(52, y, 1, "EMPTY", at ? K_DIM : K_FAINT);
     }
-    ui_text(8, 190, 1, ui.demo_arm ? "PRESS KEY 1 AGAIN TO LOAD" : "K1: CHOOSE   KEY 1: LOAD", ui.demo_arm ? K_AMBER : K_DIM);
-    ui_text(8, 206, 1, "LOADING REPLACES EVERYTHING", K_DIM);
+    for (i = 0; i < 3u; i++) {           /* the keys */
+        static const char *const ACT[3] = {"LOAD", "SAVE", "CLEAR"};
+        static const char *const KEY[3] = {"KEY 1", "KEY 2", "KEY 3"};
+        int32_t x = 8 + (int32_t)i * 76;
+        int armed = ui.demo_arm == i + 1u, off = ui.demo < NSCENE && i != 0u;
+        cv_rect(x, 184, 72, 24, armed ? K_AMBER : K_FAINT);
+        ui_text_c(x + 36, 187, 1, armed ? "AGAIN" : ACT[i], armed ? K_BG : off ? K_DIM : K_INK);
+        ui_text_c(x + 36, 198, 1, KEY[i], armed ? K_BG : K_DIM);
+    }
+    if (ui.demo >= NSCENE) {             /* the name a SAVE gives */
+        char nm[SONG_NAME + 1];
+        memcpy(nm, song_pend, SONG_NAME);
+        nm[SONG_NAME] = 0;
+        ui_text(8, 214, 1, "NAME", K_DIM);
+        ui_text(56, 214, 1, nm, K_AMBER);
+        cv_rect(56 + 6 * (int32_t)song_curs, 222, 5, 1, K_INK);
+        ui_text(8, 226, 1, "K2 ROLLS ONE, K3 K4 SPELL IT", K_FAINT);
+    } else {
+        ui_text(8, 214, 1, ABOUT[ui.demo], K_MID);
+        ui_text(8, 226, 1, "K1: CHOOSE   KEY 1: LOAD", K_DIM);
+    }
 }
 
 static void idm_splash(uint32_t t)
@@ -5392,7 +5806,7 @@ static void idm_screen(void)
         if (pg() == GP_CPU)
             idm_home_cpu();
         else
-            idm_glo_demos();
+            idm_glo_songs();
     } else if (ui.ctx == CTX_HOME || ui.ctx == CTX_FX) {   /* (the song's pages, the effects': the whole of it) */
         sc_cpy(t, IDM_ROLE);
         sc_cat(t, "  ");
@@ -5501,7 +5915,18 @@ int app_expect(const char *what, int *got)
     const track_t *k = &set.trk[set.sel];
     const step_t *s = &k->st[ui.cur];
     uint32_t i;
-    if (!strcmp(what, "playing"))
+    if (!strcmp(what, "songat"))
+        *got = set.song_at;
+    else if (!strcmp(what, "songkb"))   /* slot 1's packed size, in kB (rounded up) */
+        *got = song_have[0] ? (int)((song_list[0].packed + sizeof(song_hdr_t) + 1023u) / 1024u) : 0;
+    else if (!strcmp(what, "entry"))
+        *got = ui.demo;
+    else if (!strcmp(what, "songs")) {
+        uint32_t i;
+        *got = 0;
+        for (i = 0; i < NSONG; i++)
+            *got += song_have[i];
+    } else if (!strcmp(what, "playing"))
         *got = playing;
     else if (!strcmp(what, "bpm"))
         *got = set.bpm;
