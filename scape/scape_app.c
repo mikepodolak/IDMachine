@@ -72,7 +72,7 @@
 #include "voice.h"
 
 #define IDM_ROLE "SCAPE"
-#define IDM_VERSION "0.12.0 BUTTONS"
+#define IDM_VERSION "0.12.1 BUTTONS"
 #define NTRACK 8
 #define NSTEP 16
 
@@ -2506,7 +2506,8 @@ static void idm_stop(void)
  * (SHATTER, the gaps); GLO the instrument (demos, CPU). ARP: SEQ's GEN */
 enum { CTX_HOME, CTX_SEQ, CTX_EDIT, CTX_ENV, CTX_LFO, CTX_FX, CTX_GLO, NCTX };
 enum {
-    HP_STRATA, HP_KEY, HP_BRAIN, HP_MIXER, HP_CHANCE, HP_ARRANGE, HP_SONG,   /* HOME */
+    HP_STRATA, HP_MIXER, HP_KEY, HP_BRAIN, HP_CHANCE, HP_ARRANGE, HP_SONG,   /* HOME (the mixer next to the strata: the
+                                          * same colours, the same order) */
     EP_STEPS, EP_ROLL, EP_STEPX, EP_TRACK, EP_GEN,   /* SEQ */
     EP_SOUND, EP_EDGE, EP_VOICE,         /* EDIT: OSC, EDGE, VOICE */
     EP_SHAPE, EP_PITCH,                  /* ENV: AMP, PITCH */
@@ -2515,13 +2516,13 @@ enum {
     GP_DEMOS, GP_CPU,                    /* GLO */
     NPG
 };
-static const char *const PG_NAME[NPG] = {"STRATA", "KEY", "BRAIN", "MIXER", "CHANCE", "ARRANGE", "SONG",
+static const char *const PG_NAME[NPG] = {"STRATA", "MIXER", "KEY", "BRAIN", "CHANCE", "ARRANGE", "SONG",
                                          "STEPS", "ROLL", "STEP+", "LOOP", "GEN",
                                          "OSC", "EDGE", "VOICE", "AMP", "PITCH", "LFO", "SPRAY",
                                          "FX", "BREAKS", "DEMOS", "CPU"};
 #define CTX_MAXPG 7
 static const uint8_t CTX_PG[NCTX][CTX_MAXPG] = {
-    {HP_STRATA, HP_KEY, HP_BRAIN, HP_MIXER, HP_CHANCE, HP_ARRANGE, HP_SONG},
+    {HP_STRATA, HP_MIXER, HP_KEY, HP_BRAIN, HP_CHANCE, HP_ARRANGE, HP_SONG},
     {EP_STEPS, EP_ROLL, EP_STEPX, EP_TRACK, EP_GEN},
     {EP_SOUND, EP_EDGE, EP_VOICE},
     {EP_SHAPE, EP_PITCH},
