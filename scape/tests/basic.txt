@@ -1,5 +1,5 @@
 # IDMachine SCAPE: the buttons as PULSE's. HOME: strata, key, brain, mixer (chance, arrange, song: their own tests); FX:
-# FX, SHATTER; SEQ: steps, step+, loop (roll, gen: their own); EDIT: osc, edge, voice; ENV: amp; LFO: the lfo; the chord keys;
+# FX, SHATTER; SEQ: roll, step+, loop (gen: its own; roll.txt); EDIT: osc, edge, voice; ENV: amp; LFO: the lfo; the chord keys;
 # writing steps by degree; the scenes (PRESET); GLO; the settings kept across a reboot.
 #   ./build.sh scape --host && IDM_NO_DEMO=1 scape/build/host/idmachine-scape_host scape/tests/basic.txt OUTDIR
 wait 600
@@ -96,39 +96,42 @@ tap HOME
 tap HOME
 expect ctx 0
 expect page 0
-# SEQ 1: the steps of T4 CHORD: K1 the step, K2 the colour, K3 the voicing, K4 the hold
+# SEQ 1: ROLL, T4 CHORD's steps: K1 the step, K2 the cursor's pitch, K3 the hold; SEL + a key: the whole chord (the
+# track's kind: fourths); SEL alone: the note at the cursor out, in again
 tap SEQ
 expect ctx 1
 expect page 0
 expect cur 0
 expect on 1
 expect deg 0
-expect colour 8
+expect notes 4
 spin K1 1
 expect cur 1
 expect on 0
-# a degree from the keys: white key 5 (V), written in the brush's colour, and on to the next step
+press SEL
 key w4 down 100
 wait 40
 key w4 up
+release SEL
 wait 40
-expect cur 2
-spin K1 -1
+expect cur 1
 expect on 1
 expect deg 4
-expect colour 8
-spin K2 1
-expect colour 9
+expect notes 4
+tap SEL
+wait 30
+expect notes 3
+tap SEL
+wait 30
+expect notes 4
 spin K3 1
-expect voicing 1
-spin K4 1
 expect gate 2
 wait 400
-shot steps.png
+shot roll.png
 wait 1300
-# SEQ 2: ROLL (its own test: roll.txt); SEQ 3: STEP+
-spin SELECT 2
-expect page 2
+# SEQ 2: STEP+
+spin SELECT 1
+expect page 1
 spin K1 2
 expect rat 3
 spin K2 -4
@@ -181,11 +184,11 @@ spin K4 5
 expect mutate 20
 wait 200
 shot voice.png
-# SEQ 4: LOOP
+# SEQ 3: LOOP
 tap SEQ
 spin SELECT 1
 expect ctx 1
-expect page 3
+expect page 2
 wait 200
 expect len 11
 spin K1 -3

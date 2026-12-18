@@ -60,7 +60,7 @@ wait 30
 tap ARP
 wait 30
 expect ctx 1
-expect page 4
+expect page 3
 expect gdest 0
 spin K3 1
 expect gdest 1
