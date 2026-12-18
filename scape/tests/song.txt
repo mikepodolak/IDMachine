@@ -1,6 +1,6 @@
 # SCAPE PATTERNS and SONG, as PULSE's: sixteen patterns A1 .. D4, each every track's steps (the sounds shared). HOME
 # held + white key: that pattern (stopped: now; playing: at the bar's end); HOME + SEL + key: the playing one copied
-# there. HOME 9 SONG: white keys write patterns into the chain, K: CURSOR PATTERN REPEATS LENGTH, SEL + K3 the entry's
+# there. HOME 7 SONG: white keys write patterns into the chain, K: CURSOR PATTERN REPEATS LENGTH, SEL + K3 the entry's
 # chord for the brain, SEL + K4 an entry in/out, SEL turns song mode on. SAVE keeps every pattern.
 wait 2400
 tap GLO
@@ -79,7 +79,7 @@ wait 100
 spin SELECT -1
 wait 30
 expect ctx 0
-expect page 8
+expect page 6
 key w0 down 100
 wait 30
 key w0 up
@@ -165,12 +165,10 @@ wait 30
 expect pat 0
 expect st0 0
 expect st1 -1
-# SEQ: the track's STEPS (as PULSE's)
-spin SELECT 1
+# SEQ: the track's STEPS (as PULSE's); EDIT: its sound
 tap EDIT
-spin SELECT 2
-expect ctx 1
-expect page 2
+expect ctx 2
+expect page 0
 tap SEQ
 wait 30
 expect ctx 1

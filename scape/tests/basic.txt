@@ -1,6 +1,6 @@
-# IDMachine SCAPE 0.6: the strata (HOME 1), the key (HOME 2), the brain (HOME 3), the mixer (HOME 4), the FX (HOME 5), BREAKS (HOME 6: breaks.txt), CHANCE (HOME 7: gen.txt), ARRANGE (HOME 8: arrange.txt), SONG (HOME 9: song.txt); a track's steps, step+, sound,
-# shape, edge, motion, voice and track pages (EDIT 1, 3..9; ROLL EDIT 2: roll.txt); the chord keys; writing steps by degree; the scenes (PRESET); the
-# settings kept across a reboot.
+# IDMachine SCAPE: the buttons as PULSE's. HOME: strata, key, brain, mixer (chance, arrange, song: their own tests); FX:
+# FX, SHATTER; SEQ: steps, step+, loop (roll, gen: their own); EDIT: osc, edge, voice; ENV: amp; LFO: the lfo; the chord keys;
+# writing steps by degree; the scenes (PRESET); GLO; the settings kept across a reboot.
 #   ./build.sh scape --host && IDM_NO_DEMO=1 scape/build/host/idmachine-scape_host scape/tests/basic.txt OUTDIR
 wait 600
 shot splash.png
@@ -69,14 +69,16 @@ wait 30
 key w0 up
 wait 30
 expect mute0 0
-# HOME 5: FX: DELAY FEEDBK SHATTER FILTER
-spin SELECT 1
-expect page 4
+# FX (its own button, as PULSE): FX: DELAY FEEDBK SHATTER FILTER
+tap FX
+expect ctx 5
+expect page 0
+expect shon 0
 spin K3 2
 expect shatter 38
 spin K1 -1
 expect dly 2
-# SHATTER: off to start; the FX button: a tap toggles, a hold is on only while held
+# SHATTER: off to start; on the FX pages, FX tapped toggles it, held it is on only while held
 expect shon 0
 tap FX
 expect shon 1
@@ -90,10 +92,12 @@ wait 600
 release FX
 wait 20
 expect shon 0
-spin SELECT 5
+tap HOME
+tap HOME
+expect ctx 0
 expect page 0
-# EDIT 1: the steps of T4 CHORD: K1 the step, K2 the colour, K3 the voicing, K4 the length
-tap EDIT
+# SEQ 1: the steps of T4 CHORD: K1 the step, K2 the colour, K3 the voicing, K4 the hold
+tap SEQ
 expect ctx 1
 expect page 0
 expect cur 0
@@ -122,7 +126,7 @@ expect gate 2
 wait 400
 shot steps.png
 wait 1300
-# EDIT 2: ROLL (its own test: roll.txt); EDIT 3: STEP+
+# SEQ 2: ROLL (its own test: roll.txt); SEQ 3: STEP+
 spin SELECT 2
 expect page 2
 spin K1 2
@@ -138,31 +142,38 @@ shot stepx.png
 # SEL clears the step
 tap SEL
 expect on 0
-# EDIT 3..7
-spin SELECT 1
+# EDIT: OSC; ENV: AMP; EDIT: EDGE; LFO: the LFO; EDIT: VOICE
+tap EDIT
+expect ctx 2
+expect page 0
 wait 200
 shot sound.png
-spin SELECT 1
+tap ENV
+expect ctx 3
+expect page 0
 wait 200
 shot shape.png
+tap EDIT
 spin SELECT 1
-expect page 5
+expect page 1
 spin K1 1
 expect wtype 1
 spin K4 2
 expect drive 8
 wait 200
 shot edge.png
-spin SELECT 1
-expect page 6
+tap LFO
+expect ctx 4
+expect page 0
 spin K1 1
 expect lshape 2
 spin K4 1
 expect ltarget 1
 wait 200
 shot motion.png
+tap EDIT
 spin SELECT 1
-expect page 7
+expect page 2
 expect engine 1
 spin K1 1
 expect engine 2
@@ -170,7 +181,11 @@ spin K4 5
 expect mutate 20
 wait 200
 shot voice.png
+# SEQ 4: LOOP
+tap SEQ
 spin SELECT 1
+expect ctx 1
+expect page 3
 wait 200
 expect len 11
 spin K1 -3
@@ -214,7 +229,7 @@ wait 200
 shot preset.png
 # GLO: DEMOS (K1 one, key 1 LOAD, twice) and CPU
 tap GLO
-expect ctx 2
+expect ctx 6
 expect page 0
 spin K1 1
 key w0 down 100

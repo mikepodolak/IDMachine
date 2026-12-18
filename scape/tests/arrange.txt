@@ -1,10 +1,10 @@
-# SCAPE ARRANGE (HOME 8): one energy curve over 8 phrases (LENGTH 16 bars: 2-bar phrases). BUILD: the sparsest
+# SCAPE ARRANGE (HOME 6): one energy curve over 8 phrases (LENGTH 16 bars: 2-bar phrases). BUILD: the sparsest
 # tracks first, all of them from the sixth phrase; HARMONY: a progression for the brain; SEL + a key: printed into
 # the song (its patterns from that key on), ARRANGE off.
 wait 2400
-spin SELECT 7
+spin SELECT 5
 wait 30
-expect page 7
+expect page 5
 expect ashape 0
 spin K1 1
 expect ashape 1
