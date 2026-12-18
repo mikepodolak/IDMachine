@@ -1,0 +1,992 @@
+# SCAPE: the tutorial (tools/scape_tutorial.py writes it: the steps of the tutorial doc, each checked; its wavs the
+# recordings). From INIT to a 64-bar song saved in slot 1: ROLL, chord kinds, the brain, GEN CELLS and MOTIF, patterns,
+# ARRANGE printed into the song, CHANCE, BREAKS, FREEZE, SHATTER, GLO SONGS.
+# ==== Start from nothing
+wait 2400
+# -- Press GLO. The SONGS page opens. Turn K1 to INIT (the top line), then press key 1 twice to load it.
+tap GLO
+wait 40
+expect page 0
+spin K1 -20
+wait 30
+key w0 down 100
+wait 60
+key w0 up
+wait 40
+key w0 down 100
+wait 60
+key w0 up
+wait 40
+expect scene 0
+expect songat 0
+# -- Press GLO again to go back to HOME.
+tap GLO
+wait 40
+expect ctx 0
+# ==== Key and tempo
+# -- Press HOME for the STRATA page. Turn K1 (KEY) to D.
+expect page 0
+turn K1 -7 15
+wait 30
+expect key 2
+# -- K2 (SCALE) stays on MINOR.
+expect scale 1
+# -- Turn K3 (TEMPO) to 124.
+spin K3 14
+wait 30
+expect bpm 124
+# -- Play a few white keys. Each plays a chord from D minor on the selected track (CHORD): key 1 is D minor, key 4 G minor, key 6 B-flat, key 7 C. That's the HiChord idea: any key sounds right.
+key w0 down 100
+wait 300
+key w0 up
+wait 40
+key w3 down 100
+wait 300
+key w3 up
+wait 40
+key w5 down 100
+wait 300
+key w5 up
+wait 40
+key w6 down 100
+wait 300
+key w6 up
+wait 40
+# ==== Chords that fall in like comets (track 4, CHORD)
+# -- Turn PRESET one click right, from NINTHS to FOURTH.
+spin PRESET 1
+wait 40
+expect preset 19
+# -- Press SEQ and turn SELECT to LOOP. Turn K1 (STEPS) to 13. A 13-step loop at 1/8 drifts against the 16-step bar. That polymeter is where a lot of the IDM feel comes from.
+tap SEQ
+wait 40
+spin SELECT 2
+wait 40
+expect page 2
+spin K1 -3
+wait 30
+expect len 13
+expect rate 1
+# -- Turn SELECT back to ROLL, the piano roll. Hold SEL and turn K3 until the chord kind reads QUART (stacked fourths: open, cold, not major or minor).
+spin SELECT -2
+wait 40
+expect page 0
+press SEL
+wait 20
+turn K3 7 15
+wait 30
+release SEL
+wait 30
+expect brush 8
+# -- The cursor is on step 1. Hold SEL and press key 1: a chord of fourths on D.
+expect cur 0
+press SEL
+wait 20
+key w0 down 100
+wait 60
+key w0 up
+wait 40
+release SEL
+wait 30
+expect on 1
+expect notes 4
+# -- Turn K1 to step 5. Hold SEL, press key 7 (C).
+spin K1 4
+wait 30
+expect cur 4
+press SEL
+wait 20
+key w6 down 100
+wait 60
+key w6 up
+wait 40
+release SEL
+wait 30
+expect notes 4
+# -- Turn K1 to step 9. Hold SEL, press key 4 (G).
+spin K1 4
+wait 30
+expect cur 8
+press SEL
+wait 20
+key w3 down 100
+wait 60
+key w3 up
+wait 40
+release SEL
+wait 30
+# -- Turn K1 to step 12. Hold SEL, press key 6 (B-flat).
+spin K1 3
+wait 30
+expect cur 11
+press SEL
+wait 20
+key w5 down 100
+wait 60
+key w5 up
+wait 40
+release SEL
+wait 30
+# -- Turn SELECT to STEP+. With the cursor still on step 12, turn K2 (CHANCE) down to 60: it plays 60% of the time.
+spin SELECT 1
+wait 40
+expect page 1
+spin K2 -8
+wait 30
+expect chance 60
+# -- Back on ROLL, turn K1 to step 5. On STEP+, turn K4 (LATE) to 2. The chord lands a little behind the beat.
+spin SELECT -1
+wait 40
+expect page 0
+spin K1 -7
+wait 30
+expect cur 4
+spin SELECT 1
+wait 40
+expect page 1
+spin K4 2
+wait 30
+expect late 2
+# -- Press PLAY to hear it. Leave it playing for the rest of the tutorial. You can edit while it runs.
+tap PLAY
+wait 40
+expect playing 1
+# -- Press ENV and turn SELECT to PITCH. Turn K1 (SWOOP) to +12 and K2 (TIME) to 46. Each chord now sweeps down an octave into its note, like a comet.
+tap ENV
+wait 40
+spin SELECT 1
+wait 40
+expect page 1
+turn K1 12 15
+wait 30
+spin K2 3
+wait 30
+expect pamt 12
+expect ptime 46
+# -- Press LFO and turn SELECT to SPRAY. Turn K1 (SPRAY) to 70 and K2 (WIDTH) to 90. Each note of each chord now gets its own small offset and its own place in the stereo field.
+tap LFO
+wait 40
+spin SELECT 1
+wait 40
+expect page 1
+spin K1 35
+wait 30
+spin K2 45
+wait 30
+expect spray 70
+expect width 90
+wav 01_chords.wav
+wait 7741
+wavstop
+# ==== A bass that moves (track 1, BASS)
+# -- Turn ALGO to select track 1, BASS. (ALGO picks the track on every page.)
+spin ALGO -3
+wait 40
+expect sel 0
+# -- Turn PRESET two clicks right, from SUBSAW to ACID.
+spin PRESET 2
+wait 40
+expect preset 3
+# -- Press SEQ (it opens on ROLL, where you left it). A single-note track: plain keys write notes. Step 1: press key 1 (D). Turn K3 (HOLD) to 2.
+tap SEQ
+wait 40
+spin SELECT -1
+wait 40
+expect page 0
+spin K1 -4
+wait 30
+expect cur 0
+key w0 down 100
+wait 60
+key w0 up
+wait 40
+expect on 1
+turn K3 1 15
+wait 30
+expect gate 2
+# -- Turn K1 to step 4, press key 8 (D an octave up).
+spin K1 3
+wait 30
+expect cur 3
+key w7 down 100
+wait 60
+key w7 up
+wait 40
+expect on 1
+expect deg 7
+# -- Turn K1 to step 6, press key 5.
+spin K1 2
+wait 30
+expect cur 5
+key w4 down 100
+wait 60
+key w4 up
+wait 40
+expect on 1
+expect deg 4
+# -- Turn K1 to step 8, press key 3.
+spin K1 2
+wait 30
+expect cur 7
+key w2 down 100
+wait 60
+key w2 up
+wait 40
+expect on 1
+expect deg 2
+# -- Turn K1 to step 9, press key 1.
+spin K1 1
+wait 30
+expect cur 8
+key w0 down 100
+wait 60
+key w0 up
+wait 40
+expect on 1
+expect deg 0
+# -- Turn K1 to step 11, press key 3.
+spin K1 2
+wait 30
+expect cur 10
+key w2 down 100
+wait 60
+key w2 up
+wait 40
+expect on 1
+expect deg 2
+# -- Turn K1 to step 12, press key 6.
+spin K1 1
+wait 30
+expect cur 11
+key w5 down 100
+wait 60
+key w5 up
+wait 40
+expect on 1
+expect deg 5
+# -- Turn K1 to step 15, press key 7.
+spin K1 3
+wait 30
+expect cur 14
+key w6 down 100
+wait 60
+key w6 up
+wait 40
+expect on 1
+expect deg 6
+# -- Turn SELECT to STEP+. Go to steps 4, 8 and 11 in turn (ROLL's K1) and on each turn STEP+'s K3 (SLIDE) to ON: those notes glide into the next.
+expect page 0
+spin K1 -11
+wait 30
+expect cur 3
+spin SELECT 1
+wait 40
+expect page 1
+spin K3 1
+wait 30
+expect slide 1
+spin SELECT -1
+wait 40
+expect page 0
+spin K1 4
+wait 30
+expect cur 7
+spin SELECT 1
+wait 40
+expect page 1
+spin K3 1
+wait 30
+expect slide 1
+spin SELECT -1
+wait 40
+expect page 0
+spin K1 3
+wait 30
+expect cur 10
+spin SELECT 1
+wait 40
+expect page 1
+spin K3 1
+wait 30
+expect slide 1
+# -- On step 15, turn K2 (CHANCE) to 70.
+spin SELECT -1
+wait 40
+expect page 0
+spin K1 4
+wait 30
+expect cur 14
+spin SELECT 1
+wait 40
+expect page 1
+spin K2 -6
+wait 30
+expect chance 70
+# -- Press EDIT and turn SELECT to VOICE. Turn K2 (GLIDE) to 60.
+tap EDIT
+wait 40
+spin SELECT 2
+wait 40
+expect page 2
+spin K2 5
+wait 30
+expect glide 60
+# -- Press ENV (it opens on PITCH). Turn K1 (SWOOP) to -3 and K2 (TIME) to 12: each note scoops up from just below.
+tap ENV
+wait 40
+expect page 1
+turn K1 -3 15
+wait 30
+spin K2 -14
+wait 30
+expect pamt -3
+expect ptime 12
+# -- Press LFO and turn SELECT to LFO. Turn K1 (SHAPE) to DRIFT and K3 (DEPTH) to 39 (TARGET stays FILTER): the filter wanders slowly on its own.
+tap LFO
+wait 40
+spin SELECT -1
+wait 40
+expect page 0
+turn K1 -1 15
+wait 30
+expect lshape 6
+spin K3 13
+wait 30
+expect ldepth 39
+wav 02_bass.wav
+wait 7741
+wavstop
+# ==== The brain
+# -- Press HOME, turn SELECT to BRAIN. Turn K1 (LEADS) to T4 CHORD.
+tap HOME
+wait 40
+spin SELECT 3
+wait 40
+expect page 3
+turn K1 4 15
+wait 30
+expect lead 5
+# -- The bass (track 1, still selected) FOLLOWS: MOVE. Leave it. When the chords go to G, the bass line plays from G.
+expect follow 1
+wav 03_brain.wav
+wait 7741
+wavstop
+# ==== A cell that grows (track 5, PLUCK)
+# -- Turn ALGO to track 5, PLUCK. Turn PRESET one click right to GLASS.
+spin ALGO 4
+wait 40
+expect sel 4
+spin PRESET 1
+wait 40
+expect preset 25
+# -- Press SEQ, turn SELECT to LOOP. K1 (STEPS) to 7, K2 (RATE) to 1/16, K3 (OCTAVE) to 5, K4 (PLAYS) to MONO.
+tap SEQ
+wait 40
+spin SELECT 1
+wait 40
+expect page 2
+spin K1 -9
+wait 30
+expect len 7
+turn K2 -1 15
+wait 30
+expect rate 0
+turn K3 1 15
+wait 30
+expect oct 5
+turn K4 -2 15
+wait 30
+expect plays 0
+# -- Press STOP (PLAY) for a moment. Press REC: with the clock stopped, REC writes step by step. Each key writes a note and moves on one step.
+tap PLAY
+wait 40
+expect playing 0
+spin SELECT -2
+wait 40
+expect page 0
+spin K1 -14
+wait 30
+expect cur 0
+tap REC
+wait 40
+expect rec 1
+# -- Press, one after another: keys 5, 8, 10, 3, 7, 12, 6. Then press REC to stop writing and PLAY to start.
+key w4 down 100
+wait 80
+key w4 up
+wait 40
+key w7 down 100
+wait 80
+key w7 up
+wait 40
+key w9 down 100
+wait 80
+key w9 up
+wait 40
+key w2 down 100
+wait 80
+key w2 up
+wait 40
+key w6 down 100
+wait 80
+key w6 up
+wait 40
+key w11 down 100
+wait 80
+key w11 up
+wait 40
+key w5 down 100
+wait 80
+key w5 up
+wait 40
+tap REC
+wait 40
+expect rec 0
+tap PLAY
+wait 40
+# -- Press ARP: it opens SEQ's GEN page. Turn K3 (DEST) to CELLS. Turn K4 (RULE) to 20 (HIGHLIFE), K1 (LOCK) to 90 and K2 (LENGTH) to 8.
+tap ARP
+wait 40
+expect page 3
+turn K3 6 15
+wait 30
+expect gdest 6
+spin K4 -22
+wait 30
+expect grange 20
+spin K1 -5
+wait 30
+expect glock 90
+expect glen 8
+# -- On HOME's BRAIN page, turn K2 (FOLLOWS) to FIT: the cell's notes bend to the chord tones.
+tap HOME
+wait 40
+expect page 3
+turn K2 1 15
+wait 30
+expect follow 2
+# -- On LFO's SPRAY page: K1 (SPRAY) 100, K2 (WIDTH) 120.
+tap LFO
+wait 40
+spin SELECT 1
+wait 40
+expect page 1
+spin K1 50
+wait 30
+spin K2 60
+wait 30
+expect spray 100
+expect width 120
+wav 04_cells.wav
+wait 15483
+wavstop
+# ==== Grit (track 7, TEXTR)
+# -- Turn ALGO to track 7, TEXTR. Turn PRESET one click right to TICK.
+spin ALGO 2
+wait 40
+expect sel 6
+spin PRESET 1
+wait 40
+expect preset 37
+# -- SEQ → LOOP: K1 (STEPS) to 11, K3 (OCTAVE) to 6.
+tap SEQ
+wait 40
+spin SELECT -1
+wait 40
+expect page 2
+spin K1 -5
+wait 30
+expect len 11
+turn K3 1 15
+wait 30
+expect oct 6
+# -- SEQ → ROLL. Write: step 1 key 13, step 3 key 10, step 5 key 14, step 7 key 11, step 10 key 12.
+spin SELECT -2
+wait 40
+expect page 0
+expect cur 0
+key w12 down 100
+wait 60
+key w12 up
+wait 40
+expect on 1
+spin K1 2
+wait 30
+expect cur 2
+key w9 down 100
+wait 60
+key w9 up
+wait 40
+expect on 1
+spin K1 2
+wait 30
+expect cur 4
+key w13 down 100
+wait 60
+key w13 up
+wait 40
+expect on 1
+spin K1 2
+wait 30
+expect cur 6
+key w10 down 100
+wait 60
+key w10 up
+wait 40
+expect on 1
+spin K1 3
+wait 30
+expect cur 9
+key w11 down 100
+wait 60
+key w11 up
+wait 40
+expect on 1
+# -- On STEP+: step 3 RATCHET (K1) 4 and CHANCE (K2) 50; step 7 RATCHET 3; step 10 CHANCE 60.
+expect page 0
+spin K1 -7
+wait 30
+expect cur 2
+spin SELECT 1
+wait 40
+expect page 1
+spin K1 3
+wait 30
+spin K2 -10
+wait 30
+expect rat 4
+expect chance 50
+spin SELECT -1
+wait 40
+expect page 0
+spin K1 4
+wait 30
+expect cur 6
+spin SELECT 1
+wait 40
+expect page 1
+spin K1 2
+wait 30
+expect rat 3
+spin SELECT -1
+wait 40
+expect page 0
+spin K1 3
+wait 30
+expect cur 9
+spin SELECT 1
+wait 40
+expect page 1
+spin K2 -8
+wait 30
+expect chance 60
+# -- EDIT → VOICE: K4 (MUTATE) to 40: the sound shifts a little every time it plays.
+tap EDIT
+wait 40
+expect page 2
+spin K4 10
+wait 30
+expect mutate 40
+# -- ENV → PITCH: SWOOP -7, TIME 10. LFO → SPRAY: SPRAY 120, WIDTH 127.
+tap ENV
+wait 40
+expect page 1
+turn K1 -7 15
+wait 30
+spin K2 -15
+wait 30
+expect pamt -7
+expect ptime 10
+tap LFO
+wait 40
+expect page 1
+spin K1 60
+wait 30
+spin K2 64
+wait 30
+expect spray 120
+expect width 127
+# ==== A lead that develops itself (track 6, LEAD)
+# -- Turn ALGO to track 6, LEAD. Turn PRESET two clicks right to METAL.
+spin ALGO -1
+wait 40
+expect sel 5
+spin PRESET 2
+wait 40
+expect preset 32
+# -- SEQ → LOOP: K2 (RATE) to 1/8.
+tap SEQ
+wait 40
+spin SELECT 1
+wait 40
+expect page 2
+turn K2 1 15
+wait 30
+expect rate 1
+# -- SEQ → ROLL. Step 1 key 8, HOLD 2. Step 4 key 9. Step 7 key 12, HOLD 3. Step 13 key 10, HOLD 2.
+spin SELECT -2
+wait 40
+expect page 0
+spin K1 -9
+wait 30
+expect cur 0
+key w7 down 100
+wait 60
+key w7 up
+wait 40
+turn K3 1 15
+wait 30
+expect gate 2
+spin K1 3
+wait 30
+expect cur 3
+key w8 down 100
+wait 60
+key w8 up
+wait 40
+spin K1 3
+wait 30
+expect cur 6
+key w11 down 100
+wait 60
+key w11 up
+wait 40
+turn K3 2 15
+wait 30
+expect gate 3
+spin K1 6
+wait 30
+expect cur 12
+key w9 down 100
+wait 60
+key w9 up
+wait 40
+turn K3 1 15
+wait 30
+expect gate 2
+# -- Press ARP (GEN). K3 (DEST) to MOTIF; K1 (LOCK) to 40, K2 (LENGTH) to 4, K4 (RANGE) to 80.
+tap ARP
+wait 40
+turn K3 5 15
+wait 30
+expect gdest 5
+spin K1 -30
+wait 30
+expect glock 40
+turn K2 -4 15
+wait 30
+expect glen 4
+spin K4 8
+wait 30
+expect grange 80
+# -- ENV → PITCH: SWOOP -12, TIME 30. The notes rise into place.
+tap ENV
+wait 40
+expect page 1
+turn K1 -12 15
+wait 30
+spin K2 -5
+wait 30
+expect pamt -12
+expect ptime 30
+# -- EDIT → EDGE: K4 (DRIVE) to 32.
+tap EDIT
+wait 40
+spin SELECT -1
+wait 40
+expect page 1
+spin K4 8
+wait 30
+expect drive 32
+# -- HOME → BRAIN: K2 (FOLLOWS) to BOTH.
+tap HOME
+wait 40
+expect page 3
+turn K2 2 15
+wait 30
+expect follow 3
+wav 05_lead.wav
+wait 15483
+wavstop
+# ==== A floor under it (track 2, DRONE)
+# -- Turn ALGO to track 2, DRONE (the LOW sound). Its rate is 1/1: a step is a whole bar.
+spin ALGO -4
+wait 40
+expect sel 1
+expect rate 4
+# -- SEQ → LOOP: K1 (STEPS) to 4. SEQ → ROLL: step 1 key 1, HOLD 2; step 3 key 5, HOLD 2.
+tap SEQ
+wait 40
+spin SELECT -1
+wait 40
+expect page 2
+spin K1 -12
+wait 30
+expect len 4
+spin SELECT -2
+wait 40
+expect page 0
+spin K1 -12
+wait 30
+expect cur 0
+key w0 down 100
+wait 60
+key w0 up
+wait 40
+turn K3 1 15
+wait 30
+spin K1 2
+wait 30
+expect cur 2
+key w4 down 100
+wait 60
+key w4 up
+wait 40
+turn K3 1 15
+wait 30
+expect gate 2
+# -- HOME → BRAIN: K2 (FOLLOWS) to BOTH.
+tap HOME
+wait 40
+expect page 3
+turn K2 2 15
+wait 30
+expect follow 3
+# ==== Mix and space
+# -- HOME → MIXER. K1..K4 are the levels of tracks 1-4, or 5-8 when the selected track is one of those. With DRONE (track 2) selected: K2 (DRONE) down to 60, K3 (AIR) down to 40.
+spin SELECT -2
+wait 40
+expect page 1
+spin K2 -6
+wait 30
+spin K3 -11
+wait 30
+# -- Hold SEL and turn K3: AIR's SPACE (its send to the delay) up to 126.
+press SEL
+wait 20
+spin K3 9
+wait 30
+release SEL
+wait 30
+# -- The black keys choose which tracks SHATTER breaks up (all of them at first). Press black key 1 to keep the bass whole.
+key b0 down 100
+wait 40
+key b0 up
+wait 30
+expect shin0 0
+wav 06_full.wav
+wait 15483
+wavstop
+# ==== A second pattern
+# -- Press SAVE (it keeps everything on the FM-1).
+tap SAVE
+wait 40
+expect dirty 0
+# -- Hold HOME and SEL and press key 2: A1 is copied to A2. Then hold HOME and press key 2 to go there (it switches at the end of the bar).
+press HOME
+wait 20
+press SEL
+wait 20
+key w1 down 100
+wait 60
+key w1 up
+wait 40
+release SEL
+wait 20
+release HOME
+wait 30
+press HOME
+wait 20
+key w1 down 100
+wait 60
+key w1 up
+wait 40
+release HOME
+wait 2200
+expect pat 1
+# -- In A2 the bass gets shorter: select track 1 (ALGO), SEQ → LOOP, K1 (STEPS) to 12. Now it turns over every three beats.
+spin ALGO -1
+wait 40
+expect sel 0
+tap SEQ
+wait 40
+spin SELECT 2
+wait 40
+expect page 2
+spin K1 -4
+wait 30
+expect len 12
+# -- And the chords go up: select track 4, SEQ → ROLL. On each chord (steps 1, 5, 9, 12), hold SEL and turn K2 two clicks right: the chord moves two steps up the scale.
+spin ALGO 3
+wait 40
+expect sel 3
+spin SELECT -2
+wait 40
+expect page 0
+spin K1 -2
+wait 30
+expect cur 0
+press SEL
+wait 20
+turn K2 2 15
+wait 30
+release SEL
+wait 30
+spin K1 4
+wait 30
+expect cur 4
+press SEL
+wait 20
+turn K2 2 15
+wait 30
+release SEL
+wait 30
+spin K1 4
+wait 30
+expect cur 8
+press SEL
+wait 20
+turn K2 2 15
+wait 30
+release SEL
+wait 30
+spin K1 3
+wait 30
+expect cur 11
+press SEL
+wait 20
+turn K2 2 15
+wait 30
+release SEL
+wait 30
+# ==== The arrangement
+# -- HOME → ARRANGE. K1 (SHAPE) to ARC: in, up, and back down.
+tap HOME
+wait 40
+spin SELECT 5
+wait 40
+expect page 5
+turn K1 2 15
+wait 30
+expect ashape 2
+# -- K2 (LENGTH) to 64 bars. K3 (HARMONY) to 50: how much the progression changes each time round. K4 (PATTERNS) to 40: how often it switches between A1 and A2.
+turn K2 2 15
+wait 30
+expect alen 3
+spin K3 25
+wait 30
+expect aharm 50
+spin K4 20
+wait 30
+expect apats 40
+# -- Listen a while. Don't like where it's going? Tap SEL for a new plan.
+wait 6000
+wav 07_arrange.wav
+wait 30967
+wavstop
+# -- When you like it, hold SEL and press key 3: the plan is printed into patterns from A3 on, the SONG chain is written (each entry with its chord), song mode goes on, and ARRANGE switches off.
+press SEL
+wait 20
+key w2 down 100
+wait 60
+key w2 up
+wait 40
+release SEL
+wait 30
+expect ashape 0
+expect songon 1
+expect songlen 8
+# -- HOME → SONG shows the chain: turn K1 through it, K2 changes an entry's pattern, K3 its bars. To hear it from the top: PLAY to stop, PLAY again.
+spin SELECT 1
+wait 40
+expect page 6
+tap PLAY
+wait 40
+tap PLAY
+wait 40
+expect playing 1
+# ==== Mutation, gaps and frost
+# -- HOME → CHANCE. K4 (DRIFT) to 30: every sound wanders a little, all the time.
+spin SELECT -2
+wait 40
+expect page 4
+spin K4 15
+wait 30
+expect drift 30
+# -- Select track 6 (LEAD). K2 (WHAT) is NOTES, K3 (WHO) TRACK, K1 (DEPTH) 48. Press any white key: the lead's notes are re-rolled. Don't like it? Tap SEL to take it back.
+spin ALGO 2
+wait 40
+expect sel 5
+expect cwhat 1
+expect cwho 0
+key w0 down 100
+wait 60
+key w0 up
+wait 40
+expect rollok 1
+# -- Press FX, turn SELECT to BREAKS. K1 (GAPS) 50: whole beats drop out. K2 (LENGTH) HALF, K3 (KEEP) BASS: the bass plays through the gaps. K4 (FREEZE) 40: now and then a grain of the sound freezes and hangs.
+tap FX
+wait 40
+spin SELECT 1
+wait 40
+expect page 1
+spin K1 25
+wait 30
+expect gaps 50
+expect gaplen 2
+turn K3 1 15
+wait 30
+expect gapkeep 1
+spin K4 20
+wait 30
+expect freeze 40
+# -- Turn SELECT to FX. K2 (FEEDBK) to 64; K3 (SHATTER) to 60.
+spin SELECT -1
+wait 40
+expect page 0
+spin K2 4
+wait 30
+expect dfb 64
+spin K3 15
+wait 30
+expect shatter 60
+# -- Tap FX: SHATTER on (the beat gets chopped and repeated, on the tracks you left lit on the mixer). Tap again: off. Anywhere else, hold FX for SHATTER only while you hold it.
+tap FX
+wait 40
+expect shon 1
+wav 08_shatter.wav
+wait 15483
+wavstop
+# -- Tap FX again to turn SHATTER off. Then PLAY twice: the whole song from the top.
+tap FX
+wait 40
+expect shon 0
+tap PLAY
+wait 40
+tap PLAY
+wait 40
+expect playing 1
+wav 09_song.wav
+wait 127741
+wavstop
+# ==== Keep it
+# -- Press PLAY to stop. Press GLO: SONGS. Turn K1 down to slot 1. K2 rolls a made-up name; K3 moves the cursor and K4 spells, if you'd rather name it yourself.
+tap PLAY
+wait 40
+tap GLO
+wait 40
+expect page 0
+spin K1 20
+wait 30
+spin K1 -7
+wait 30
+expect entry 5
+# -- Press key 2 (SAVE). It's in slot 1.
+key w1 down 100
+wait 60
+key w1 up
+wait 40
+wait 100
+expect songs 1
+expect songat 5
+shot saved.png

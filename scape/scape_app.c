@@ -6056,6 +6056,44 @@ int app_expect(const char *what, int *got)
         *got = k->brush;
     else if (!strcmp(what, "gate"))
         *got = s->gate;
+    else if (!strcmp(what, "glock"))
+        *got = gc.g[set.sel].lock;
+    else if (!strcmp(what, "glen"))
+        *got = gc.g[set.sel].len;
+    else if (!strcmp(what, "grange"))
+        *got = gc.g[set.sel].range;
+    else if (!strcmp(what, "ptime"))
+        *got = gc.p_time[set.sel];
+    else if (!strcmp(what, "width"))
+        *got = gc.width[set.sel];
+    else if (!strcmp(what, "glide"))
+        *got = set.trk[set.sel].glide;
+    else if (!strcmp(what, "crush"))
+        *got = set.trk[set.sel].crush;
+    else if (!strcmp(what, "dfb"))
+        *got = set.dfb;
+    else if (!strcmp(what, "alen"))
+        *got = gc.a_len;
+    else if (!strcmp(what, "aharm"))
+        *got = gc.a_harm;
+    else if (!strcmp(what, "apats"))
+        *got = gc.a_pats;
+    else if (!strcmp(what, "gaplen"))
+        *got = gc.gap_len;
+    else if (!strcmp(what, "gapkeep"))
+        *got = gc.gap_keep;
+    else if (!strcmp(what, "depth"))
+        *got = gc.depth;
+    else if (!strcmp(what, "drift"))
+        *got = gc.drift;
+    else if (!strcmp(what, "ldepth"))
+        *got = set.trk[set.sel].ldepth;
+    else if (!strcmp(what, "lrate"))
+        *got = set.trk[set.sel].lrate;
+    else if (!strcmp(what, "wamt"))
+        *got = set.trk[set.sel].wamt;
+    else if (!strcmp(what, "vel"))
+        *got = set.trk[set.sel].st[ui.cur].vel;
     else if (!strcmp(what, "len"))
         *got = k->len;
     else if (!strcmp(what, "rate"))
