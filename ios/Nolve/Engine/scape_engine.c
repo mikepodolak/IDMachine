@@ -4,7 +4,7 @@
  * compiled straight into the app: SCAPE's code exactly as the FM-1 and the simulator run it. This one translation
  * unit holds the whole app, so the nv_* functions below can reach SCAPE's own state; scape/dsp/voice.c is compiled
  * beside it (its -O2 unit). The FM-1's panel stays inside: the new interface talks to the engine through nv_*, not
- * through simulated buttons, except where a key press is the honest way to play a note.
+ * through simulated buttons (PLAY is still pressed, as the panel would).
  *
  * Threads: nv_render runs on the audio thread and is the only caller of the engine. Everything else posts a command
  * (a small single-producer queue) that nv_render carries out before the next block, or reads a snapshot. */
@@ -38,7 +38,6 @@ static void nv_post(int32_t op, int32_t arg)
 }
 
 static uint32_t nv_scene_now;
-static uint32_t nv_keys_down;           /* the panel keys the audition holds */
 
 static void nv_do_demo(uint32_t n)      /* as GLO SONGS loads a demo (songs_key) */
 {
@@ -76,19 +75,12 @@ static void nv_pump(void)               /* the audio thread: the posted commands
         case NV_DEMO:
             nv_do_demo((uint32_t)c.arg);
             break;
-        case NV_NOTE_ON: {
-            uint32_t k = nv_white_key(c.arg);
-            rf_panel.key_vel[k] = 100;
-            rf_panel.keys |= 1u << k;
-            nv_keys_down |= 1u << k;
+        case NV_NOTE_ON:                /* straight to SCAPE's key handling: no key scan or velocity sensing between */
+            idm_chord_key(nv_white_key(c.arg), c.arg, 100u);
             break;
-        }
-        case NV_NOTE_OFF: {
-            uint32_t k = nv_white_key(c.arg);
-            rf_panel.keys &= ~(1u << k);
-            nv_keys_down &= ~(1u << k);
+        case NV_NOTE_OFF:
+            idm_key_up(nv_white_key(c.arg));
             break;
-        }
         case NV_TRACK:
             if (c.arg >= 0 && c.arg < NTRACK)
                 set.sel = (uint8_t)c.arg;

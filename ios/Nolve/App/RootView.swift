@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Build step 1: the shell. The shared transport, SCAPE's real engine playing its demos, a track picker and
 /// scale-degree pads to audition the selected track. World, Sequence and Sound come next (see the plan); their
@@ -27,6 +28,7 @@ struct RootView: View {
         }
         .background(Theme.canvas.ignoresSafeArea())
         .foregroundStyle(Theme.ink)
+        .defersSystemGestures(on: .bottom)   // (the home bar's gesture would hold back touches on the pads)
     }
 }
 
@@ -162,9 +164,11 @@ private struct Pad: View {
             .background(down ? Theme.focus : Theme.panel)
             .overlay { Rectangle().stroke(down ? Theme.focus : Theme.line, lineWidth: 1) }
             .animation(.easeOut(duration: Theme.press), value: down)
-            .gesture(DragGesture(minimumDistance: 0)
-                .onChanged { _ in if !down { down = true; play(true) } }
-                .onEnded { _ in down = false; play(false) })
+            .overlay { TouchArea { on in
+                guard on != down else { return }
+                down = on
+                play(on)
+            } }
             .accessibilityElement()
             .accessibilityLabel("Scale degree \(label)")
             .accessibilityAddTraits(.isButton)
@@ -204,5 +208,32 @@ private struct SectionLabel: View {
         .font(Theme.labelFont())
         .foregroundStyle(Theme.secondary)
         .padding(.bottom, 4)
+    }
+}
+
+/// Touch down and up the moment they happen. (SwiftUI's gestures wait to tell a tap from a drag or a scroll;
+/// an instrument's pads can't.)
+struct TouchArea: UIViewRepresentable {
+    let onChange: (Bool) -> Void
+
+    func makeUIView(context: Context) -> TouchView {
+        let view = TouchView()
+        view.onChange = onChange
+        return view
+    }
+
+    func updateUIView(_ view: TouchView, context: Context) { view.onChange = onChange }
+
+    final class TouchView: UIView {
+        var onChange: ((Bool) -> Void)?
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            backgroundColor = .clear
+            isExclusiveTouch = false
+        }
+        required init?(coder: NSCoder) { fatalError("not from a storyboard") }
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) { onChange?(true) }
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { onChange?(false) }
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { onChange?(false) }
     }
 }

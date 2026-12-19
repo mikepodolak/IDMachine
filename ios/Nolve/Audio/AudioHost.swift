@@ -28,7 +28,7 @@ final class AudioHost {
         let session = AVAudioSession.sharedInstance()
         do {
             try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
-            try session.setPreferredIOBufferDuration(256.0 / 44_100.0)
+            try session.setPreferredIOBufferDuration(128.0 / 44_100.0)   // about 3 ms: pads answer at once
             try session.setActive(true)
         } catch {
             print("Nolve: audio session: \(error)")
