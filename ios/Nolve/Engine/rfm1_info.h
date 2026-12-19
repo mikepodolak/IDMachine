@@ -1,0 +1,6 @@
+#define RFM1_ID "nolve_scape"
+#define RFM1_NAME "SCAPE"
+#define RFM1_VERSION "0.14-ios1"
+#define RFM1_SOURCE_URL "https://github.com/mikepodolak/IDMachine"
+#define RFM1_LICENSE "MIT"
+#define RFM1_CREDITS "IDMachine SCAPE on fm1-base (MPL-2.0)"

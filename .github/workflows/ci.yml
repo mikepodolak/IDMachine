@@ -48,6 +48,11 @@ jobs:
           for t in clockin rec brain song gen arrange breaks roll songs tutorial; do   # SCAPE: following another unit's clock (PULSE leading); REC and UNDO
             scape/build/host/idmachine-scape_host scape/tests/$t.txt out/scape
           done
+          E=ios/Nolve/Engine   # Nolve's engine (the iPhone app's SCAPE) builds and plays
+          cc -O2 -ffp-contract=off -std=gnu99 -w -DPLAT_HOST -DPLAT_WEB -DPLAT_RFM1 -DFM1B_CPU2=1 -DFM1B_LCD_PANEL=1 \
+            -I$E -I$E/gen -Ibase/host -Ibase/device -Ibase/include -Ibase/lib -Iscape -Icore -Iscape/dsp \
+            $E/scape_engine.c scape/dsp/voice.c tools/ios_engine_check.c -lm -o out/ios_engine_check
+          out/ios_engine_check
       - uses: actions/upload-artifact@v4
         with:
           name: host-screens-and-audio
