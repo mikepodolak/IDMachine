@@ -39,7 +39,7 @@ private struct Header: View {
             MarkShape().fill(Theme.ink).frame(width: 32, height: 24).accessibilityHidden(true)
             Text("NOLVE").font(.system(size: 20, weight: .bold)).kerning(-0.3)
             Spacer()
-            Text("CPU \(store.cpu)%").font(Theme.label()).foregroundStyle(Theme.secondary)
+            Text(verbatim: "CPU \(store.cpu)%").font(Theme.labelFont()).foregroundStyle(Theme.secondary)
                 .accessibilityLabel("Engine load \(store.cpu) percent")
         }
         .padding(.horizontal, Theme.inset)
@@ -70,8 +70,8 @@ private struct TransportBar: View {
 
     private func cell(value: String, unit: String, label: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
-            Text(value).font(Theme.value()).monospacedDigit()
-            if !unit.isEmpty { Text(unit).font(Theme.label()).foregroundStyle(Theme.secondary) }
+            Text(value).font(Theme.valueFont()).monospacedDigit()
+            if !unit.isEmpty { Text(unit).font(Theme.labelFont()).foregroundStyle(Theme.secondary) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay(alignment: .leading) { Rectangle().fill(Theme.line).frame(width: 1) }
@@ -91,11 +91,11 @@ private struct DemoList: View {
                 let on = i == store.demo
                 Button { store.loadDemo(i) } label: {
                     HStack {
-                        Text(String(format: "%02d", i)).font(Theme.label()).foregroundStyle(Theme.secondary)
+                        Text(String(format: "%02d", i)).font(Theme.labelFont()).foregroundStyle(Theme.secondary)
                             .frame(width: 32, alignment: .leading)
-                        Text(name).font(Theme.value()).foregroundStyle(on ? Theme.focus : Theme.ink)
+                        Text(name).font(Theme.valueFont()).foregroundStyle(on ? Theme.focus : Theme.ink)
                         Spacer()
-                        if on { Text("LOADED").font(Theme.label()).foregroundStyle(Theme.focus) }
+                        if on { Text("LOADED").font(Theme.labelFont()).foregroundStyle(Theme.focus) }
                     }
                     .frame(minHeight: Theme.touch)
                     .contentShape(Rectangle())
@@ -118,7 +118,7 @@ private struct TrackPicker: View {
                 ForEach(0..<store.tracks.count, id: \.self) { t in
                     let on = t == store.track
                     Button { store.selectTrack(t) } label: {
-                        Text(store.tracks[t]).font(Theme.action())
+                        Text(store.tracks[t]).font(Theme.actionFont())
                             .frame(maxWidth: .infinity, minHeight: Theme.touch)
                             .foregroundStyle(on ? Theme.canvas : Theme.ink)
                             .background(on ? Theme.focus : Theme.panel)
@@ -156,7 +156,7 @@ private struct Pad: View {
     let play: (Bool) -> Void
     @State private var down = false
     var body: some View {
-        Text(label).font(Theme.value())
+        Text(label).font(Theme.valueFont())
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .foregroundStyle(down ? Theme.canvas : Theme.ink)
             .background(down ? Theme.focus : Theme.panel)
@@ -184,7 +184,7 @@ private struct PlaceBar: View {
 
     private func place(_ name: String, on: Bool) -> some View {
         VStack(spacing: 4) {
-            Text(name).font(Theme.label())
+            Text(name).font(Theme.labelFont())
             Rectangle().frame(width: 24, height: 2).opacity(on ? 1 : 0)
         }
         .foregroundStyle(on ? Theme.action : Theme.secondary.opacity(0.5))
@@ -201,7 +201,7 @@ private struct SectionLabel: View {
             Spacer()
             Text(right)
         }
-        .font(Theme.label())
+        .font(Theme.labelFont())
         .foregroundStyle(Theme.secondary)
         .padding(.bottom, 4)
     }

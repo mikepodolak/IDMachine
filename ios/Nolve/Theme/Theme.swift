@@ -14,10 +14,10 @@ enum Theme {
     static let inset: CGFloat = 16
     static let touch: CGFloat = 44
 
-    static func title() -> Font { .system(size: 19, weight: .semibold) }
-    static func value() -> Font { .system(size: 16, weight: .medium) }
-    static func label() -> Font { .system(size: 12, weight: .regular, design: .monospaced) }
-    static func action() -> Font { .system(size: 13, weight: .semibold, design: .monospaced) }
+    static func titleFont() -> Font { .system(size: 19, weight: .semibold) }
+    static func valueFont() -> Font { .system(size: 16, weight: .medium) }
+    static func labelFont() -> Font { .system(size: 12, weight: .regular, design: .monospaced) }
+    static func actionFont() -> Font { .system(size: 13, weight: .semibold, design: .monospaced) }
 
     static let press = 0.09
     static let selection = 0.17
